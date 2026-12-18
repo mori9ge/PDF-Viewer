@@ -1,0 +1,220 @@
+# Veröffentlicht eine neue Version, nur von Hand gestartet (Entscheidung 142, README „Release veröffentlichen“).
+# Version und Text kommen aus CHANGELOG.md; nur dieser Workflow ändert <Version> in Directory.Build.props.
+# Am Release hängen das ZIP und die Velopack-Dateien: Setup, Update-Pakete und Release-Index (Entscheidungen 143–146).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      probelauf:
+        description: Nur prüfen, bauen und testen, nichts veröffentlichen
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  release:
+    name: Release
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # Commit und Tag pushen, Release anlegen
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Nur von main
+        if: ${{ !inputs.probelauf && github.ref != 'refs/heads/main' }}
+        run: |
+          Write-Output '::error title=Release::Veröffentlicht wird nur von main. Auf anderen Branches geht nur der Probelauf.'
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          # Nur nötig, wenn der Branch-Schutz direkte Pushes auf main verbietet (README); leer: Token des Laufs.
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+
+      - name: Version und Text aus dem Changelog
+        id: release
+        run: ./.github/scripts/Prepare-Release.ps1 -NotesFile "$env:RUNNER_TEMP/notes.md" -Apply
+
+      - name: Tag darf es noch nicht geben
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          $found = git ls-remote --tags origin "refs/tags/$env:TAG"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($found) { Write-Output "::error title=Release::Den Tag $env:TAG gibt es schon."; exit 1 }
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          check-latest: false
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+
+      - name: Bauen mit der neuen Version
+        run: dotnet build -c Release
+
+      - name: Beispiel-PDFs aus dem Cache
+        id: samples
+        uses: actions/cache@v6
+        with:
+          path: samples/*.pdf
+          key: samples-${{ hashFiles('samples/New-SamplePdfs.ps1') }}
+
+      - name: Beispiel-PDFs erzeugen
+        if: steps.samples.outputs.cache-hit != 'true'
+        shell: powershell
+        run: ./samples/New-SamplePdfs.ps1
+
+      - name: Tests (PdfViewer.Tests)
+        run: dotnet test tests/PdfViewer.Tests -c Release --no-build
+
+      - name: Tests (PdfViewer.IntegrationTests)
+        run: dotnet test tests/PdfViewer.IntegrationTests -c Release --no-build --blame-hang-timeout 10m
+
+      # Alles, was an das Release kommt, liegt in $RUNNER_TEMP/upload: das ZIP und die Velopack-Dateien (Entscheidung 146).
+      - name: Programm packen
+        id: package
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $folder = "$env:RUNNER_TEMP/PdfViewer"
+          dotnet publish src/PdfViewer.App -c Release -r win-x64 --self-contained false -o $folder
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $built = (Get-Item "$folder/PdfViewer.exe").VersionInfo.ProductVersion
+          if ($built -ne $env:VERSION) { Write-Output "::error title=Release::PdfViewer.exe hat Version $built statt $env:VERSION."; exit 1 }
+          $upload = "$env:RUNNER_TEMP/upload"
+          New-Item -ItemType Directory -Force $upload | Out-Null
+          $zip = "$upload/PdfViewer-$env:VERSION-win-x64.zip"
+          Compress-Archive -Path "$folder/*" -DestinationPath $zip
+          "folder=$folder" >> $env:GITHUB_OUTPUT
+          "upload=$upload" >> $env:GITHUB_OUTPUT
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+
+      # Für das Delta-Paket: das Vollpaket des letzten veröffentlichten Release. Hat es noch keine Velopack-Dateien (erstes
+      # Release mit Installer) oder gibt es keines, entsteht nur das Vollpaket.
+      - name: Letztes Velopack-Release holen
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          $releases = "$env:RUNNER_TEMP/velopack"
+          New-Item -ItemType Directory -Force $releases | Out-Null
+          "dir=$releases" >> $env:GITHUB_OUTPUT
+          $latest = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName'
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not $latest) { Write-Output '::notice title=Velopack::Noch kein Release: nur Vollpaket, kein Delta.'; exit 0 }
+          $assets = @(gh release view $latest --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($assets -notcontains 'releases.win.json') {
+            Write-Output "::notice title=Velopack::$latest hat noch keine Velopack-Dateien: nur Vollpaket, kein Delta."
+            exit 0
+          }
+          dotnet tool restore
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet vpk --skip-updates download github --repoUrl $env:REPO_URL --token $env:GH_TOKEN --channel win --outputDir $releases
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "tag=$latest" >> $env:GITHUB_OUTPUT
+
+      - name: Installer und Update-Pakete packen
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          FOLDER: ${{ steps.package.outputs.folder }}
+          RELEASES: ${{ steps.previous.outputs.dir }}
+        run: ./.github/scripts/Pack-Release.ps1 -PublishDir $env:FOLDER -OutputDir $env:RELEASES -Version $env:VERSION -NotesFile "$env:RUNNER_TEMP/notes.md"
+
+      - name: Installer und Update-Pakete prüfen
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          FOLDER: ${{ steps.package.outputs.folder }}
+          RELEASES: ${{ steps.previous.outputs.dir }}
+          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
+          UPLOAD: ${{ steps.package.outputs.upload }}
+        run: |
+          $delta = [bool]$env:PREVIOUS_TAG
+          ./.github/scripts/Test-ReleasePackage.ps1 -PublishDir $env:FOLDER -OutputDir $env:RELEASES -Version $env:VERSION -ExpectDelta:$delta
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Only this version's files (assets.win.json lists them) and the indexes; the full package of the previous
+          # release that vpk download put next to them stays where it is.
+          $files = @(Get-Content -Raw "$env:RELEASES/assets.win.json" | ConvertFrom-Json | ForEach-Object { $_.RelativeFileName })
+          $files += @('releases.win.json', 'RELEASES')
+          foreach ($file in $files) { Copy-Item (Join-Path $env:RELEASES $file) $env:UPLOAD }
+          Get-ChildItem $env:UPLOAD -File | Sort-Object Name | ForEach-Object { Write-Output ("{0} ({1:N0} KB)" -f $_.Name, ($_.Length / 1KB)) }
+
+      - name: Zusammenfassung
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          PREVIOUS: ${{ steps.release.outputs.previous }}
+          PROBELAUF: ${{ inputs.probelauf }}
+          UPLOAD: ${{ steps.package.outputs.upload }}
+        run: |
+          $title = if ($env:PROBELAUF -eq 'true') { "## Probelauf für $env:TAG, nichts veröffentlicht" } else { "## Release $env:TAG" }
+          $files = Get-ChildItem $env:UPLOAD -File | Sort-Object Name | ForEach-Object { '- `{0}` ({1:N0} KB)' -f $_.Name, ($_.Length / 1KB) }
+          @($title, '', "Letzte Version: $env:PREVIOUS", '', '### Dateien', '', $files, '', (Get-Content -Raw "$env:RUNNER_TEMP/notes.md")) >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Paket des Probelaufs hochladen
+        if: ${{ inputs.probelauf }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: probelauf
+          path: ${{ steps.package.outputs.upload }}
+          retention-days: 7
+
+      # Erst der Entwurf mit Datei (unsichtbar, ohne Tag), dann Commit und Tag in einem Schritt, zuletzt veröffentlichen:
+      # Scheitert etwas davor, bleiben main und Tags unverändert.
+      - name: Entwurf anlegen
+        id: draft
+        if: ${{ !inputs.probelauf }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          UPLOAD: ${{ steps.package.outputs.upload }}
+        run: |
+          $files = @(Get-ChildItem $env:UPLOAD -File | ForEach-Object { $_.FullName })
+          gh release create $env:TAG @files --draft --title "PDF-Viewer $env:VERSION" --notes-file "$env:RUNNER_TEMP/notes.md"
+
+      - name: Version und Tag pushen
+        id: push
+        if: ${{ !inputs.probelauf }}
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git config user.name mori9ge
+          git config user.email 320282890+mori9ge@users.noreply.github.com
+          git add Directory.Build.props
+          git commit -m "Release $env:TAG"
+          git tag -a $env:TAG -m "Release $env:TAG"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$env:TAG"
+
+      - name: Veröffentlichen
+        if: ${{ !inputs.probelauf }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: gh release edit $env:TAG --draft=false --latest
+
+      - name: Entwurf wieder löschen
+        if: ${{ !cancelled() && steps.draft.outcome == 'success' && steps.push.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release delete $env:TAG --yes
+          Write-Output '::error title=Release::Der Push auf main ist gescheitert, nichts wurde veröffentlicht. Hat sich main geändert, neu starten; verbietet ihn der Branch-Schutz, siehe README „Release veröffentlichen“.'

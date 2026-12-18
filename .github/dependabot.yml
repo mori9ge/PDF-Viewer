@@ -1,0 +1,58 @@
+# Wöchentliche Update-PRs (Entscheidung 139, README „Wartung“). Gemergt wird nie automatisch.
+version: 2
+updates:
+  # Alle Projekte über die PdfViewer.sln im Wurzelverzeichnis, auch künftige. PDFium hat einen eigenen Eintrag.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    ignore:
+      - dependency-name: PDFiumCore
+      - dependency-name: bblanchon.PDFium.*
+    groups:
+      xunit-testing:
+        patterns:
+          - xunit*
+          - Microsoft.NET.Test.Sdk
+          - coverlet*
+      # Bibliothek und Paketierer immer in derselben Version, in einem PR (.config/dotnet-tools.json, Entscheidung 146).
+      velopack:
+        patterns:
+          - Velopack
+          - vpk
+
+  # PDFium: immer ein eigener PR, weil jedes Update die manuelle Prüfung aus README „Wartung“ braucht.
+  - package-ecosystem: nuget
+    directory: /src/PdfViewer.Pdfium
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 2
+    labels:
+      - dependencies
+      - pdfium
+    ignore:
+      # Alte, nicht mehr gelistete Pakete 4270.0.0 bis 4688.0.0 (PDFium von 2020 bis 2021) sind als Zahl „neuer“.
+      - dependency-name: PDFiumCore
+        versions:
+          - ">= 4000.0.0"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - github-actions

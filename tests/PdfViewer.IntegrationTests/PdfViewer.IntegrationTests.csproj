@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests against the real PDFium text layer and writer, and against app components that need WPF imaging
+       (image import). Core tests (PdfViewer.Tests) stay free of PDFium and WPF. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <!-- System.Drawing.Printing (printing, decision 51): part of the Windows desktop runtime, no package. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Raw PDFium calls (PdfiumFormCapabilityTests) render into pinned buffers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms is referenced only for System.Drawing.Printing; its implicit usings would clash with WPF types. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PdfViewer.Core\PdfViewer.Core.csproj" />
+    <ProjectReference Include="..\..\src\PdfViewer.Pdfium\PdfViewer.Pdfium.csproj" />
+    <ProjectReference Include="..\..\src\PdfViewer.App\PdfViewer.App.csproj" />
+  </ItemGroup>
+
+</Project>

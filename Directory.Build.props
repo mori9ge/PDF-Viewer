@@ -1,0 +1,50 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <!-- NuGet audit (decision 139): every restore checks all packages, also transitive ones, for known vulnerabilities.
+       In Release (CI and publishing) a finding of any severity (NU1901 low to NU1904 critical) is an error, in every
+       other configuration a warning, so a new advisory never blocks local work. NU1900 (the vulnerability data cannot be
+       read, e.g. offline) is a warning everywhere. The audit runs on restore: "dotnet restore" alone has no
+       configuration, CI passes -p:Configuration=Release. -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <WarningsAsErrors>$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' != 'Release'">
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <!-- Product version (decision 105): set here and nowhere else, as Major.Minor.Patch (semantic versioning). Every
+       other version is derived from it: assembly and file version (Explorer, Task Manager), the informational version
+       (product version, "Über PDF-Viewer") and the version in the embedded app.manifest (written at build time, see
+       PdfViewer.App.csproj). The informational version is the plain version: the SDK would append "+<commit>" from
+       the repository, which is switched off. This is the last released version; only the release workflow changes it, to the
+       newest version in CHANGELOG.md (decision 142). -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>PDF-Viewer</Product>
+    <!-- GitHub user name, no real name, mail address or machine name (decision 127). -->
+    <Authors>mori9ge</Authors>
+    <Company>$(Authors)</Company>
+    <!-- Same holder and year as LICENSE (MIT); VersionTests compares both. -->
+    <Copyright>Copyright © 2026 $(Authors)</Copyright>
+  </PropertyGroup>
+</Project>

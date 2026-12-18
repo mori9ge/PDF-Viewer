@@ -1,0 +1,463 @@
+﻿<Window x:Class="PdfViewer.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:viewing="clr-namespace:PdfViewer.App.Viewing"
+        xmlns:tabs="clr-namespace:PdfViewer.App.Tabs"
+        xmlns:local="clr-namespace:PdfViewer.App"
+        Title="PDF-Viewer" Width="1100" Height="850" MinWidth="640" MinHeight="420"
+        AllowDrop="True" UseLayoutRounding="True"
+        FontFamily="{DynamicResource Font.Text}" FontSize="{DynamicResource FontSize.Body}"
+        Foreground="{DynamicResource Brush.TextPrimary}" Background="{DynamicResource Brush.Chrome}">
+    <Window.CommandBindings>
+        <CommandBinding Command="Open" Executed="OnOpen" />
+        <CommandBinding Command="IncreaseZoom" Executed="OnZoomIn" CanExecute="HasDocument" />
+        <CommandBinding Command="DecreaseZoom" Executed="OnZoomOut" CanExecute="HasDocument" />
+        <CommandBinding Command="Find" Executed="OnFind" CanExecute="HasDocument" />
+        <CommandBinding Command="{x:Static local:MainWindow.FindNextCommand}" Executed="OnFindNext" CanExecute="HasDocument" />
+        <CommandBinding Command="{x:Static local:MainWindow.FindPreviousCommand}" Executed="OnFindPrevious" CanExecute="HasDocument" />
+        <CommandBinding Command="{x:Static viewing:PdfCanvas.ExportCharTableCommand}" Executed="OnExportCharTable" CanExecute="HasDocument" />
+        <CommandBinding Command="{x:Static local:MainWindow.ToggleSidebarCommand}" Executed="OnToggleSidebar" />
+    </Window.CommandBindings>
+    <Window.InputBindings>
+        <KeyBinding Command="IncreaseZoom" Gesture="Ctrl+OemPlus" />
+        <KeyBinding Command="IncreaseZoom" Gesture="Ctrl+Add" />
+        <KeyBinding Command="DecreaseZoom" Gesture="Ctrl+OemMinus" />
+        <KeyBinding Command="DecreaseZoom" Gesture="Ctrl+Subtract" />
+        <KeyBinding Command="Open" Gesture="Ctrl+O" />
+        <KeyBinding Command="Find" Gesture="Ctrl+F" />
+        <KeyBinding Command="{x:Static local:MainWindow.FindNextCommand}" Gesture="F3" />
+        <KeyBinding Command="{x:Static local:MainWindow.FindPreviousCommand}" Gesture="Shift+F3" />
+        <KeyBinding Command="{x:Static viewing:PdfCanvas.ExportCharTableCommand}" Gesture="Shift+F4" />
+        <KeyBinding Command="{x:Static local:MainWindow.ToggleSidebarCommand}" Gesture="F9" />
+    </Window.InputBindings>
+    <Window.Resources>
+        <!-- Icon + label inside buttons outside the toolbar (menu button, empty state). -->
+        <Style x:Key="ToolIcon" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <!-- The small arrow half of a split button. -->
+        <Style x:Key="SplitArrow" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+            <Setter Property="FontSize" Value="10" />
+        </Style>
+        <!-- Toolbar buttons are icons only (O2): at least 32 x 32 DIP, the name in the tooltip and for screen readers. -->
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Padding" Value="6,0" />
+        </Style>
+        <Style x:Key="IconToggleButton" TargetType="ToggleButton" BasedOn="{StaticResource SubtleToggleButton}">
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Padding" Value="6,0" />
+        </Style>
+        <!-- Main and arrow part of a split button: one 52 DIP wide control. -->
+        <Style x:Key="SplitMain" TargetType="ToggleButton" BasedOn="{StaticResource IconToggleButton}">
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style x:Key="SplitMainButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style x:Key="SplitMenu" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <!-- A color bar under an icon (pen, highlighter, text color). -->
+        <Style x:Key="ColorBar" TargetType="Border">
+            <Setter Property="Height" Value="3" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+            <Setter Property="Margin" Value="0,0,0,-5" />
+            <Setter Property="CornerRadius" Value="1.5" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Header row (decision 61): menu button and the tab bar of the open documents; fixed height in DIPs. -->
+        <Border x:Name="HeaderBar" DockPanel.Dock="Top" Height="34" Background="{DynamicResource Brush.Chrome}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="MenuButton" Click="OnMenuButtonClick" Margin="4,2,6,2" Padding="10,0" Height="30"
+                        Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"
+                        ToolTip="Menü (F10): Datei öffnen, Drucken, Speichern, Passwortschutz, Anzeige, Einstellungen, Über PDF-Viewer" AutomationProperties.Name="Menü">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE700;" Style="{StaticResource ToolIcon}" />
+                        <TextBlock Text="Menü" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <tabs:TabStrip x:Name="TabBar" Grid.Column="1" />
+            </Grid>
+        </Border>
+
+        <!-- Below the header (O2.3, decision 101): the sidebar from the toolbar row down to the window edge; toolbar, hint
+             bar, main view and status bar to its right. Hidden sidebar: column width 0, the toolbar takes the full width. -->
+        <Grid x:Name="ContentGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="190" MinWidth="0" MaxWidth="520" />
+                <ColumnDefinition x:Name="SplitterColumn" Width="5" />
+                <ColumnDefinition Width="*" MinWidth="200" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Sidebar: header in the toolbar row (sidebar switch, thumbnails / table of contents), below it the chosen view. -->
+            <DockPanel x:Name="SidebarPanel" Grid.Column="0" Grid.RowSpan="4" Background="{DynamicResource Brush.Layer}">
+                <Border x:Name="SidebarHeader" DockPanel.Dock="Top" Padding="4" Background="{DynamicResource Brush.Layer}"
+                        BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,0,0,1">
+                    <StackPanel Orientation="Horizontal">
+                        <!-- The sidebar switch lives here while the sidebar is shown, else at the left of the toolbar. -->
+                        <Border x:Name="SidebarHeaderToggleHost" />
+                        <Border x:Name="SidebarHeaderDivider" Style="{StaticResource ToolbarDivider}" />
+                        <ToggleButton x:Name="SidebarThumbnailsButton" Command="{x:Static local:MainWindow.ShowThumbnailsCommand}"
+                                      Style="{StaticResource IconToggleButton}"
+                                      ToolTip="Miniaturen der Seiten" AutomationProperties.Name="Miniaturen">
+                            <TextBlock Text="&#xE8A9;" Style="{StaticResource Icon}" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="SidebarOutlineButton" Command="{x:Static local:MainWindow.ShowOutlineCommand}"
+                                      Style="{StaticResource IconToggleButton}"
+                                      ToolTip="Inhaltsverzeichnis (nur für Dokumente mit Lesezeichen)" AutomationProperties.Name="Inhaltsverzeichnis">
+                            <TextBlock Text="&#xE8FD;" Style="{StaticResource Icon}" />
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+                <Grid>
+                    <ScrollViewer x:Name="ThumbnailScroller" CanContentScroll="True" Focusable="False"
+                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <viewing:ThumbnailPanel x:Name="Thumbnails" />
+                    </ScrollViewer>
+                    <!-- Table of contents (L5, decision 95): instead of the thumbnails. -->
+                    <TreeView x:Name="OutlineTree" Visibility="Collapsed"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                              AutomationProperties.Name="Inhaltsverzeichnis">
+                        <TreeView.ItemTemplate>
+                            <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                <TextBlock Text="{Binding Title}" ToolTip="{Binding ToolTip}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasTarget}" Value="False">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+                                                    <Setter Property="FontStyle" Value="Italic" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </HierarchicalDataTemplate>
+                        </TreeView.ItemTemplate>
+                    </TreeView>
+                </Grid>
+            </DockPanel>
+            <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Grid.RowSpan="4" Width="5" HorizontalAlignment="Stretch"
+                          ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" Background="{DynamicResource Brush.Chrome}"
+                          Focusable="False" DragCompleted="OnSidebarSplitterDragCompleted" />
+
+            <!-- Toolbar (O2, decision 101): icons only. Left part: sidebar switch (while the sidebar is hidden), rotate, zoom,
+                 undo/redo, page, then the contextual groups; the overflow button "…" at its right end. Right-aligned: tools,
+                 search. Every group after the first of its part starts with a fine divider. A focus scope like ToolBar:
+                 commands of the buttons go to the element focused in the document (canvas, sidebar). -->
+            <Border x:Name="ToolbarBar" Grid.Column="2" Grid.Row="0" Padding="4" Background="{DynamicResource Brush.Layer}"
+                    BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,0,0,1"
+                    FocusManager.IsFocusScope="True" AutomationProperties.Name="Werkzeugleiste">
+                <Grid x:Name="ToolbarGrid">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel x:Name="ToolbarLeft" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="SidebarToggleHost">
+                            <ToggleButton x:Name="SidebarToggle" Command="{x:Static local:MainWindow.ToggleSidebarCommand}"
+                                          Style="{StaticResource IconToggleButton}">
+                                <TextBlock Text="&#xE8A0;" Style="{StaticResource Icon}" />
+                            </ToggleButton>
+                        </Border>
+                        <!-- Rotate: the main part rotates right, the arrow opens the other rotate commands. -->
+                        <StackPanel x:Name="RotateGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <StackPanel x:Name="RotateSplitButton" Orientation="Horizontal">
+                                <Button x:Name="RotateButton" Command="{x:Static local:MainWindow.RotateRightCommand}" Style="{StaticResource SplitMainButton}">
+                                    <TextBlock Text="&#xE7AD;" Style="{StaticResource Icon}" />
+                                </Button>
+                                <Button x:Name="RotateMenuButton" Click="OnRotateMenuButtonClick" Style="{StaticResource SplitMenu}">
+                                    <TextBlock Text="&#xE70D;" Style="{StaticResource SplitArrow}" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                        <!-- Zoom: as high as the buttons, the value in percent (a field, keeps its text). -->
+                        <StackPanel x:Name="ZoomGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <Button x:Name="ZoomOutButton" Command="DecreaseZoom" Style="{StaticResource IconButton}">
+                                <TextBlock Text="&#xE71F;" Style="{StaticResource Icon}" />
+                            </Button>
+                            <TextBox x:Name="ZoomBox" Width="64" HorizontalContentAlignment="Center" VerticalAlignment="Center"
+                                     Style="{StaticResource {x:Static ToolBar.TextBoxStyleKey}}"
+                                     KeyDown="OnZoomBoxKeyDown" LostKeyboardFocus="OnZoomBoxLostFocus" />
+                            <Button x:Name="ZoomInButton" Command="IncreaseZoom" Style="{StaticResource IconButton}">
+                                <TextBlock Text="&#xE8A3;" Style="{StaticResource Icon}" />
+                            </Button>
+                        </StackPanel>
+                        <!-- Undo / redo on the active document's central history (O2.5). -->
+                        <StackPanel x:Name="HistoryGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <Button x:Name="UndoButton" Click="OnUndoButtonClick" Style="{StaticResource IconButton}" IsEnabled="False">
+                                <TextBlock Text="&#xE7A7;" Style="{StaticResource Icon}" />
+                            </Button>
+                            <Button x:Name="RedoButton" Click="OnRedoButtonClick" Style="{StaticResource IconButton}" IsEnabled="False">
+                                <TextBlock Text="&#xE7A6;" Style="{StaticResource Icon}" />
+                            </Button>
+                        </StackPanel>
+                        <!-- Page: "[3] von 500". -->
+                        <StackPanel x:Name="PageGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <TextBox x:Name="PageBox" Width="52" HorizontalContentAlignment="Center" VerticalAlignment="Center"
+                                     Style="{StaticResource {x:Static ToolBar.TextBoxStyleKey}}"
+                                     KeyDown="OnPageBoxKeyDown" LostKeyboardFocus="OnPageBoxLostFocus" />
+                            <TextBlock x:Name="PageCountText" VerticalAlignment="Center" Margin="6,0,4,0" Text="von 0"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" />
+                        </StackPanel>
+                        <!-- Text box format: shown while the text box tool is active or a text box is selected or edited. -->
+                        <StackPanel x:Name="TextFormatGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <StackPanel x:Name="TextBoxFormatPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                <ComboBox x:Name="TextBoxSizeBox" Width="64" IsEditable="True" IsTextSearchEnabled="False" VerticalContentAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="OnTextBoxSizeSelected" KeyDown="OnTextBoxSizeKeyDown" LostKeyboardFocus="OnTextBoxSizeLostFocus" />
+                                <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="1,0,4,0">
+                                    <RepeatButton x:Name="TextBoxSizeUp" Click="OnTextBoxSizeUp" Height="16" Width="18" Focusable="False">
+                                        <TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="8" />
+                                    </RepeatButton>
+                                    <RepeatButton x:Name="TextBoxSizeDown" Click="OnTextBoxSizeDown" Height="16" Width="18" Focusable="False">
+                                        <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="8" />
+                                    </RepeatButton>
+                                </StackPanel>
+                                <Button x:Name="TextBoxColorButton" Click="OnTextBoxColorButtonClick" Focusable="False" Style="{StaticResource IconButton}">
+                                    <Grid>
+                                        <TextBlock Text="A" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" />
+                                        <Border x:Name="TextBoxColorBar" Style="{StaticResource ColorBar}" Width="14" Background="Black" />
+                                    </Grid>
+                                </Button>
+                                <ToggleButton x:Name="TextBoxBoldButton" Click="OnTextBoxStyleClick" Content="F" FontWeight="Bold" Focusable="False"
+                                              Style="{StaticResource IconToggleButton}" />
+                                <ToggleButton x:Name="TextBoxItalicButton" Click="OnTextBoxStyleClick" Content="K" FontStyle="Italic" Focusable="False"
+                                              Style="{StaticResource IconToggleButton}" />
+                                <ToggleButton x:Name="TextBoxAlignLeft" Click="OnTextBoxAlignClick" Focusable="False" Tag="0" Style="{StaticResource IconToggleButton}">
+                                    <TextBlock Text="&#xE8E4;" Style="{StaticResource Icon}" />
+                                </ToggleButton>
+                                <ToggleButton x:Name="TextBoxAlignCenter" Click="OnTextBoxAlignClick" Focusable="False" Tag="1" Style="{StaticResource IconToggleButton}">
+                                    <TextBlock Text="&#xE8E3;" Style="{StaticResource Icon}" />
+                                </ToggleButton>
+                                <ToggleButton x:Name="TextBoxAlignRight" Click="OnTextBoxAlignClick" Focusable="False" Tag="2" Style="{StaticResource IconToggleButton}">
+                                    <TextBlock Text="&#xE8E2;" Style="{StaticResource Icon}" />
+                                </ToggleButton>
+                            </StackPanel>
+                        </StackPanel>
+                        <!-- Forms: shown only for documents with form fields. -->
+                        <StackPanel x:Name="FormsGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <StackPanel x:Name="FormToolsPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                <ToggleButton x:Name="FormHighlightButton" Click="OnFormHighlightButtonClick" Style="{StaticResource IconToggleButton}">
+                                    <TextBlock Text="&#xE73A;" Style="{StaticResource Icon}" />
+                                </ToggleButton>
+                                <Button x:Name="FormResetButton" Click="OnFormResetButtonClick" Style="{StaticResource IconButton}">
+                                    <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Narrow window (O2.6): groups of low priority move into this menu. -->
+                    <ToggleButton x:Name="ToolbarMoreButton" Grid.Column="1" Visibility="Collapsed" Margin="4,0,0,0"
+                                  Style="{StaticResource IconToggleButton}" ToolTip="Weitere Werkzeuge" AutomationProperties.Name="Weitere Werkzeuge">
+                        <TextBlock Text="&#xE712;" Style="{StaticResource Icon}" />
+                    </ToggleButton>
+                    <Popup x:Name="ToolbarMorePopup" Grid.Column="1" PlacementTarget="{Binding ElementName=ToolbarMoreButton}" Placement="Bottom"
+                           AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade"
+                           IsOpen="{Binding IsChecked, ElementName=ToolbarMoreButton, Mode=TwoWay}">
+                        <Border Margin="0,2,8,8" Padding="4" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="1" CornerRadius="{DynamicResource Radius.Overlay}">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.18" Color="{DynamicResource Color.Shadow}" />
+                            </Border.Effect>
+                            <WrapPanel x:Name="ToolbarOverflowPanel" MaxWidth="360" KeyboardNavigation.TabNavigation="Cycle"
+                                       AutomationProperties.Name="Weitere Werkzeuge" />
+                        </Border>
+                    </Popup>
+
+                    <StackPanel x:Name="ToolbarRight" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Tools: pen, highlighter (split buttons with the current color), eraser, text box. -->
+                        <StackPanel x:Name="ToolsGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <StackPanel x:Name="PenSplitButton" Orientation="Horizontal">
+                                <ToggleButton x:Name="PenButton" Click="OnPenButtonClick" Style="{StaticResource SplitMain}">
+                                    <Grid VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" />
+                                        <Border x:Name="PenColorBar" Style="{StaticResource ColorBar}" Background="Black" />
+                                    </Grid>
+                                </ToggleButton>
+                                <Button x:Name="PenMenuButton" Click="OnPenMenuButtonClick" Style="{StaticResource SplitMenu}">
+                                    <TextBlock Text="&#xE70D;" Style="{StaticResource SplitArrow}" />
+                                </Button>
+                            </StackPanel>
+                            <!-- Highlighter: click marks the selection (or toggles the highlighter mode), the arrow picks the color. -->
+                            <StackPanel x:Name="HighlighterSplitButton" Orientation="Horizontal" Margin="2,0,0,0">
+                                <ToggleButton x:Name="HighlighterButton" Click="OnHighlighterButtonClick" Style="{StaticResource SplitMain}">
+                                    <Grid VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE7E6;" Style="{StaticResource Icon}" />
+                                        <Border x:Name="HighlighterColorBar" Style="{StaticResource ColorBar}" Background="#FFF066" />
+                                    </Grid>
+                                </ToggleButton>
+                                <Button x:Name="HighlighterMenuButton" Click="OnHighlighterMenuButtonClick" Style="{StaticResource SplitMenu}">
+                                    <TextBlock Text="&#xE70D;" Style="{StaticResource SplitArrow}" />
+                                </Button>
+                            </StackPanel>
+                            <ToggleButton x:Name="EraserButton" Click="OnEraserButtonClick" Style="{StaticResource IconToggleButton}" Margin="2,0,1,0">
+                                <TextBlock Text="&#xE75C;" Style="{StaticResource Icon}" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="TextBoxButton" Click="OnTextBoxButtonClick" Style="{StaticResource IconToggleButton}">
+                                <TextBlock Text="&#xE8D2;" Style="{StaticResource Icon}" />
+                            </ToggleButton>
+                        </StackPanel>
+                        <!-- Search at the far right (decision 67); the popup opens below the toolbar at the right. -->
+                        <StackPanel x:Name="SearchGroup" Orientation="Horizontal">
+                            <Border Style="{StaticResource ToolbarDivider}" />
+                            <Button x:Name="SearchButton" Command="Find" Style="{StaticResource IconButton}">
+                                <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" />
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Hint bar for documents with form fields (closable per document). -->
+            <Border x:Name="FormBanner" Grid.Column="2" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource Brush.InfoBackground}"
+                    BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,0,0,1" Padding="12,4,8,4">
+                <DockPanel>
+                    <Button x:Name="FormBannerClose" DockPanel.Dock="Right" Click="OnFormBannerCloseClick"
+                            Style="{StaticResource ToolButton}" ToolTip="Hinweis schließen" AutomationProperties.Name="Hinweis schließen">
+                        <TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="{DynamicResource Size.IconSmall}" />
+                    </Button>
+                    <CheckBox x:Name="FormBannerHighlight" DockPanel.Dock="Right" Content="Felder hervorheben" VerticalAlignment="Center"
+                              Margin="12,0" Click="OnFormBannerHighlightClick" />
+                    <TextBlock Text="&#xE946;" Style="{StaticResource Icon}" Margin="0,0,12,0" Foreground="{DynamicResource Brush.Accent}" />
+                    <TextBlock x:Name="FormBannerText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Text="Dieses Dokument enthält Formularfelder." />
+                </DockPanel>
+            </Border>
+
+            <Grid x:Name="DocumentArea" Grid.Column="2" Grid.Row="2" Background="{DynamicResource Brush.Document}">
+                <ScrollViewer x:Name="Scroller" CanContentScroll="True" Focusable="False"
+                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                    <viewing:PdfCanvas x:Name="Canvas" />
+                </ScrollViewer>
+                <!-- Empty state: no tab open. -->
+                <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="48" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,16" />
+                    <TextBlock x:Name="EmptyHint" Text="PDF hierher ziehen oder über Menü &gt; Datei öffnen öffnen"
+                               Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource FontSize.BodyLarge}"
+                               TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
+                    <Button x:Name="EmptyOpenButton" Command="Open" HorizontalAlignment="Center" Margin="0,16,0,0" Padding="16,6" Style="{StaticResource AccentButton}"
+                            ToolTip="PDF öffnen (Strg+O)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE8E5;" Style="{StaticResource ToolIcon}" />
+                            <TextBlock Text="Datei öffnen" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <!-- The active tab's document is still being opened. -->
+                <StackPanel x:Name="LoadingState" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+                            IsHitTestVisible="False">
+                    <TextBlock x:Name="LoadingText" Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource FontSize.BodyLarge}"
+                               TextAlignment="Center" Text="Wird geöffnet …" />
+                    <ProgressBar IsIndeterminate="True" Width="220" Margin="0,12,0,0" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Search popup (decision 67): a floating panel at the top right of the main view, right below the toolbar (it
+                 moves with it when the sidebar is shown); it moves no content, keeps clear of the vertical scroll bar
+                 (right margin set in code) and shrinks with the window. -->
+            <Border x:Name="SearchPopup" Grid.Column="2" Grid.Row="2" Panel.ZIndex="10" Visibility="Collapsed"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Width="440" Margin="0,8,24,0" Padding="8"
+                    CornerRadius="{DynamicResource Radius.Overlay}" BorderThickness="1"
+                    Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Divider}"
+                    KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Suchen">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.16" Color="{DynamicResource Color.Shadow}" />
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="60" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="SearchInput" Padding="30,3,6,3"
+                             TextChanged="OnSearchInputChanged" PreviewKeyDown="OnSearchInputKeyDown"
+                             AutomationProperties.Name="Suchbegriff"
+                             ToolTip="Suche beim Tippen (ab 2 Zeichen). Enter: nächster Treffer, Umschalt+Enter: vorheriger, Esc: schließen" />
+                    <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="{DynamicResource Size.IconSmall}" HorizontalAlignment="Left"
+                               Margin="11,0,0,0" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}" />
+                    <TextBlock x:Name="SearchCounter" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,8,0" MinWidth="64"
+                               TextAlignment="Right" AutomationProperties.Name="Treffer"
+                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                    <ToggleButton x:Name="SearchMatchCase" Grid.Column="2" Click="OnSearchMatchCaseClick"
+                                  Style="{StaticResource SubtleToggleButton}" Content="Aa" FontWeight="SemiBold"
+                                  ToolTip="Groß-/Kleinschreibung beachten (Alt+G)" AutomationProperties.Name="Groß-/Kleinschreibung beachten"
+                                  AutomationProperties.AccessKey="Alt+G" />
+                    <Button x:Name="SearchPreviousButton" Grid.Column="3" Click="OnSearchPreviousClick" Style="{StaticResource ToolButton}"
+                            ToolTip="Vorheriger Treffer (Umschalt+Enter, Umschalt+F3)" AutomationProperties.Name="Vorheriger Treffer">
+                        <TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="{DynamicResource Size.IconSmall}" />
+                    </Button>
+                    <Button x:Name="SearchNextButton" Grid.Column="4" Click="OnSearchNextClick" Style="{StaticResource ToolButton}"
+                            ToolTip="Nächster Treffer (Enter, F3)" AutomationProperties.Name="Nächster Treffer">
+                        <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="{DynamicResource Size.IconSmall}" />
+                    </Button>
+                    <Button x:Name="SearchCloseButton" Grid.Column="5" Click="OnSearchCloseClick" Style="{StaticResource ToolButton}"
+                            ToolTip="Suche schließen (Esc)" AutomationProperties.Name="Suche schließen">
+                        <TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="{DynamicResource Size.IconSmall}" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <StatusBar Grid.Column="2" Grid.Row="3">
+                <StatusBarItem DockPanel.Dock="Right">
+                    <StackPanel x:Name="SaveProgressPanel" Orientation="Horizontal" Visibility="Collapsed">
+                        <TextBlock x:Name="SaveProgressText" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ProgressBar x:Name="SaveProgress" Width="160" Minimum="0" Maximum="1" VerticalAlignment="Center" />
+                        <Button Content="Abbrechen" Margin="8,0,0,0" Padding="8,0" MinHeight="22" Click="OnCancelSave"
+                                ToolTip="Speichern abbrechen (die Datei bleibt unverändert)" />
+                    </StackPanel>
+                </StatusBarItem>
+                <!-- Update hint (decision 151): only while something is downloaded or ready, without taking the focus. -->
+                <StatusBarItem DockPanel.Dock="Right">
+                    <StackPanel x:Name="UpdatePanel" Orientation="Horizontal" Visibility="Collapsed">
+                        <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Margin="0,0,4,0"
+                                   AutomationProperties.Name="Update" AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="UpdateRestartButton" Content="Jetzt neu starten" Margin="4,0,0,0" Padding="8,0" MinHeight="22"
+                                Visibility="Collapsed" Click="OnUpdateRestartClick" />
+                    </StackPanel>
+                </StatusBarItem>
+                <!-- Background search index of the active document (decision 75): inconspicuous, only while it is being built. -->
+                <StatusBarItem DockPanel.Dock="Right">
+                    <TextBlock x:Name="IndexStatusText" Visibility="Collapsed" Margin="0,0,4,0"
+                               AutomationProperties.Name="Suchindex"
+                               ToolTip="Der Suchindex des Dokuments entsteht im Hintergrund. Die Suche funktioniert schon; Treffer auf gescannten Seiten sind bis zur Texterkennung vorläufig."
+                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StatusBarItem>
+                <StatusBarItem>
+                    <TextBlock x:Name="StatusText" Text="Bereit" TextTrimming="CharacterEllipsis" />
+                </StatusBarItem>
+            </StatusBar>
+        </Grid>
+    </DockPanel>
+</Window>

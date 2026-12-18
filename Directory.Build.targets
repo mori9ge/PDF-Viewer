@@ -1,0 +1,30 @@
+<Project>
+
+  <!-- Decision 122: the diagnostic and test code of the app (src/PdfViewer.App/Diagnostics: UI test, selftest, search
+       benchmark, OleDropSimulator, input and drop diagnostics, the start switches) is compiled only into the debug build.
+       PdfViewerDiagnostics is true for Debug and false for every other configuration unless given explicitly
+       (dotnet build -c Release -p:PdfViewerDiagnostics=true). It defines PDFVIEWER_DIAGNOSTICS for every project, so
+       code that uses the folder (App) or tests it (IntegrationTests) is guarded by #if PDFVIEWER_DIAGNOSTICS. Set here and
+       not in Directory.Build.props: Configuration has its default only after the project file. -->
+  <PropertyGroup>
+    <PdfViewerDiagnostics Condition="'$(PdfViewerDiagnostics)' == '' and '$(Configuration)' == 'Debug'">true</PdfViewerDiagnostics>
+    <PdfViewerDiagnostics Condition="'$(PdfViewerDiagnostics)' != 'true'">false</PdfViewerDiagnostics>
+    <DefineConstants Condition="'$(PdfViewerDiagnostics)' == 'true'">$(DefineConstants);PDFVIEWER_DIAGNOSTICS</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Windows only (decision 106): PDFiumCore depends on bblanchon.PDFium.Linux and bblanchon.PDFium.macOS, whose
+       runtimes/linux-*/osx-* libraries (about 113 MB) would land in every build output without a runtime identifier.
+       The program runs only on Windows, and the license texts shipped in licenses/ cover the Windows build of PDFium.
+       ExcludeAssets on a PackageReference does not reach projects that get PDFiumCore through a ProjectReference, so
+       the files of both packages are dropped after the package assets are resolved: neither copied nor listed in
+       deps.json, for build and publish alike. LicenseFileTests checks the output. -->
+  <Target Name="ExcludeNonWindowsPdfium" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'bblanchon.PDFium.Linux' or '%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'bblanchon.PDFium.macOS'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+                            Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'bblanchon.PDFium.Linux' or '%(NativeCopyLocalItems.NuGetPackageId)' == 'bblanchon.PDFium.macOS'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

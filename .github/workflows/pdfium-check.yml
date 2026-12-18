@@ -1,0 +1,27 @@
+# Wöchentlicher Hinweis, wie alt die mitgelieferte PDFium-Version ist (Entscheidung 139). Das Ergebnis steht in der
+# Job-Zusammenfassung; „veraltet“ oder ein Netzfehler machen den Lauf nicht rot.
+name: PDFium-Version
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pdfium:
+    name: PDFium-Version
+    # Nur ein Skript mit zwei Web-Abfragen: Linux zählt bei den Actions-Minuten einfach, Windows mehrfach.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Mit pdfium-binaries vergleichen
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # nur gegen das Anfragelimit der API für anonyme Aufrufe
+        run: ./samples/Check-PdfiumVersion.ps1

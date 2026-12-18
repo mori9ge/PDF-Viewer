@@ -1,0 +1,19 @@
+REDIST.TXT
+UPDATED 10/21/2024
+Below are separate “REDIST.TXT lists” referenced in the “Distributable Code” section of the Microsoft Software License Terms for the Microsoft Windows Software Development Kit for Windows 10 indicated below.
+If you have a validly licensed copy of such software, you may copy and distribute the unmodified object code form of the files listed below, subject to the software's License Terms and to the additional terms or conditions that are indicated below.
+
+Microsoft.Windows.SDK.NET.Ref
+The files included in the Microsoft.Windows.SDK.NET.Ref Nuget package (https://www.nuget.org/packages/Microsoft.windows.sdk.net.ref) may be distributed unmodified as a NuGet package, or as part of your program in order to enable your application to call WinRT Apis (https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/desktop-to-uwp-enhance).
+./analyzers/dotnet/cs/WinRT.SourceGenerator.dll
+./data/frameworkList.xml
+./data/RuntimeList.xml
+./lib/net8.0/Microsoft.Windows.SDK.NET.dll
+./lib/net8.0/Microsoft.Windows.SDK.NET.xml
+./lib/net8.0/Microsoft.Windows.UI.Xaml.dll
+./lib/net8.0/Microsoft.Windows.UI.Xaml.xml
+./lib/net8.0//WinRT.Runtime.dll
+./winmd/*.winmd
+./lib/net6.0/Microsoft.Windows.SDK.NET.dll
+./lib/net6.0/Microsoft.Windows.SDK.NET.xml
+./lib/net6.0/WinRT.Runtime.dll

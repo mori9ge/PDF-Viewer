@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- PDFium access (rendering, text, writing). No WPF: usable by the app and the integration tests. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>PdfViewer.Pdfium</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PdfViewer.Core\PdfViewer.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Assembler decisions (e.g. which save path a page list takes) are tested against real PDFium there. -->
+    <InternalsVisibleTo Include="PdfViewer.IntegrationTests" />
+    <!-- The open password of a document, to protect its output again (decision 114); never public. -->
+    <InternalsVisibleTo Include="PdfViewer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Apache-2.0. Pulls bblanchon.PDFium.* (Apache-2.0, PDFium itself BSD-3-Clause). See THIRD-PARTY-LICENSES.md. -->
+    <PackageReference Include="PDFiumCore" Version="157.0.8100" />
+  </ItemGroup>
+
+</Project>

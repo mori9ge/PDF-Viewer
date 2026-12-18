@@ -1,0 +1,308 @@
+<Window x:Class="PdfViewer.App.Printing.PrintDialogWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PdfViewer.App.Printing"
+        Title="Drucken" Width="1040" Height="780" MinWidth="820" MinHeight="600"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
+        UseLayoutRounding="True"
+        FontFamily="{DynamicResource Font.Text}" FontSize="{DynamicResource FontSize.Body}"
+        Foreground="{DynamicResource Brush.TextPrimary}" Background="{DynamicResource Brush.Layer}">
+    <!-- M7 (decision 99): large preview at the left, the options as a narrow column at the right in the order printer,
+         copies, page range, orientation and paper, scaling, further options; page navigation below the preview; "Drucken"
+         as the primary button in the accent color. Only the existing options, rearranged; names and handlers unchanged. -->
+    <Window.Resources>
+        <Style x:Key="OptionLabel" TargetType="Label">
+            <Setter Property="Padding" Value="0,0,12,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        </Style>
+        <Style x:Key="OptionCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Padding" Value="16,12,16,14" />
+        </Style>
+        <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionText}">
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Margin" Value="0,2" />
+        </Style>
+        <Style TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+            <Setter Property="Margin" Value="0,1" />
+        </Style>
+        <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Setter Property="Margin" Value="0,2" />
+        </Style>
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+        </Style>
+        <Style x:Key="FieldErrorText" TargetType="TextBlock" BasedOn="{StaticResource ErrorText}">
+            <Setter Property="Margin" Value="28,2,0,4" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="392" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Preview (left, large) with the page navigation below it. -->
+        <DockPanel Grid.Column="0" Margin="24,20,16,12">
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                <Button x:Name="FirstSideButton" Style="{StaticResource IconButton}" Click="OnFirstSide"
+                        ToolTip="Erste Seite der Vorschau" AutomationProperties.Name="Erste Vorschauseite">
+                    <TextBlock Text="&#xE892;" Style="{StaticResource Icon}" />
+                </Button>
+                <Button x:Name="PreviousSideButton" Style="{StaticResource IconButton}" Click="OnPreviousSide"
+                        ToolTip="Vorherige Seite der Vorschau (Bild↑)" AutomationProperties.Name="Vorherige Vorschauseite">
+                    <TextBlock Text="&#xE76B;" Style="{StaticResource Icon}" />
+                </Button>
+                <TextBox x:Name="SideBox" Width="56" Margin="8,0" HorizontalContentAlignment="Center"
+                         KeyDown="OnSideBoxKeyDown" LostKeyboardFocus="OnSideBoxLostFocus"
+                         ToolTip="Seite der Vorschau eingeben, Enter springt" AutomationProperties.Name="Vorschauseite" />
+                <TextBlock x:Name="SideCountText" VerticalAlignment="Center" Margin="0,0,8,0" Text="von 0"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+                <Button x:Name="NextSideButton" Style="{StaticResource IconButton}" Click="OnNextSide"
+                        ToolTip="Nächste Seite der Vorschau (Bild↓)" AutomationProperties.Name="Nächste Vorschauseite">
+                    <TextBlock Text="&#xE76C;" Style="{StaticResource Icon}" />
+                </Button>
+                <Button x:Name="LastSideButton" Style="{StaticResource IconButton}" Click="OnLastSide"
+                        ToolTip="Letzte Seite der Vorschau" AutomationProperties.Name="Letzte Vorschauseite">
+                    <TextBlock Text="&#xE893;" Style="{StaticResource Icon}" />
+                </Button>
+            </StackPanel>
+            <TextBlock x:Name="SideInfoText" DockPanel.Dock="Top" Margin="0,0,0,8" Style="{StaticResource CaptionText}" TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis" />
+            <Border BorderThickness="1" BorderBrush="{DynamicResource Brush.Divider}" CornerRadius="{DynamicResource Radius.Overlay}"
+                    Background="{DynamicResource Brush.Document}" ClipToBounds="True">
+                <local:PrintPreviewControl x:Name="Preview" AutomationProperties.Name="Druckvorschau" Margin="1" />
+            </Border>
+        </DockPanel>
+
+        <!-- Options (right column; tab order follows the reading order). -->
+        <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource Brush.Divider}" Background="{DynamicResource Brush.Chrome}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      KeyboardNavigation.TabNavigation="Continue">
+            <StackPanel Margin="16,20,16,8">
+                <Border Style="{StaticResource OptionCard}">
+                    <StackPanel>
+                        <TextBlock Text="Drucker" Style="{StaticResource CardTitle}" />
+                        <ComboBox x:Name="PrinterBox" SelectionChanged="OnPrinterChanged" IsEnabled="False"
+                                  ToolTip="Drucker für diesen Auftrag (zuletzt benutzter, sonst der Windows-Standarddrucker)"
+                                  AutomationProperties.Name="Drucker" />
+                        <DockPanel Margin="0,6,0,0">
+                            <Button x:Name="PrinterPropertiesButton" DockPanel.Dock="Right" Content="Druckereinstellungen …"
+                                    Click="OnPrinterPropertiesClick" IsEnabled="False"
+                                    ToolTip="Einstellungsdialog des Druckertreibers (Fach, Qualität, weitere Optionen des Druckers)" />
+                            <TextBlock x:Name="PrinterStatusText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
+                                       Foreground="{DynamicResource Brush.TextSecondary}"
+                                       Text="Drucker werden gesucht …" ToolTip="Zustand der Druckerwarteschlange" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource OptionCard}">
+                    <StackPanel>
+                        <TextBlock Text="Exemplare" Style="{StaticResource CardTitle}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="72" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Label Content="_Kopien:" Target="{Binding ElementName=CopiesBox}" Style="{StaticResource OptionLabel}" />
+                            <TextBox x:Name="CopiesBox" Grid.Column="1" Text="1" TextChanged="OnCopiesChanged" HorizontalContentAlignment="Right"
+                                     ToolTip="Anzahl der Exemplare (1 bis 999)" AutomationProperties.Name="Kopien" />
+                            <StackPanel Grid.Column="2" Orientation="Vertical" Margin="2,0,0,0" VerticalAlignment="Center">
+                                <RepeatButton Click="OnCopiesUp" Height="15" Width="20" Focusable="False" ToolTip="Eine Kopie mehr" AutomationProperties.Name="Mehr Kopien">
+                                    <TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="8" />
+                                </RepeatButton>
+                                <RepeatButton Click="OnCopiesDown" Height="15" Width="20" Focusable="False" ToolTip="Eine Kopie weniger" AutomationProperties.Name="Weniger Kopien">
+                                    <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="8" />
+                                </RepeatButton>
+                            </StackPanel>
+                            <CheckBox x:Name="CollateBox" Grid.Column="3" Content="So_rtieren" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center"
+                                      Click="OnOptionChanged" ToolTip="Sortiert: 1, 2, 3, 1, 2, 3 – sonst 1, 1, 2, 2, 3, 3" />
+                        </Grid>
+                        <TextBlock x:Name="CopiesErrorText" Style="{StaticResource FieldErrorText}" Visibility="Collapsed" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource OptionCard}">
+                    <StackPanel>
+                        <TextBlock Text="Seiten" Style="{StaticResource CardTitle}" />
+                        <RadioButton x:Name="AllPagesRadio" GroupName="Range" IsChecked="True" Checked="OnOptionChanged"
+                                     ToolTip="Alle Seiten des Dokuments" />
+                        <RadioButton x:Name="CurrentPageRadio" GroupName="Range" Checked="OnOptionChanged"
+                                     ToolTip="Die Seite, die in der Hauptansicht angezeigt wird" />
+                        <RadioButton x:Name="SelectedPagesRadio" GroupName="Range" Checked="OnOptionChanged"
+                                     ToolTip="Die in der Seitenleiste markierten Seiten (nur mit Auswahl)" />
+                        <DockPanel>
+                            <RadioButton x:Name="CustomRangeRadio" GroupName="Range" Content="_Seiten:" Checked="OnOptionChanged"
+                                         VerticalAlignment="Center" Margin="0,1,12,1"
+                                         ToolTip="Seitenbereiche, z. B. 1-3, 5, 8- oder -4 (Komma oder Semikolon)" />
+                            <TextBox x:Name="RangeBox" TextChanged="OnRangeChanged" GotKeyboardFocus="OnRangeFocused"
+                                     ToolTip="Seitenbereiche, z. B. 1-3, 5, 8- (bis zum Ende) oder -4 (ab Seite 1); Komma oder Semikolon trennen"
+                                     AutomationProperties.Name="Seitenbereich" />
+                        </DockPanel>
+                        <TextBlock x:Name="RangeErrorText" Style="{StaticResource FieldErrorText}" Visibility="Collapsed" />
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Label Content="_Teilmenge:" Target="{Binding ElementName=ParityBox}" Style="{StaticResource OptionLabel}" />
+                            <ComboBox x:Name="ParityBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnOptionChanged"
+                                      ToolTip="Alle Seiten des Bereichs, nur ungerade oder nur gerade Seitenzahlen (z. B. für manuelles beidseitiges Drucken)">
+                                <ComboBoxItem Content="Alle Seiten im Bereich" />
+                                <ComboBoxItem Content="Nur ungerade Seiten" />
+                                <ComboBoxItem Content="Nur gerade Seiten" />
+                            </ComboBox>
+                        </Grid>
+                        <CheckBox x:Name="ReverseBox" Content="_Umgekehrte Reihenfolge" Click="OnOptionChanged" Margin="0,6,0,0"
+                                  ToolTip="Die letzte Seite zuerst drucken" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource OptionCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.ColumnSpan="2" Text="Ausrichtung und Papier" Style="{StaticResource CardTitle}" />
+                        <Label Grid.Row="1" Content="_Ausrichtung:" Target="{Binding ElementName=OrientationBox}" Style="{StaticResource OptionLabel}" />
+                        <ComboBox x:Name="OrientationBox" Grid.Row="1" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnOptionChanged"
+                                  ToolTip="Automatisch: Querformatseiten auf Querformat, Hochformatseiten auf Hochformat (pro Seite)">
+                            <ComboBoxItem Content="Automatisch (pro Seite)" />
+                            <ComboBoxItem Content="Hochformat" />
+                            <ComboBoxItem Content="Querformat" />
+                        </ComboBox>
+                        <Label Grid.Row="2" Content="_Papierformat:" Target="{Binding ElementName=PaperBox}" Style="{StaticResource OptionLabel}" />
+                        <ComboBox x:Name="PaperBox" Grid.Row="2" Grid.Column="1" SelectionChanged="OnOptionChanged" IsEnabled="False"
+                                  ToolTip="Papierformate, die der gewählte Drucker unterstützt" />
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource OptionCard}">
+                    <StackPanel>
+                        <TextBlock Text="Skalierung" Style="{StaticResource CardTitle}" />
+                        <RadioButton x:Name="FitRadio" GroupName="Scale" Content="An _Druckbereich anpassen" IsChecked="True" Checked="OnOptionChanged"
+                                     ToolTip="So groß wie möglich innerhalb des bedruckbaren Bereichs (vergrößert auch kleine Seiten)" />
+                        <RadioButton x:Name="ShrinkRadio" GroupName="Scale" Content="_Nur verkleinern, wenn zu groß" Checked="OnOptionChanged"
+                                     ToolTip="Tatsächliche Größe; nur Seiten, die nicht passen, werden verkleinert" />
+                        <RadioButton x:Name="ActualRadio" GroupName="Scale" Content="Tats_ächliche Größe (100 %)" Checked="OnOptionChanged"
+                                     ToolTip="Ohne Skalierung; was über den bedruckbaren Bereich hinausragt, wird abgeschnitten" />
+                        <DockPanel>
+                            <RadioButton x:Name="CustomScaleRadio" GroupName="Scale" Content="_Eigener Faktor:" Checked="OnOptionChanged" VerticalAlignment="Center" Margin="0,1,12,1"
+                                         ToolTip="Skalierung von 10 bis 400 %" />
+                            <TextBox x:Name="ScaleBox" DockPanel.Dock="Left" Width="64" Text="100" TextChanged="OnScaleChanged" GotKeyboardFocus="OnScaleFocused"
+                                     HorizontalContentAlignment="Right"
+                                     ToolTip="Faktor in Prozent (10 bis 400)" AutomationProperties.Name="Skalierungsfaktor in Prozent" />
+                            <TextBlock Text="%" VerticalAlignment="Center" Margin="6,0,0,0" />
+                        </DockPanel>
+                        <TextBlock x:Name="ScaleErrorText" Style="{StaticResource FieldErrorText}" Visibility="Collapsed" />
+                        <CheckBox x:Name="CenterBox" Content="_Zentrieren" IsChecked="True" Click="OnOptionChanged" Margin="0,6,0,0"
+                                  ToolTip="Seite in der Mitte des bedruckbaren Bereichs, sonst links oben" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource OptionCard}">
+                    <StackPanel>
+                        <TextBlock Text="Weitere Optionen" Style="{StaticResource CardTitle}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Label Content="_Beidseitig:" Target="{Binding ElementName=DuplexBox}" Style="{StaticResource OptionLabel}" />
+                            <ComboBox x:Name="DuplexBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnOptionChanged" IsEnabled="False"
+                                      ToolTip="Beidseitiger Druck (nur wenn der Drucker es kann)">
+                                <ComboBoxItem Content="Aus (einseitig)" />
+                                <ComboBoxItem Content="Lange Kante spiegeln" />
+                                <ComboBoxItem Content="Kurze Kante spiegeln" />
+                            </ComboBox>
+                            <Label Grid.Row="1" Content="_Farbe:" Target="{Binding ElementName=ColorBox}" Style="{StaticResource OptionLabel}" />
+                            <ComboBox x:Name="ColorBox" Grid.Row="1" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnOptionChanged" IsEnabled="False"
+                                      ToolTip="Farbe oder Graustufen (nur wenn der Drucker Farbe kann)">
+                                <ComboBoxItem Content="Farbe" />
+                                <ComboBoxItem Content="Graustufen" />
+                            </ComboBox>
+                            <Label Grid.Row="2" Content="Seiten pro _Blatt:" Target="{Binding ElementName=PagesPerSheetBox}" Style="{StaticResource OptionLabel}" />
+                            <ComboBox x:Name="PagesPerSheetBox" Grid.Row="2" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnOptionChanged"
+                                      ToolTip="Mehrere Seiten verkleinert auf ein Blatt">
+                                <ComboBoxItem Content="1" />
+                                <ComboBoxItem Content="2" />
+                                <ComboBoxItem Content="4" />
+                                <ComboBoxItem Content="6" />
+                                <ComboBoxItem Content="9" />
+                            </ComboBox>
+                        </Grid>
+                        <StackPanel x:Name="NUpGroup" Visibility="Collapsed" Margin="0,6,0,0">
+                            <ComboBox x:Name="NUpOrderBox" SelectedIndex="0" SelectionChanged="OnOptionChanged"
+                                      ToolTip="Reihenfolge der Seiten auf dem Blatt" AutomationProperties.Name="Reihenfolge">
+                                <ComboBoxItem Content="Reihenfolge: zeilenweise (links nach rechts)" />
+                                <ComboBoxItem Content="Reihenfolge: spaltenweise (oben nach unten)" />
+                            </ComboBox>
+                            <CheckBox x:Name="NUpFramesBox" Content="_Rahmen um jede Seite" Click="OnOptionChanged"
+                                      ToolTip="Zeichnet eine dünne Linie um jede Seite" />
+                        </StackPanel>
+                        <Border Height="1" Margin="0,10,0,8" Background="{DynamicResource Brush.Divider}" />
+                        <CheckBox x:Name="AnnotationsBox" Content="A_nmerkungen mitdrucken" IsChecked="True" Click="OnOptionChanged"
+                                  ToolTip="Markierungen, Zeichnungen, Text-Boxen und Formularwerte drucken; aus: nur der Seiteninhalt" />
+                        <TextBlock Text="Markierungen, Zeichnungen, Text-Boxen, Formularwerte" Style="{StaticResource CaptionText}" Margin="28,0,0,6" />
+                        <CheckBox x:Name="AsImageBox" Content="Als B_ild drucken" Click="OnOptionChanged"
+                                  ToolTip="Seiten als Rasterbild in Bändern senden – nur nötig, wenn ein Druckertreiber Vektorseiten falsch druckt" />
+                        <Grid Margin="28,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Label Content="_Qualität:" Target="{Binding ElementName=QualityBox}" Style="{StaticResource OptionLabel}" />
+                            <ComboBox x:Name="QualityBox" Grid.Column="1" SelectedIndex="1" SelectionChanged="OnOptionChanged" IsEnabled="False"
+                                      ToolTip="Auflösung der Rasterbilder (höchstens die Druckerauflösung)">
+                                <ComboBoxItem Content="Entwurf (150 dpi)" />
+                                <ComboBoxItem Content="Standard (300 dpi)" />
+                                <ComboBoxItem Content="Hoch (600 dpi)" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+        </Border>
+
+        <!-- Summary, hints, buttons. -->
+        <Border Grid.Row="1" Grid.ColumnSpan="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Brush.Divider}"
+                Background="{DynamicResource Brush.Layer}" Padding="24,14,24,14">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="PrintButton" Content="_Drucken" IsDefault="True" MinWidth="112" Click="OnPrintClick" IsEnabled="False"
+                            ToolTip="Druckauftrag starten (Enter)" />
+                    <Button x:Name="CancelButton" Content="Abbrechen" IsCancel="True" MinWidth="112" Margin="8,0,0,0"
+                            ToolTip="Dialog schließen, ohne zu drucken (Esc)" />
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock x:Name="SummaryText" FontWeight="SemiBold" />
+                    <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Caution}" Visibility="Collapsed" Margin="0,2,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

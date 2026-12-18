@@ -1,0 +1,96 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <!-- Windows SDK projection for Windows.Media.Ocr (OCR of scanned pages); runs on Windows 10 1809 and later. -->
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <!-- System.Drawing.Printing (printing, decision 51): part of the Windows desktop runtime, no package. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- WFO0003 (WFAC010 up to .NET 8) targets WinForms apps: it asks to move DPI settings from app.manifest to
+         Application.SetHighDpiMode, which WPF never calls. This WPF app declares PerMonitorV2 in app.manifest on purpose
+         (DPI awareness, README "Funktionen", decision 104); removing it would make WPF system-DPI aware. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <RootNamespace>PdfViewer.App</RootNamespace>
+    <AssemblyName>PdfViewer</AssemblyName>
+    <!-- File description (Task Manager, Explorer details); version and copyright come from Directory.Build.props. -->
+    <AssemblyTitle>PDF-Viewer</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Program icon (Explorer, Task Manager). WPF windows without an Icon of their own show it too (title bar,
+         taskbar, Alt+Tab). Regenerate from AppIcon.png with Assets/New-AppIcon.ps1. -->
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- PDFium native binaries exist for x86, x64 and arm64; the host picks the matching runtimes/ folder. -->
+    <SatelliteResourceLanguages>en;de</SatelliteResourceLanguages>
+    <!-- Decision 144: Program.Main is the entry point (Velopack starts first). Without the default ApplicationDefinition
+         App.xaml is compiled as a page (default Page items), so WPF generates no second Main. -->
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <StartupObject>PdfViewer.App.Program</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms is referenced only for System.Drawing.Printing; its implicit usings would clash with WPF types. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Image import, assembling and temp-file handling are tested against real files there. -->
+    <InternalsVisibleTo Include="PdfViewer.IntegrationTests" />
+  </ItemGroup>
+
+  <!-- Decision 122: diagnostic and test code only in the debug build (PdfViewerDiagnostics, Directory.Build.targets). The
+       release EXE knows neither the scenarios nor their start switches (uitest, selftest, searchbench). -->
+  <ItemGroup Condition="'$(PdfViewerDiagnostics)' != 'true'">
+    <Compile Remove="Diagnostics\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- "Über PDF-Viewer" shows the program icon (frame picked by size) and opens the license texts next to the EXE;
+         the MIT license and the third-party notices also have to travel with every copy of the program. -->
+    <Resource Include="Assets\AppIcon.ico" />
+    <None Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD-PARTY-LICENSES.md" Link="THIRD-PARTY-LICENSES.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Decision 106: the original license texts of PDFium, its libraries, PDFiumCore, pdfium-binaries, C#/WinRT and the
+         Windows SDK projection, as licenses\ next to the EXE (build and publish); "Über PDF-Viewer" shows them. -->
+    <None Include="..\..\licenses\**\*" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Decision 105: the version exists only in Directory.Build.props. app.manifest carries the placeholder 0.0.0.0 in
+       assemblyIdentity; this target writes a copy with $(FileVersion) to obj (only when it changes, so incremental
+       builds stay incremental) and embeds that copy instead of the original. -->
+  <Target Name="StampManifestVersion" AfterTargets="PrepareForBuild">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^\d+\.\d+\.\d+$'))"
+           Text="Version '$(Version)' in Directory.Build.props must be Major.Minor.Patch (decision 105)." />
+    <PropertyGroup>
+      <_ManifestSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\app.manifest'))</_ManifestSource>
+      <_ManifestPlaceholder>version="0.0.0.0" name="PdfViewer.app"</_ManifestPlaceholder>
+      <_StampedManifest>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)app.manifest</_StampedManifest>
+    </PropertyGroup>
+    <Error Condition="!$(_ManifestSource.Contains('$(_ManifestPlaceholder)'))"
+           Text="app.manifest must contain assemblyIdentity $(_ManifestPlaceholder) (the build sets the version, decision 105)." />
+    <WriteLinesToFile File="$(_StampedManifest)"
+                      Lines="$([MSBuild]::Escape($(_ManifestSource.Replace('$(_ManifestPlaceholder)', 'version=&quot;$(FileVersion)&quot; name=&quot;PdfViewer.app&quot;').TrimEnd())))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="utf-8" />
+    <PropertyGroup>
+      <ApplicationManifest>$(_StampedManifest)</ApplicationManifest>
+    </PropertyGroup>
+    <ItemGroup>
+      <FileWrites Include="$(_StampedManifest)" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <!-- Installer and updates (decisions 143, 144; MIT, https://github.com/velopack/velopack). Only in the app project,
+         only used by Program.Main and Setup\. Same version as the vpk tool in .config/dotnet-tools.json (decision 146). -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PdfViewer.Core\PdfViewer.Core.csproj" />
+    <!-- PDFium access (PDFiumCore, Apache-2.0; PDFium BSD-3-Clause). See THIRD-PARTY-LICENSES.md. -->
+    <ProjectReference Include="..\PdfViewer.Pdfium\PdfViewer.Pdfium.csproj" />
+  </ItemGroup>
+
+</Project>

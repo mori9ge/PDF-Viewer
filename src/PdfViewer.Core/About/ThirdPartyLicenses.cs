@@ -1,0 +1,89 @@
+using System.Text;
+using System.Text.Unicode;
+
+namespace PdfViewer.Core.About;
+
+/// <summary>One license text in the licenses folder next to the EXE (decision 106).</summary>
+/// <param name="Component">What the text covers, e.g. "FreeType".</param>
+/// <param name="Version">Version or revision of that component as shipped.</param>
+/// <param name="License">Short name of the license, e.g. "FreeType License (FTL)".</param>
+/// <param name="Path">Path below the licenses folder with "/" as separator, e.g. "pdfium/freetype.txt".</param>
+/// <param name="Group">Heading the license viewer lists it under.</param>
+public sealed record LicenseFile(string Component, string Version, string License, string Path, string Group);
+
+/// <summary>
+/// The third-party license texts the program ships (decision 106): the folder <see cref="FolderName"/> of the repository
+/// is copied next to the EXE on build and publish, "Über PDF-Viewer" shows the <see cref="RequiredNotices"/> and opens
+/// a viewer for every file listed here. The texts are unmodified originals; their sources, versions and checksums are in
+/// licenses/README.md (<see cref="IndexFile"/>), which <c>LicenseFileTests</c> compares with this list and the files.
+/// </summary>
+public static class ThirdPartyLicenses
+{
+    /// <summary>Folder of the license texts, in the repository and next to the EXE.</summary>
+    public const string FolderName = "licenses";
+
+    /// <summary>Index of the folder (sources, versions, SHA-256), not a license text itself.</summary>
+    public const string IndexFile = "README.md";
+
+    /// <summary>
+    /// The credit the FreeType License asks for in the documentation, with the year of the FreeType version in
+    /// pdfium.dll (2.14.3, 2026), wording of the license's "Introduction".
+    /// </summary>
+    public const string FreeTypeNotice = "Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved.";
+
+    /// <summary>The statement the IJG License (libjpeg-turbo, condition 3) requires in the documentation.</summary>
+    public const string IjgNotice = "This software is based in part on the work of the Independent JPEG Group.";
+
+    private const string PdfiumGroup = "PDFium und enthaltene Bibliotheken";
+    private const string LibrariesGroup = "Weitere Komponenten";
+    private const string WindowsGroup = "Windows-SDK-Projektion (Texterkennung)";
+
+    /// <summary>Notices that must be visible in the program (the about dialog shows them without opening a file).</summary>
+    public static IReadOnlyList<string> RequiredNotices { get; } = new[] { FreeTypeNotice, IjgNotice };
+
+    /// <summary>Every license file in display order; the viewer lists them, tests check that exactly these exist.</summary>
+    public static IReadOnlyList<LicenseFile> Files { get; } = new LicenseFile[]
+    {
+        new("PDFium", "157.0.8100.0 (chromium/8100)", "BSD-3-Clause, dazu Apache-2.0", "pdfium/pdfium.txt", PdfiumGroup),
+        new("FreeType", "2.14.3", "FreeType License (FTL)", "pdfium/freetype.txt", PdfiumGroup),
+        new("libjpeg-turbo (Lizenzen)", "Revision 640f254ad0fa", "IJG, BSD-3-Clause, zlib", "pdfium/libjpeg_turbo.md", PdfiumGroup),
+        new("libjpeg-turbo (IJG README)", "Revision 640f254ad0fa", "IJG License", "pdfium/libjpeg_turbo.ijg", PdfiumGroup),
+        new("libpng", "Revision 0179a807421c", "PNG Reference Library License v2", "pdfium/libpng.txt", PdfiumGroup),
+        new("zlib", "Revision 456ae730017b", "zlib License", "pdfium/zlib.txt", PdfiumGroup),
+        new("Little-CMS", "2.19", "MIT", "pdfium/lcms.txt", PdfiumGroup),
+        new("OpenJPEG", "2.5.4", "BSD-2-Clause", "pdfium/libopenjpeg.txt", PdfiumGroup),
+        new("Abseil", "Revision a00d74bb55b3", "Apache-2.0", "pdfium/abseil.txt", PdfiumGroup),
+        new("Anti-Grain Geometry", "2.3", "AGG-Lizenz", "pdfium/agg23.txt", PdfiumGroup),
+        new("Dragonbox (Apache-2.0)", "Revision beeeef91cf6f", "Apache-2.0 mit LLVM-Ausnahme", "pdfium/dragonbox-Apache2-LLVM.txt", PdfiumGroup),
+        new("Dragonbox (Boost)", "Revision beeeef91cf6f", "Boost Software License 1.0", "pdfium/dragonbox-Boost.txt", PdfiumGroup),
+        new("fast_float", "Revision b0ab987b3dfd", "MIT", "pdfium/fast_float.txt", PdfiumGroup),
+        new("HarfBuzz", "Revision ff36703b9501", "Old MIT", "pdfium/harfbuzz.txt", PdfiumGroup),
+        new("ICU", "Revision 5aa526207171", "Unicode License v3", "pdfium/icu.txt", PdfiumGroup),
+        new("LLVM libc", "Revision 14e51fd2cd7e", "Apache-2.0 mit LLVM-Ausnahme", "pdfium/llvm-libc.txt", PdfiumGroup),
+        new("simdutf", "Revision f7356eed293f", "MIT", "pdfium/simdutf.txt", PdfiumGroup),
+        new("pdfium-binaries (Build der pdfium.dll)", "157.0.8100", "MIT", "pdfium-binaries/LICENSE.txt", LibrariesGroup),
+        new("PDFiumCore", "157.0.8100", "Apache-2.0", "pdfiumcore/LICENSE.txt", LibrariesGroup),
+        new("C#/WinRT (WinRT.Runtime.dll)", "2.3.1", "MIT", "cswinrt/LICENSE.txt", LibrariesGroup),
+        new("Velopack (Installer und Updates)", "1.2.161", "MIT", "velopack/LICENSE.txt", LibrariesGroup),
+        new("Windows SDK (Microsoft.Windows.SDK.NET.dll)", "10.0.19041.87", "Microsoft Software License Terms", "windows-sdk/sdk_license.rtf", WindowsGroup),
+        new("Windows SDK: REDIST.TXT (Weitergabe)", "Stand 21.10.2024", "Teil der Lizenzbedingungen", "windows-sdk/redist.txt", WindowsGroup),
+    };
+
+    /// <summary>Whether the file is rich text (the Windows SDK license is published as RTF and shipped unchanged).</summary>
+    public static bool IsRichText(LicenseFile file) =>
+        (file ?? throw new ArgumentNullException(nameof(file))).Path.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Text of a plain license file: UTF-8 (a byte order mark is dropped) when the bytes are valid UTF-8, otherwise
+    /// Latin-1, the encoding of the FreeType License ("©" as 0xA9). Line ends are left as they are.
+    /// </summary>
+    public static string Decode(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]))
+        {
+            bytes = bytes[3..];
+        }
+
+        return Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes) : Encoding.Latin1.GetString(bytes);
+    }
+}

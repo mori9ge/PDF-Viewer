@@ -1,0 +1,90 @@
+# Baut und testet jeden Pull Request und jeden Push auf main (Entscheidung 140, README „Wartung“).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Ein neuer Push auf einen PR bricht dessen älteren Lauf ab; Läufe auf main laufen immer zu Ende.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  ci:
+    name: CI # Name des Status-Checks für den Branch-Schutz
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          check-latest: false # das vorinstallierte SDK 10.0 reicht
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+
+      # Mit Release-Konfiguration, damit das NuGet-Audit schon hier Fehler meldet (Entscheidung 139).
+      - name: Wiederherstellen
+        run: dotnet restore -p:Configuration=Release
+
+      - name: Bauen (Release, Warnungen sind Fehler)
+        id: build
+        run: dotnet build -c Release --no-restore
+
+      # Unter samples/ ist keine PDF eingecheckt; einige Integrationstests vergleichen mit den erzeugten Beispielen.
+      - name: Beispiel-PDFs aus dem Cache
+        id: samples
+        uses: actions/cache@v6
+        with:
+          path: samples/*.pdf
+          key: samples-${{ hashFiles('samples/New-SamplePdfs.ps1') }}
+
+      - name: Beispiel-PDFs erzeugen
+        if: steps.samples.outputs.cache-hit != 'true'
+        shell: powershell
+        run: ./samples/New-SamplePdfs.ps1
+
+      - name: Tests (PdfViewer.Tests)
+        run: dotnet test tests/PdfViewer.Tests -c Release --no-build --logger "trx;LogFileName=PdfViewer.Tests.trx" --results-directory TestResults
+
+      - name: Tests (PdfViewer.IntegrationTests)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dotnet test tests/PdfViewer.IntegrationTests -c Release --no-build --logger "trx;LogFileName=PdfViewer.IntegrationTests.trx" --results-directory TestResults --blame-hang-timeout 10m
+
+      - name: Zusammenfassung
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem TestResults -Filter *.trx) {
+            $run = ([xml](Get-Content -Raw $file)).TestRun
+            $results = @($run.Results.UnitTestResult)
+            $skipped = @($results | Where-Object outcome -eq 'NotExecuted')
+            $failed = @($results | Where-Object outcome -eq 'Failed')
+            $passed = @($results | Where-Object outcome -eq 'Passed')
+            $lines = @("## $($file.BaseName)", '', "$($passed.Count) bestanden, $($skipped.Count) übersprungen, $($failed.Count) fehlgeschlagen", '')
+            $lines += $failed | ForEach-Object { "- **Fehlgeschlagen:** ``$($_.testName)``" }
+            $lines += $skipped | ForEach-Object { "- Übersprungen: ``$($_.testName)``: $($_.Output.ErrorInfo.Message ?? $_.Output.StdOut)" }
+            $lines + '' | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+
+      - name: Testergebnisse hochladen
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: testergebnisse
+          path: TestResults/**/*.trx
+          retention-days: 14
