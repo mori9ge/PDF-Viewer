@@ -8,6 +8,8 @@ veröffentlicht; ihr Abschnitt wird der Text des Release (README, „Release ver
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Hinzugefügt
 
 - **Installer:** Jedes Release hat jetzt `PDF-Viewer-win-Setup.exe`. Das Setup installiert PDF-Viewer ohne
@@ -27,11 +29,6 @@ veröffentlicht; ihr Abschnitt wird der Text des Release (README, „Release ver
 - **Einstellung „Automatisch nach Updates suchen“** (Allgemein, Standard an) und die Schaltfläche „Jetzt nach Updates
   suchen“, die auch bei ausgeschalteter Automatik funktioniert.
 - Das ZIP zum Entpacken ohne Installation gibt es weiterhin; es verhält sich wie bisher.
-
-## [1.1.0] - 2026-12-17
-
-### Hinzugefügt
-
 - **Lizenzen in der App:** „Über PDF-Viewer“ zeigt die Pflichthinweise von FreeType und der Independent JPEG Group und
   öffnet unter „Lizenzen von Drittanbietern“ die Originaltexte aller mitgelieferten Komponenten (PDFium und seine
   Bibliotheken, PDFiumCore, pdfium-binaries, C#/WinRT, Windows-SDK-Lizenz) mit „Lizenzordner öffnen“.

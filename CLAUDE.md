@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–152), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–153), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -352,7 +352,8 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
   gesetzt mit `git config --local` (nie global ändern); vor dem ersten Commit `git config --show-origin --show-scope
   user.email` prüfen. Kein Klarname, keine private Domain, kein Konto- oder Rechnername in Commits, `Authors`/Copyright,
   `LICENSE` oder Dokumenten. Die Historie nicht umschreiben (kein rebase/filter-repo/Force-Push), außer der Besitzer
-  verlangt es ausdrücklich (Entscheidung 126).
+  verlangt es ausdrücklich (Entscheidung 126). Das Repository ist öffentlich und hat eine neue Historie; aus dem privaten
+  Archiv nie hierher pushen oder mergen (Entscheidung 153).
 - **CI und Abhängigkeiten** (Entscheidungen 138–141): Vor dem Merge muss der Check „CI“ (`.github/workflows/ci.yml`) grün
   sein; ein roter Lauf wird behoben, nicht wiederholt, bis er grün ist. Workflows: `permissions: contents: read`, keine
   Secrets (Ausnahme `release.yml`: Schreibrecht im Job, `RELEASE_DEPLOY_KEY`), nur `actions/…` mit gepinnter Hauptversion, kein `Run-UiTest.ps1`. Braucht ein Test mehr als ein beliebiges

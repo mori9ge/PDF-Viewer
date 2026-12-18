@@ -1413,7 +1413,7 @@ suchen nie.
 - **Von Hand:** Menü → „Einstellungen“ → „Allgemein“ → „Jetzt nach Updates suchen“. Dort lässt sich auch „Automatisch nach
   Updates suchen“ ausschalten.
 - **Quelle:** die [GitHub Releases](https://github.com/mori9ge/PDF-Viewer/releases) dieses Repositorys, ohne
-  Vorabversionen. **Das Repository muss dafür öffentlich sein**; solange es privat ist, findet keine Installation Updates.
+  Vorabversionen. Das Repository muss dafür öffentlich bleiben.
 - **Was übertragen wird:** die Anfrage an GitHub mit der IP-Adresse, die jede Verbindung hat, und „Velopack/Version“ als
   Programmname. Keine Kennung, keine Angaben zu Person, Gerät, Dokumenten oder installierter Version.
 - **SmartScreen:** Setup und Updates sind nicht signiert (Entscheidung 147). Beim ersten Setup warnt Windows
@@ -5507,7 +5507,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
        unklar) mit `git rm --cached` nur aus der Versionierung: Die lokale Kopie bleibt liegen und ist ignoriert. Kein
        Test, kein Skript und keine Anleitung nennt die beiden Dateien noch (nur Entscheidung 125 als Befund und dieser
        Punkt).
-     - **Historie:** Beide Dateien bleiben in der Git-Historie (Commits „Add files via upload“) und sind dort für jeden
+     - **Historie** (gilt für das frühere Repository, siehe Entscheidung 153): Beide Dateien bleiben in der Git-Historie (Commits „Add files via upload“) und sind dort für jeden
        mit Zugriff auf das Repository abrufbar. Die Historie wird hier nicht umgeschrieben. Das Entfernen (z. B. `git
        filter-repo --invert-paths --path samples/watermark-problem.pdf --path samples/form-real.pdf`, danach
        Force-Push aller Zweige und Tags, alle Klone neu klonen, bei GitHub zwischengespeicherte Ansichten alter Commits
@@ -6358,8 +6358,8 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
 
 152. **Updates: Quelle und Datenschutz der Abfrage (Phase V9).**
      - **Quelle:** GitHub Releases von `mori9ge/PDF-Viewer` (`InstallLayout.RepositoryUrl`), Kanal `win`, keine Vorabversionen.
-     - **Das Repository muss öffentlich sein.** Beim Schreiben (2026-12-18) ist es privat: GitHub antwortet Anfragen ohne
-       Anmeldung dann mit 404, jede Suche schlägt still fehl, und auch der feste Link auf das Setup geht nur mit Anmeldung.
+     - **Das Repository muss öffentlich sein** (ist es seit 2026-12-18, Entscheidung 153). Bei einem privaten
+       beantwortet GitHub Anfragen ohne Anmeldung mit 404, jede Suche schlägt still fehl, und auch der feste Link auf das Setup geht nur mit Anmeldung.
        Ein Zugangstoken in der App ist ausgeschlossen: Jeder könnte es auslesen. Andere Wege (eigener Server, eigenes
        öffentliches Repository nur für Releases) wären eine neue Entscheidung; im Code änderte sich nur die Adresse.
      - **Was übertragen wird**, geprüft im Quelltext von Velopack 1.2.161 und mitgeschnitten gegen einen Server auf dem
@@ -6377,10 +6377,18 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
        Nicht signiert (Entscheidung 147): Wer Releases dieses Repositorys veröffentlichen kann, kann Programme verteilen. Das
        GitHub-Konto braucht deshalb Zwei-Faktor-Anmeldung.
 
+153. **Öffentliches Repository mit neuer Historie (2026-12-18).** Das Repository beginnt mit einem einzigen Commit, der dem
+     Stand von `main` nach Phase V entspricht (gleicher Git-Baum). Die Entwicklung davor liegt in einem privaten Archiv,
+     weil ihre Historie Fremdmaterial und persönliche Autorenangaben enthält (Entscheidungen 125–127). Verworfen: die alte
+     Historie umschreiben (GitHub behält alte Commits und Pull Requests noch zwischengespeichert). Aussagen früherer
+     Entscheidungen zu Commits, Pull Requests und Historie beziehen sich auf das Archiv. Aus dem Archiv wird nie in dieses
+     Repository gepusht oder gemergt. Name und Adresse sind gleich geblieben, deshalb gelten Update-Quelle
+     (Entscheidung 152), Workflows und Links unverändert.
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten
-  Setup). Updates kommen nur an, wenn das Repository öffentlich ist. Wird die App in den
+  Setup). Updates kommen nur an, solange das Repository öffentlich ist. Wird die App in den
   Sekunden gestartet, in denen nach dem Beenden gerade ein Update installiert wird, beendet `Update.exe` diesen Start; danach
   startet sie normal. Enthält der Installationspfad
   ein `%` (Benutzername), trägt sie sich nicht für PDF-Dateien ein.
