@@ -1303,28 +1303,38 @@ von Dependabot. Dann:
 
 ### Release veröffentlichen
 
-Version und Text kommen aus [CHANGELOG.md](CHANGELOG.md), den Rest macht der Workflow „Release“ (Entscheidung 142).
-`<Version>` in `Directory.Build.props` ist die zuletzt veröffentlichte Version und wird **nur von diesem Workflow** geändert.
+Beim Start des Workflows „Release“ wird gewählt, ob es ein Patch, Minor oder Major wird; den Rest macht der Workflow
+(Entscheidungen 142 und 155). Der Text kommt aus [CHANGELOG.md](CHANGELOG.md): Alles unter „Unreleased“ wird zur neuen Version.
+`<Version>` in `Directory.Build.props` ist die zuletzt veröffentlichte Version. Sie und die Versionsüberschriften im Changelog
+ändert **nur dieser Workflow**, nie von Hand.
 
-1. **Changelog vorbereiten** (normaler PR): unter `## [Unreleased]` die Überschrift `## [X.Y.Z] - JJJJ-MM-TT` einfügen, sodass
-   alle Einträge darunter stehen und „Unreleased“ leer ist. Am Dateiende den Link `[X.Y.Z]: …` ergänzen und den Link
-   `[Unreleased]` auf `vX.Y.Z...HEAD` ändern. Nummer nach Semantic Versioning: Fehlerbehebung Patch, neue Funktion Minor,
-   unverträgliche Änderung Major.
-2. **Vorschau** (ändert nichts):
+1. **Vorschau** von Version und Text (ändert nichts; `patch`, `minor` oder `major`):
 
    ```bash
-   powershell -ExecutionPolicy Bypass -File .github/scripts/Prepare-Release.ps1
+   powershell -ExecutionPolicy Bypass -File .github/scripts/Prepare-Release.ps1 -Bump minor
    ```
 
-3. Nach dem Merge: **Actions → „Release“ → „Run workflow“** auf `main`. Mit „Nur prüfen …“ entsteht nur ein Artefakt zum
-   Ausprobieren (ZIP, Setup und Update-Pakete), nichts wird veröffentlicht.
-4. Ergebnis: Commit „Release vX.Y.Z“ auf `main`, Tag `vX.Y.Z`, Release mit dem Text aus dem Changelog,
+2. **Actions → „Release“ → „Run workflow“** auf `main` und die Art des Release wählen, hier am Beispiel 1.2.3:
+
+   | Auswahl | Wofür | Neue Version |
+   |---|---|---|
+   | `patch` (Vorgabe) | nur Fehlerbehebungen | 1.2.4 |
+   | `minor` | neue Funktion | 1.3.0 |
+   | `major` | unverträgliche Änderung | 2.0.0 |
+
+   Mit „Nur prüfen …“ entsteht nur ein Artefakt zum Ausprobieren (ZIP, Setup und Update-Pakete), nichts wird veröffentlicht,
+   auch der Changelog auf `main` bleibt, wie er ist.
+3. Ergebnis: Commit „Release vX.Y.Z“ auf `main` (Changelog mit Überschrift, Datum und Links, „Unreleased“ leer, neue
+   `<Version>`), Tag `vX.Y.Z`, Release mit dem Text aus dem Changelog,
    `PdfViewer-X.Y.Z-win-x64.zip` (ohne Installation) und den Velopack-Dateien (Entscheidung 146):
    `PDF-Viewer-win-Setup.exe` (Installer, Link für Benutzer: `…/releases/latest/download/PDF-Viewer-win-Setup.exe`),
    `PDF-Viewer-X.Y.Z-full.nupkg`, ab dem zweiten Velopack-Release `PDF-Viewer-X.Y.Z-delta.nupkg`, `releases.win.json`
    und `RELEASES`. Danach lokal `git pull --tags`. Das ältere Vollpaket für das Delta lädt der Workflow selbst vom letzten
    Release; fehlen dort Velopack-Dateien, entsteht nur das Vollpaket (Hinweis am Lauf). Vorab lokal prüfen:
    `samples/Test-Package.ps1`.
+
+**Offene PRs** mit Changelog-Einträgen nach einem Release prüfen: Git kann ihren Eintrag beim Merge ohne Konflikt in den
+Abschnitt der gerade veröffentlichten Version einsortieren; er gehört unter „Unreleased“.
 
 Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nichts verändert. Scheitert nur der letzte Schritt
 („Veröffentlichen“), gibt es Commit und Tag schon: den Entwurf unter „Releases“ von Hand veröffentlichen.
@@ -1995,10 +2005,11 @@ Entscheidungen 136–142, Einrichtung im Abschnitt „Wartung“:
 5. **PDFium-Version:** Actions → „PDFium-Version“ → „Run workflow“: grün, das Ergebnis steht in der Zusammenfassung.
 6. **Lokal unter Windows:** `dotnet test` komplett, übersprungene Tests nur mit Grund (üblich sind die zwei „Nur auf
    Anforderung“ und ohne Entwicklermodus der Test mit symbolischen Links); `samples/Run-UiTest.ps1` wie bisher.
-7. **Release** (Entscheidung 142, nach dem Merge): Changelog mit einer neuen Version vorbereiten, Actions → „Release“ mit „Nur
-   prüfen …“: grün, die Zusammenfassung zeigt Version und Text, das Artefakt `probelauf` startet und „Über PDF-Viewer“ nennt
-   die neue Version; auf `main` und unter „Releases“ hat sich nichts geändert. Danach ohne Probelauf: Commit, Tag `vX.Y.Z`,
-   Text, ZIP und Velopack-Dateien stimmen (Prüfung „Installer und Updates“ Punkt 9).
+7. **Release** (Entscheidungen 142 und 155, nach dem Merge): Actions → „Release“ zeigt die Auswahl `patch`, `minor`, `major`.
+   Mit „Nur prüfen …“: grün, die Zusammenfassung zeigt die zur Auswahl passende Version und den Text aus „Unreleased“, das
+   Artefakt `probelauf` startet und „Über PDF-Viewer“ nennt die neue Version; auf `main` und unter „Releases“ hat sich nichts
+   geändert. Danach ohne Probelauf: Commit (Changelog und `Directory.Build.props`), Tag `vX.Y.Z`, Text, ZIP und
+   Velopack-Dateien stimmen (Prüfung „Installer und Updates“ Punkt 9).
 8. **`samples/Check-PdfiumVersion.ps1`** ausführen: Version aus der `csproj`, neuester Build und Ergebnis sind plausibel. Ohne
    Netz: „nicht ermittelbar“ mit Grund, kein Abbruch.
 
@@ -6013,6 +6024,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
 142. **Release von Hand über GitHub Actions.** Vorgaben des Nutzers: Ein Release hat immer einen Tag `vX.Y.Z` und eine
      Beschreibung; Version und Text kommen aus `CHANGELOG.md`; `Directory.Build.props` nennt die zuletzt veröffentlichte
      Version und wird nur noch von der CI geändert. Ersetzt die Anleitung „Zahl von Hand ändern“ aus Entscheidung 105.
+     **Geändert durch Entscheidung 155:** Die Versionsüberschrift legt jetzt der Workflow an, die Stufe wird beim Start gewählt.
      - **Was veröffentlicht wird**, bestimmt `.github/scripts/Prepare-Release.ps1`: neue Version = oberste
        Versionsüberschrift im Changelog, Text = alles zwischen ihr und der Überschrift der Version aus
        `Directory.Build.props`, auch über mehrere Versionen. Abbruch mit Meldung und ohne Änderung bei: keine neuere
@@ -6410,6 +6422,23 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
        `ThirdPartyLicenses`: Ein neues oder aktualisiertes Paket macht den Test rot, bis Texte, Index und Liste stimmen.
      - **Nicht entschieden:** ob der Hinweis auf die Microsoft-Bedingungen ohne Zustimmung per Klick genügt. Das ist eine
        rechtliche Frage.
+
+155. **Patch, Minor oder Major beim Start des Release wählen.** Vorgabe des Nutzers: Der Workflow „Release“ fragt nach der Art
+     des Release und schreibt alles unter „Unreleased“ unter die neue Version. Ersetzt in Entscheidung 142 die von Hand
+     angelegte Versionsüberschrift samt eigenem PR; Ablauf, Rechte und Rückfall bleiben.
+     - **Auswahl:** Feld `stufe` (`patch`, `minor`, `major`). Vorgabe ist `patch`, die kleinste Stufe: GitHub wählt in einer
+       Auswahlliste immer etwas vor. Die neue Version ist `<Version>` aus `Directory.Build.props`, um diese Stufe erhöht.
+       Welche Stufe passt, entscheidet weiterhin ein Mensch.
+     - **Changelog:** `Prepare-Release.ps1 -Bump <stufe> -Apply` setzt unter das leere „Unreleased“ die Überschrift mit
+       Version und Datum (deutsche Zeit, die Uhr des Runners läuft in UTC), ergänzt den Link der Version und stellt den Link von
+       „Unreleased“ um. Der Commit „Release vX.Y.Z“ enthält jetzt `CHANGELOG.md` und `Directory.Build.props`; gebaut und
+       getestet wird mit beiden. Im Probelauf ändern sich die Dateien nur auf dem Runner.
+     - **Abbruch** mit Meldung und ohne Änderung: keine Einträge unter „Unreleased“, unter „Unreleased“ folgt nicht die
+       zuletzt veröffentlichte Version (zum Beispiel eine von Hand angelegte neuere), fehlender Link `[Unreleased]`. Den alten
+       Weg daneben zu erlauben, wurde verworfen: Stufe und Überschrift könnten sich widersprechen.
+     - **Tests:** `ReleaseScriptTests` führt eine Kopie des Skripts in einem eigenen Ordner aus, also mit denselben Pfaden wie der
+       Workflow. Anlass: In Windows PowerShell 5.1 ist `$PSScriptRoot` in Parameter-Standardwerten leer, sobald ein Parameter
+       `Mandatory` ist; Tests mit übergebenen Pfaden fanden das nicht.
 
 ## Bekannte Einschränkungen
 

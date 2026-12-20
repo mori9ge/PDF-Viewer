@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–154), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–155), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -45,7 +45,8 @@ Verschlüsselung ist gegen Referenzwerte (NIST, pdf.js) und optional qpdf geprü
 Schlüssel- und Hash-Puffer werden überschrieben; Fehler nicht abgewarteter Tasks stehen im Log (`BackgroundTasks`).
 Phase U (Entscheidungen 136–141, README „Wartung“): CI auf GitHub Actions, Dependabot, NuGet-Audit als Fehler in Release,
 `global.json` (SDK 10.0.x), Tests ohne ihre Voraussetzung werden mit Grund übersprungen. Releases nur über den Workflow
-„Release“ aus `CHANGELOG.md` (Entscheidung 142). Phase V (Entscheidungen 143–152): Installer und Updates mit Velopack, Teil 1
+„Release“ aus `CHANGELOG.md`, mit Auswahl Patch, Minor oder Major (Entscheidungen 142, 155).
+Phase V (Entscheidungen 143–152): Installer und Updates mit Velopack, Teil 1
 (Einbindung, Paketierung): eigene `Program.Main` startet Velopack vor allem anderen, nur installiert oder für einen Hook
 (`InstallLayout`); Setup ohne Admin nach `%LOCALAPPDATA%\PDF-Viewer`, `vpk pack` im Workflow „Release“, nicht signiert.
 Teil 2 (Entscheidungen 148, 149): Die Install-Hooks melden die App für `.pdf` an und ab (`FileAssociationPlan`), den Standard
@@ -371,11 +372,12 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
   behobener Fehler, Dateiformat, Voraussetzung), kommt im selben Commit oder PR unter „Unreleased“ in `CHANGELOG.md`
   (Keep a Changelog, Deutsch), aus Sicht des Benutzers und ohne Klassennamen: Der Text wird unverändert zur Beschreibung des
   Release. Reine Interna (Refactoring, Tests) nicht.
-- **Release** (Entscheidung 142): `<Version>` in `Directory.Build.props` ist die zuletzt veröffentlichte Version und wird
+- **Release** (Entscheidungen 142, 155): `<Version>` in `Directory.Build.props` ist die zuletzt veröffentlichte Version und wird
   **nur von der CI** geändert (`.github/workflows/release.yml`), nie von Hand oder in einem PR. Tags `vX.Y.Z` und GitHub-Releases
-  ebenso nur über den Workflow, den der Besitzer startet. Die nächste Version ist die oberste Überschrift
-  `## [X.Y.Z] - JJJJ-MM-TT` im Changelog; sie wird nur auf Wunsch des Besitzers angelegt (Überschrift, Links am Dateiende,
-  „Unreleased“ leer; prüfen mit `.github/scripts/Prepare-Release.ps1`, Regeln in `ReleaseScriptTests`).
+  ebenso nur über den Workflow, den der Besitzer startet. Auch Versionsüberschriften `## [X.Y.Z] - JJJJ-MM-TT` und
+  die Links am Ende des Changelogs legt nur der Workflow an: Der Besitzer wählt beim Start Patch, Minor oder Major, und alles
+  unter „Unreleased“ wird zur neuen Version. Im Changelog also nur unter „Unreleased“ schreiben (Vorschau mit
+  `.github/scripts/Prepare-Release.ps1 -Bump minor`, Regeln in `ReleaseScriptTests`).
 - **Installer und Updates** (Entscheidungen 143–152, Velopack): Velopack nur im App-Projekt und dort nur in `Program.Main`
   und `Setup/` (`VelopackStartTests`); Core und Pdfium nie. `Program.Main` ist der einzige Einstiegspunkt (`App.xaml` ist eine
   Page): `VelopackApp.Build()…Run()` steht direkt darin (das prüft `vpk pack`) und vor allem anderen (Log, Pipe,

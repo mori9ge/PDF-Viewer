@@ -1,25 +1,29 @@
 ﻿<#
 .SYNOPSIS
-  Bestimmt Version und Text des nächsten Release aus CHANGELOG.md (Entscheidung 142, Workflow release.yml).
+  Macht aus "Unreleased" in CHANGELOG.md die nächste Version (Entscheidungen 142 und 155, Workflow release.yml).
 
 .DESCRIPTION
-  Neue Version: die oberste Versionsüberschrift "## [X.Y.Z] - JJJJ-MM-TT" im Changelog. Letzte veröffentlichte Version:
-  <Version> in Directory.Build.props. Text: alles zwischen den beiden Überschriften, auch über mehrere Versionen.
-  Bricht mit einer Meldung ab, wenn nichts Neues da ist oder der Changelog nicht passt; geändert wird dann nichts.
+  Letzte veröffentlichte Version: <Version> in Directory.Build.props. Neue Version: die letzte, um die gewählte Stufe erhöht.
+  Text des Release: alle Einträge unter "## [Unreleased]". Bricht mit einer Meldung ab, wenn dort nichts steht oder der
+  Changelog nicht passt; geändert wird dann nichts.
+
+.PARAMETER Bump
+  patch (1.2.3 -> 1.2.4, Fehlerbehebung), minor (1.2.3 -> 1.3.0, neue Funktion) oder major (1.2.3 -> 2.0.0, unverträgliche
+  Änderung).
 
 .PARAMETER NotesFile
   Schreibt den Text des Release (Markdown, UTF-8) in diese Datei.
 
 .PARAMETER Apply
-  Trägt die neue Version in Directory.Build.props ein. Das macht nur der Release-Workflow.
+  Schreibt die neue Version in den Changelog (Überschrift mit Datum unter dem leeren "Unreleased", Links am Dateiende) und
+  in Directory.Build.props. Das macht nur der Release-Workflow.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .github/scripts/Prepare-Release.ps1
+  powershell -ExecutionPolicy Bypass -File .github/scripts/Prepare-Release.ps1 -Bump minor
   Zeigt Version und Text, ohne etwas zu ändern.
 #>
 param(
-    [string]$Changelog = (Join-Path $PSScriptRoot '../../CHANGELOG.md'),
-    [string]$Props = (Join-Path $PSScriptRoot '../../Directory.Build.props'),
+    [Parameter(Mandatory)][ValidateSet('patch', 'minor', 'major')][string]$Bump,
     [string]$NotesFile = '',
     [switch]$Apply
 )
@@ -32,62 +36,62 @@ function Stop-Release([string]$message) {
     exit 1
 }
 
-$Changelog = (Resolve-Path $Changelog).ProviderPath
-$Props = (Resolve-Path $Props).ProviderPath
-$propsBytes = [IO.File]::ReadAllBytes($Props)
-$propsText = [Text.Encoding]::UTF8.GetString($propsBytes) # keeps a BOM as a character, so writing it back changes nothing else
-$match = [regex]::Matches($propsText, '<Version>(\d+\.\d+\.\d+)</Version>')
+# Decoding the bytes keeps a BOM as a character, so writing the text back changes nothing else.
+$changelog = (Resolve-Path (Join-Path $PSScriptRoot '../../CHANGELOG.md')).ProviderPath
+$props = (Resolve-Path (Join-Path $PSScriptRoot '../../Directory.Build.props')).ProviderPath
+$changelogText = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($changelog))
+$propsText = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($props))
+
+$match = [regex]::Matches($propsText, '<Version>(\d+)\.(\d+)\.(\d+)</Version>')
 if ($match.Count -ne 1) { Stop-Release 'Directory.Build.props enthält nicht genau eine <Version> der Form X.Y.Z.' }
-$previous = $match[0].Groups[1].Value
-
-# All level 2 headings down to the last released version; every one has to be well-formed.
-$lines = [IO.File]::ReadAllText($Changelog, [Text.Encoding]::UTF8) -split "`r?`n"
-$sections = @()
-$unreleased = -1
-$end = -1
-for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -notmatch '^##(?!#)') { continue }
-    if ($lines[$i] -match '^## \[Unreleased\]\s*$') { $unreleased = $i; continue }
-    if ($lines[$i] -notmatch '^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})\s*$') {
-        Stop-Release "CHANGELOG.md, Zeile $($i + 1): Überschrift muss '## [X.Y.Z] - JJJJ-MM-TT' lauten: $($lines[$i])"
-    }
-    if ($Matches[1] -eq $previous) { $end = $i; break }
-    $sections += [pscustomobject]@{ Line = $i; Version = $Matches[1]; Date = $Matches[2] }
+$major, $minor, $patch = 1..3 | ForEach-Object { [int]$match[0].Groups[$_].Value }
+$previous = "$major.$minor.$patch"
+$version = switch ($Bump) {
+    'major' { "$($major + 1).0.0" }
+    'minor' { "$major.$($minor + 1).0" }
+    'patch' { "$major.$minor.$($patch + 1)" }
 }
 
-if ($end -lt 0) { Stop-Release "CHANGELOG.md hat keinen Abschnitt für die zuletzt veröffentlichte Version $previous." }
-if ($sections.Count -eq 0) {
-    Stop-Release "Nichts zu veröffentlichen: $previous ist die neueste Version im Changelog. Erst den Abschnitt 'Unreleased' zu einer neuen Version machen."
+# The first two level 2 headings have to be "Unreleased" and the last released version.
+$newLine = if ($changelogText.Contains("`r`n")) { "`r`n" } else { "`n" }
+$lines = $changelogText -split "`r?`n"
+$headings = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -match '^##(?!#)' } | Select-Object -First 2)
+if ($headings.Count -eq 0 -or $lines[$headings[0]] -notmatch '^## \[Unreleased\]\s*$') {
+    Stop-Release "CHANGELOG.md: Die erste Überschrift muss '## [Unreleased]' lauten."
 }
-$above = [version]$previous
-for ($i = $sections.Count - 1; $i -ge 0; $i--) {
-    if ([version]$sections[$i].Version -le $above) { Stop-Release "CHANGELOG.md: Version $($sections[$i].Version) steht über $above, ist aber nicht neuer." }
-    $above = [version]$sections[$i].Version
+$start = $headings[0]
+if ($headings.Count -lt 2) { Stop-Release "CHANGELOG.md hat keinen Abschnitt für die zuletzt veröffentlichte Version $previous." }
+$end = $headings[1]
+if ($lines[$end] -notmatch "^## \[$([regex]::Escape($previous))\] - \d{4}-\d{2}-\d{2}\s*$") {
+    Stop-Release "CHANGELOG.md, Zeile $($end + 1): Unter 'Unreleased' muss '## [$previous] - JJJJ-MM-TT' folgen, die zuletzt veröffentlichte Version. Neue Versionen legt nur der Workflow an; hier steht: $($lines[$end])"
 }
 
-$version = $sections[0].Version
-$start = $sections[0].Line
-if ($unreleased -ge 0) {
-    if ($unreleased -gt $start) { Stop-Release "CHANGELOG.md: 'Unreleased' muss über der neuesten Version stehen." }
-    # The release contains these changes too, its text would not name them.
-    if (@($lines[($unreleased + 1)..($start - 1)] | Where-Object { $_.Trim() -and $_ -notmatch '^#' }).Count -gt 0 -and $start -gt $unreleased + 1) {
-        Stop-Release "Unter 'Unreleased' stehen noch Einträge. Sie wären in $version enthalten, aber nicht im Text: in den Abschnitt $version verschieben."
-    }
+$body = @($lines[$start..($end - 1)] | Select-Object -Skip 1)
+if (@($body | Where-Object { $_.Trim() -and $_ -notmatch '^#' }).Count -eq 0) {
+    Stop-Release "Nichts zu veröffentlichen: Unter 'Unreleased' in CHANGELOG.md stehen keine Einträge."
 }
-if (@($lines | Where-Object { $_.StartsWith("[$version]: ") }).Count -eq 0) { Stop-Release "Am Ende von CHANGELOG.md fehlt der Link '[$version]: ...'." }
+$text = ($body -join "`n").Trim()
 
-$body = @($lines[($start + 1)..($end - 1)])
-if (@($body | Where-Object { $_.Trim() -and $_ -notmatch '^#' }).Count -eq 0) { Stop-Release "Der Abschnitt $version im Changelog ist leer." }
-# Several versions since the last release: their headings stay, without the brackets of a link that has no target here.
-$notes = (($body | ForEach-Object { $_ -replace '^## \[([^\]]+)\] - (.+)$', '## $1 ($2)' }) -join "`n").Trim() + "`n"
+$links = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -match '^\[Unreleased\]: \S+/compare/v\d+\.\d+\.\d+\.\.\.HEAD\s*$' })
+if ($links.Count -ne 1 -or $links[0] -lt $end) { Stop-Release "Am Ende von CHANGELOG.md fehlt der Link '[Unreleased]: .../compare/v$previous...HEAD'." }
+$repository = $lines[$links[0]] -replace '^\[Unreleased\]: (\S+)/compare/.*$', '$1'
 
 Write-Output "Letzte Version: $previous"
 Write-Output "Neue Version: $version (Tag v$version)"
 Write-Output ''
-Write-Output $notes
+Write-Output $text
 
 $utf8 = New-Object Text.UTF8Encoding($false)
-if ($NotesFile) { [IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($NotesFile), $notes, $utf8) }
-if ($Apply) { [IO.File]::WriteAllBytes($Props, $utf8.GetBytes($propsText.Replace("<Version>$previous</Version>", "<Version>$version</Version>"))) }
+if ($NotesFile) { [IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($NotesFile), "$text`n", $utf8) }
+if ($Apply) {
+    # The runner's clock is UTC; a release shortly after midnight gets the German date.
+    $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'W. Europe Standard Time').ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    $updated = @($lines[0..$start]) + @('', "## [$version] - $date", '') + @($text -split "`n") + @('') +
+        @($lines[$end..($links[0] - 1)]) +
+        @("[Unreleased]: $repository/compare/v$version...HEAD", "[$version]: $repository/releases/tag/v$version") +
+        @($lines | Select-Object -Skip ($links[0] + 1))
+    [IO.File]::WriteAllBytes($changelog, $utf8.GetBytes($updated -join $newLine))
+    [IO.File]::WriteAllBytes($props, $utf8.GetBytes($propsText.Replace("<Version>$previous</Version>", "<Version>$version</Version>")))
+}
 if ($env:GITHUB_OUTPUT) { [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version`ntag=v$version`nprevious=$previous`n", $utf8) }
 exit 0
