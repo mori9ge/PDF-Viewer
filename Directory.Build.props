@@ -28,6 +28,13 @@
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
   </PropertyGroup>
 
+  <!-- Windows SDK projection (decision 154): the .NET SDK would pick the revision itself, another one with every feature band.
+       It ships with the program, so the version is fixed here; licenses/README.md and ThirdPartyLicenses name the same one
+       (LicenseFileTests). Only used by projects with a windows10.0.19041.0 target framework. -->
+  <PropertyGroup>
+    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
+  </PropertyGroup>
+
   <!-- Product version (decision 105): set here and nowhere else, as Major.Minor.Patch (semantic versioning). Every
        other version is derived from it: assembly and file version (Explorer, Task Manager), the informational version
        (product version, "Über PDF-Viewer") and the version in the embedded app.manifest (written at build time, see

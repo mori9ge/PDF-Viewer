@@ -8,6 +8,12 @@ veröffentlicht; ihr Abschnitt wird der Text des Release (README, „Release ver
 
 ## [Unreleased]
 
+### Geändert
+
+- „Über PDF-Viewer“ und „Lizenzen von Drittanbietern“ nennen jetzt alle enthaltenen Komponenten mit ihren Lizenztexten,
+  auch .NET und die Bibliotheken im Installer. Neu ist der Hinweis, dass für eine enthaltene Microsoft-Datei
+  (Windows SDK, für die Texterkennung) die Lizenzbedingungen von Microsoft gelten.
+
 ## [1.1.0] - 2026-12-18
 
 ### Hinzugefügt

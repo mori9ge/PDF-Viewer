@@ -28,7 +28,7 @@ public sealed class ThirdPartyLicensesTests
     public void All_required_components_have_a_text()
     {
         var components = string.Join("\n", ThirdPartyLicenses.Files.Select(f => f.Component));
-        foreach (var name in new[] { "PDFium", "FreeType", "libjpeg-turbo", "libpng", "zlib", "Little-CMS", "OpenJPEG", "Abseil", "PDFiumCore", "pdfium-binaries", "C#/WinRT", "Velopack", "Windows SDK" })
+        foreach (var name in new[] { "PDFium", "FreeType", "libjpeg-turbo", "libpng", "zlib", "Little-CMS", "OpenJPEG", "Abseil", "PDFiumCore", "pdfium-binaries", "CppSharp", "C#/WinRT", ".NET", "Velopack", "Rust", "WebView2", "vbAccelerator", "Reactive Extensions", "Windows SDK" })
         {
             Assert.Contains(name, components, StringComparison.Ordinal);
         }
@@ -47,15 +47,16 @@ public sealed class ThirdPartyLicensesTests
             }
         }
 
-        Assert.Equal(3, groups.Count);
+        Assert.Equal(4, groups.Count);
     }
 
     [Fact]
     public void Required_notices_are_the_wording_of_the_licenses()
     {
-        Assert.Equal(new[] { ThirdPartyLicenses.FreeTypeNotice, ThirdPartyLicenses.IjgNotice }, ThirdPartyLicenses.RequiredNotices);
+        Assert.Equal(new[] { ThirdPartyLicenses.FreeTypeNotice, ThirdPartyLicenses.IjgNotice, ThirdPartyLicenses.VbAcceleratorNotice, ThirdPartyLicenses.WindowsSdkNotice }, ThirdPartyLicenses.RequiredNotices);
         Assert.Equal("Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved.", ThirdPartyLicenses.FreeTypeNotice);
         Assert.Equal("This software is based in part on the work of the Independent JPEG Group.", ThirdPartyLicenses.IjgNotice);
+        Assert.Equal("This product includes software developed by vbAccelerator (http://vbaccelerator.com/).", ThirdPartyLicenses.VbAcceleratorNotice);
     }
 
     [Fact]
