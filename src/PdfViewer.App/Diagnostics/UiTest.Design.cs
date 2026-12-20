@@ -119,6 +119,16 @@ internal sealed partial class UiTest
             Log($"design: licenses {licenses.ComponentsForTest.Count} files, \"{licenses.Selected?.Component}\" shows {licenses.TextView.Text.Length} characters, folder {(licenses.FolderButton.IsEnabled ? "present" : "MISSING")}");
             licenses.Close();
 
+            // License terms at the first start (decision 156): unticked, then ticked.
+            await CaptureDialogAsync(LicenseAgreementDialog.CreateForTest(), dir, "18-lizenzbedingungen", d =>
+                Log($"design: license terms \"{d.Title}\", accept {(((LicenseAgreementDialog)d).AcceptButton.IsEnabled ? "ENABLED without tick" : "disabled without tick")}"));
+            await CaptureDialogAsync(LicenseAgreementDialog.CreateForTest(), dir, "19-lizenzbedingungen-zugestimmt", d =>
+            {
+                var agreement = (LicenseAgreementDialog)d;
+                agreement.ConsentBox.IsChecked = true;
+                Log($"design: license terms ticked, accept {(agreement.AcceptButton.IsEnabled ? "enabled" : "DISABLED")}");
+            });
+
             // Settings: every category.
             var window = Settings.SettingsWindow.CreateForTest();
             PlaceOffScreen(window);

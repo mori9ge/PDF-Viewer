@@ -29,7 +29,7 @@ internal sealed class LicensesWindow : Window
     private Task _loading = Task.CompletedTask;
     private int _loadVersion;
 
-    private LicensesWindow(string folder)
+    private LicensesWindow(string folder, string? selectPath = null)
     {
         Folder = folder;
         Title = "Lizenzen von Drittanbietern";
@@ -116,7 +116,7 @@ internal sealed class LicensesWindow : Window
         grid.Children.Add(footerBar);
         Content = grid;
 
-        _list.SelectedIndex = 0;
+        _list.SelectedIndex = Math.Max(0, ThirdPartyLicenses.Files.ToList().FindIndex(f => f.Path == selectPath));
         Loaded += (_, _) => (_list.ItemContainerGenerator.ContainerFromIndex(_list.SelectedIndex) as ListBoxItem)?.Focus();
     }
 
@@ -140,8 +140,11 @@ internal sealed class LicensesWindow : Window
     /// <summary>Shows the window modally over <paramref name="owner"/>.</summary>
     public static void ShowFor(Window owner, string folder) => new LicensesWindow(folder) { Owner = owner }.ShowDialog();
 
+    /// <summary>Shows the window modally over <paramref name="owner"/> with the file at <paramref name="selectPath"/> chosen.</summary>
+    public static void ShowFor(Window owner, string folder, string selectPath) => new LicensesWindow(folder, selectPath) { Owner = owner }.ShowDialog();
+
     /// <summary>The window without showing it modally (UI test, integration tests).</summary>
-    internal static LicensesWindow CreateForTest(string folder) => new(folder);
+    internal static LicensesWindow CreateForTest(string folder, string? selectPath = null) => new(folder, selectPath);
 
     /// <summary>Selects the file with <paramref name="path"/> (below the folder) and waits until its text is shown.</summary>
     internal async Task SelectForTestAsync(string path)

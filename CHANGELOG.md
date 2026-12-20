@@ -8,6 +8,13 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Lizenzbedingungen beim ersten Start:** PDF-Viewer zeigt beim ersten Start die Lizenzbedingungen, auch für die enthaltene
+  Microsoft-Datei (Windows SDK, für die Texterkennung). Das Programm startet erst, wenn Sie das Häkchen setzen und
+  „Zustimmen und starten“ wählen; „Ablehnen und beenden“ beendet es. Die Frage kommt einmal je Windows-Benutzer und erneut
+  nur, wenn sich die Bedingungen ändern.
+
 ## [1.1.1] - 2026-12-20
 
 ### Geändert

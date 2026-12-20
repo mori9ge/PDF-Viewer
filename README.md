@@ -1367,6 +1367,7 @@ Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nicht
 |---|---|
 | Menü | Button „Menü“ links in der Kopfzeile oder F10: Datei öffnen, Drucken, Speichern, Speichern unter, Mit Passwort schützen, Passwortschutz entfernen, Anzeige, Einstellungen, Über PDF-Viewer |
 | Version, Lizenzen | Menü → „Über PDF-Viewer“: Name, Version, Copyright, Pflichthinweise (FreeType, IJG, vbAccelerator, Windows SDK), Link auf die MIT-Lizenz (öffnet im Editor) und „Lizenzen von Drittanbietern“ (Fenster mit allen Originaltexten, Liste links, Text rechts, „Lizenzordner öffnen“); Esc oder Enter schließt |
+| Lizenzbedingungen | beim ersten Start (und nach geänderten Bedingungen): Text lesen, Häkchen setzen, „Zustimmen und starten“; „Ablehnen und beenden“ oder Esc beendet das Programm (Entscheidung 156) |
 | Öffnen | Strg+O, Menü → „Datei öffnen …“ (Mehrfachauswahl), Button im Leerzustand, Drag & Drop auf Ansicht oder Tab-Leiste, Kommandozeile |
 | Tabs | Klick, Strg+Tab / Strg+Umschalt+Tab, Strg+1–8, Strg+9 (letzter); schließen mit ×, Mittelklick oder Strg+W; waagerecht ziehen zum Umsortieren, aus der Leiste ziehen für ein eigenes Fenster, auf die Leiste eines anderen Fensters ziehen zum Einfügen (Esc bricht jeweils ab); Rechtsklick: Schließen, Andere schließen, Tabs rechts schließen, Alle schließen, Pfad kopieren, Im Explorer anzeigen; Abschnitt „Tabs und Fenster“ |
 | Einstellungen | Menü → „Einstellungen“ (kein Symbol in der Werkzeugleiste): Kategorien „Allgemein“, „Anzeige“, „Suche“, „Links“ |
@@ -2028,6 +2029,11 @@ Installation, Einstellungen und Dateizuordnungen nicht stören). Was kein Mensch
    installiert nach `%LOCALAPPDATA%\PDF-Viewer` (`Update.exe`, `current\PdfViewer.exe`), Eintrag „PDF-Viewer“ im
    Startmenü, kein Desktop-Symbol, die App startet. `%TEMP%\PdfViewer.log`/Debug-Log: bei einem Debug-Build „setup:
    installed version X.Y.Z, channel win“; „Über PDF-Viewer“ → „Lizenzen von Drittanbietern“ listet Velopack.
+   **Lizenzbedingungen** (Entscheidung 156, in einem Benutzerkonto ohne `AcceptedLicenseTerms` in
+   `%APPDATA%\PdfViewer\settings.json`): Vor dem ersten Fenster erscheint „Lizenzbedingungen“ in der Taskleiste, mitten auf
+   dem Bildschirm; „Zustimmen und starten“ ist ohne Häkchen grau, der Link zeigt Microsofts Text. „Ablehnen und beenden“
+   (oder Esc) beendet ohne Fenster und Prozess; nach der Zustimmung kommt die Frage beim nächsten Start nicht wieder.
+   Während der Frage eine PDF per Doppelklick öffnen: Sie erscheint erst nach der Zustimmung als Tab.
 3. **Zweite Instanz:** Bei laufender App eine PDF über „Öffnen mit“ → `%LOCALAPPDATA%\PDF-Viewer\current\PdfViewer.exe`
    öffnen: Die Datei landet per Pipe im laufenden Fenster, es entsteht kein
    zweiter Prozess, ungespeicherte Tabs bleiben.
@@ -6421,7 +6427,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      - **Absicherung:** `LicenseFileTests` vergleicht Pakete und Versionen aus `PdfViewer.deps.json` mit der Liste in
        `ThirdPartyLicenses`: Ein neues oder aktualisiertes Paket macht den Test rot, bis Texte, Index und Liste stimmen.
      - **Nicht entschieden:** ob der Hinweis auf die Microsoft-Bedingungen ohne Zustimmung per Klick genügt. Das ist eine
-       rechtliche Frage.
+       rechtliche Frage. **Geändert durch Entscheidung 156:** Beim ersten Start wird jetzt ausdrücklich zugestimmt.
 
 155. **Patch, Minor oder Major beim Start des Release wählen.** Vorgabe des Nutzers: Der Workflow „Release“ fragt nach der Art
      des Release und schreibt alles unter „Unreleased“ unter die neue Version. Ersetzt in Entscheidung 142 die von Hand
@@ -6439,6 +6445,34 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      - **Tests:** `ReleaseScriptTests` führt eine Kopie des Skripts in einem eigenen Ordner aus, also mit denselben Pfaden wie der
        Workflow. Anlass: In Windows PowerShell 5.1 ist `$PSScriptRoot` in Parameter-Standardwerten leer, sobald ein Parameter
        `Mandatory` ist; Tests mit übergebenen Pfaden fanden das nicht.
+
+156. **Zustimmung zu den Lizenzbedingungen beim ersten Start.** Vorgabe des Nutzers: Die Forderung der Windows-SDK-Lizenz
+     (Abschnitt 2.a(ii)), dass Weitergebende und Endnutzer Bedingungen zustimmen, die `Microsoft.Windows.SDK.NET.dll`
+     mindestens so schützen wie Microsofts Lizenz, wird durch eine echte Zustimmung erfüllt, nicht nur durch einen Hinweis.
+     Schließt die offene Frage aus Entscheidung 154.
+     - **Wo:** im Programm selbst, vor dem ersten Fenster (`App.OnStartup` → `LicenseAgreementDialog`). Das Setup von Velopack
+       hat keine Lizenzseite (`vpk pack --instLicense` gilt nur für das MSI, das wir nicht bauen), das ZIP hat gar keine
+       Installation, und eine weitergegebene Kopie erreicht den Empfänger ohne Setup. Nur der Start erreicht jeden Nutzer.
+     - **Wie:** Der Dialog zeigt die Bedingungen (`LicenseAgreement`, Core) vollständig in einem Textfeld, dazu einen Link auf
+       den Originaltext von Microsoft (Lizenzfenster mit `windows-sdk/sdk_license.rtf`). „Zustimmen und starten“ ist erst nach
+       dem Häkchen „Ich habe die Lizenzbedingungen gelesen und stimme ihnen zu.“ aktiv (bewusste Handlung, kein vorbelegtes
+       Ja). „Ablehnen und beenden“, Esc und das Schließen-Kreuz beenden das Programm ohne Fenster (Exitcode 1); nichts wird
+       gespeichert.
+     - **Inhalt:** Die Bedingungen übernehmen, was die SDK-Lizenz für die Datei schützt: Umfang der Lizenz (nur als Teil von
+       PDF-Viewer, nur unter Windows, keine Veränderung, kein Umgehen technischer Beschränkungen, kein Zurückentwickeln über das
+       gesetzlich Erlaubte hinaus, nicht einzeln veröffentlichen, vermieten, verleihen oder für Hosting nutzen), die
+       Weitergabe-Beschränkungen (Hinweise nicht ändern, nur unverändert mit diesen Bedingungen weitergeben, Empfänger müssen
+       ebenfalls zustimmen), Ausfuhrbestimmungen sowie Gewährleistung und Haftung. Microsofts Bedingungen gelten zusätzlich.
+     - **Gespeichert:** `AppSettings.AcceptedLicenseTerms` (Version, 0 = nie) in `settings.json`, je Windows-Benutzer, sofort
+       nach der Zustimmung geschrieben, von keinem „Auf Standard zurücksetzen“ berührt. Ändert sich der Text, steigt
+       `LicenseAgreement.CurrentVersion` und jeder wird beim nächsten Start erneut gefragt; `LicenseAgreementTests` hält dafür
+       eine Prüfsumme des Textes fest. Eine neue Windows-SDK-Version mit anderen Microsoft-Bedingungen erhöht die Version ebenfalls.
+     - **Ablauf beim Start:** Velopack, Log und Pipe wie bisher; ein zweiter Start während der Frage gibt seine Dateien an die
+       erste Instanz, die sie erst nach der Zustimmung öffnet (bei Ablehnung verworfen). Bis zum ersten Fenster gilt
+       `ShutdownMode.OnExplicitShutdown`, sonst würde das Schließen des Dialogs den Prozess beenden. Install-Hooks und die
+       Diagnose-Startparameter fragen nicht (sie enden vorher), der UI-Test fotografiert den Dialog nur („design“).
+     - **Weiterhin nicht im Code abbildbar:** die Freistellung Microsofts (Abschnitt 2.a(ii), letzter Punkt) ist eine Pflicht
+       dessen, der das Programm weitergibt. Ob die Bedingungen rechtlich genügen, entscheidet kein Test.
 
 ## Bekannte Einschränkungen
 
@@ -6528,6 +6562,8 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
 Der eigene Code steht unter der MIT-Lizenz, siehe [LICENSE](LICENSE). Für die mitgelieferte Datei
 `Microsoft.Windows.SDK.NET.dll` gelten stattdessen die Microsoft-Lizenzbedingungen des Windows SDK
 ([licenses/windows-sdk](licenses/windows-sdk/sdk_license.rtf)); wer PDF-Viewer benutzt oder weitergibt, stimmt ihnen zu.
+Beim ersten Start fragt das Programm danach: Ohne Zustimmung zu den Lizenzbedingungen startet es nicht (Entscheidung 156).
+Wer PDF-Viewer weitergibt, gibt diese Bedingungen mit; der Empfänger stimmt ihnen beim ersten Start selbst zu.
 
 **Weitergeben:** am einfachsten ZIP oder Setup eines Release unverändert. `LICENSE`, `THIRD-PARTY-LICENSES.md` und der Ordner
 `licenses` gehören immer dazu; wer Dateien einzeln kopiert, muss sie mitgeben.
