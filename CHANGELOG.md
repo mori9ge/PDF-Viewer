@@ -3,8 +3,8 @@
 Alle nennenswerten Änderungen an PDF-Viewer stehen in dieser Datei.
 
 Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionsnummern folgen
-[Semantic Versioning](https://semver.org/lang/de/). Die oberste Version hier ist die nächste, die der Release-Workflow
-veröffentlicht; ihr Abschnitt wird der Text des Release (README, „Release veröffentlichen“).
+[Semantic Versioning](https://semver.org/lang/de/). Neue Einträge stehen unter „Unreleased“; der Release-Workflow macht daraus
+die nächste Version und den Text des Release (README, „Release veröffentlichen“).
 
 ## [Unreleased]
 
