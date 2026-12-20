@@ -72,7 +72,7 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   zurück); Links bleiben beim Speichern, Umsortieren und Drehen erhalten.
 - Ruhige, einheitliche Oberfläche nach Windows 11 (Fluent): zentrale Design-Tokens für Farben, Schrift, Abstände und
   Radien, gleicher Aufbau aller Dialoge, Kontrast nach WCAG AA, scharf bei jeder Skalierung (Abschnitt „Gestaltung“).
-- „Über PDF-Viewer“ mit Version, Copyright, den Pflichthinweisen von FreeType und IJG und den Originaltexten aller
+- „Über PDF-Viewer“ mit Version, Copyright, den Pflichthinweisen (FreeType, IJG, vbAccelerator, Windows SDK) und den Originaltexten aller
   Lizenzen von Drittanbietern in der App (Entscheidung 106).
 - Installer ohne Administratorrechte (`PDF-Viewer-win-Setup.exe` an jedem Release, Velopack): Installation für den
   Benutzer, Eintrag im Startmenü, wählbar als Standard-App für PDF-Dateien, Deinstallation über die
@@ -1233,6 +1233,14 @@ Dependabot öffnet montags Update-PRs, der Lauf „PDFium-Version“ zeigt, wie 
 2. **CI muss grün sein.** In der Zusammenfassung des Laufs stehen die Zahlen je Testprojekt und jeder übersprungene Test
    mit Grund; es dürfen nicht plötzlich mehr werden.
 3. **Nachziehen:** Versionen in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) im selben PR aktualisieren.
+4. **Velopack** (Gruppe „velopack“, Entscheidung 154): Lizenztexte der Rust-Bibliotheken neu erzeugen und die ausgegebene
+   SHA-256 in `licenses/README.md` eintragen, Version in `ThirdPartyLicenses` (Core) und beiden Übersichten nachziehen; vorher ist
+   CI rot (`LicenseFileTests`). Dabei prüfen, ob `webview2-com-sys` eine neue WebView2-Version mitbringt.
+
+   ```bash
+   dotnet tool restore
+   powershell -ExecutionPolicy Bypass -File samples/New-VelopackLicenses.ps1
+   ```
 
 | PR | Wann mergen |
 |---|---|
@@ -1348,7 +1356,7 @@ Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nicht
 | Aktion | Eingabe |
 |---|---|
 | Menü | Button „Menü“ links in der Kopfzeile oder F10: Datei öffnen, Drucken, Speichern, Speichern unter, Mit Passwort schützen, Passwortschutz entfernen, Anzeige, Einstellungen, Über PDF-Viewer |
-| Version, Lizenzen | Menü → „Über PDF-Viewer“: Name, Version, Copyright, Pflichthinweise von FreeType und IJG, Link auf die MIT-Lizenz (öffnet im Editor) und „Lizenzen von Drittanbietern“ (Fenster mit allen Originaltexten, Liste links, Text rechts, „Lizenzordner öffnen“); Esc oder Enter schließt |
+| Version, Lizenzen | Menü → „Über PDF-Viewer“: Name, Version, Copyright, Pflichthinweise (FreeType, IJG, vbAccelerator, Windows SDK), Link auf die MIT-Lizenz (öffnet im Editor) und „Lizenzen von Drittanbietern“ (Fenster mit allen Originaltexten, Liste links, Text rechts, „Lizenzordner öffnen“); Esc oder Enter schließt |
 | Öffnen | Strg+O, Menü → „Datei öffnen …“ (Mehrfachauswahl), Button im Leerzustand, Drag & Drop auf Ansicht oder Tab-Leiste, Kommandozeile |
 | Tabs | Klick, Strg+Tab / Strg+Umschalt+Tab, Strg+1–8, Strg+9 (letzter); schließen mit ×, Mittelklick oder Strg+W; waagerecht ziehen zum Umsortieren, aus der Leiste ziehen für ein eigenes Fenster, auf die Leiste eines anderen Fensters ziehen zum Einfügen (Esc bricht jeweils ab); Rechtsklick: Schließen, Andere schließen, Tabs rechts schließen, Alle schließen, Pfad kopieren, Im Explorer anzeigen; Abschnitt „Tabs und Fenster“ |
 | Einstellungen | Menü → „Einstellungen“ (kein Symbol in der Werkzeugleiste): Kategorien „Allgemein“, „Anzeige“, „Suche“, „Links“ |
@@ -6384,6 +6392,24 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      Entscheidungen zu Commits, Pull Requests und Historie beziehen sich auf das Archiv. Aus dem Archiv wird nie in dieses
      Repository gepusht oder gemergt. Name und Adresse sind gleich geblieben, deshalb gelten Update-Quelle
      (Entscheidung 152), Workflows und Links unverändert.
+154. **Vollständige Lizenzhinweise für alle ausgelieferten Dateien.** Anlass: Das Programm soll weitergegeben werden. Geprüft
+     wurde jede Datei aus ZIP, Vollpaket und Setup, auch einkompilierter Fremdcode (Ergebnis je Fund in
+     THIRD-PARTY-LICENSES.md, Nachprüfung 2026-12-19).
+     - **Ergänzt:** .NET (Startprogramm in `PdfViewer.exe`), CppSharp (in `PDFiumCore.dll`), die Rust-Bibliotheken in
+       Velopacks `Update.exe`, Setup und Stub (bisher offener Punkt), WebView2 Loader, vbAccelerator und Reactive
+       Extensions (in `Velopack.dll`). Sichtbar in „Über PDF-Viewer“ kommen zwei Hinweise dazu: vbAccelerator (verlangt die
+       Lizenz) und die Geltung der Microsoft-Bedingungen für `Microsoft.Windows.SDK.NET.dll`.
+     - **Rust-Texte erzeugt statt von Hand gesammelt:** `samples/New-VelopackLicenses.ps1` löst `Cargo.lock` von Velopack für
+       das ausgelieferte Ziel samt Features auf, prüft die Pakete von crates.io gegen ihre SHA-256 und bricht ab, wenn ein
+       Text fehlt, eine Copyleft-Lizenz ohne Alternative auftaucht oder die Programme eine Bibliothek nennen, die nicht in
+       der Liste steht. Verworfen: `cargo about` (braucht eine Rust-Toolchain und den Quelltext, sonst hier unnötig) und nur die
+       Namen aus den Programmen (unvollständig: nicht jede Bibliothek hinterlässt einen).
+     - **Windows-SDK-Projektion festgelegt** (`WindowsSdkPackageVersion` 10.0.19041.57 in `Directory.Build.props`): Das .NET SDK
+       wählte sie bisher selbst; seit `global.json` (SDK 10.0) war es eine andere als dokumentiert.
+     - **Absicherung:** `LicenseFileTests` vergleicht Pakete und Versionen aus `PdfViewer.deps.json` mit der Liste in
+       `ThirdPartyLicenses`: Ein neues oder aktualisiertes Paket macht den Test rot, bis Texte, Index und Liste stimmen.
+     - **Nicht entschieden:** ob der Hinweis auf die Microsoft-Bedingungen ohne Zustimmung per Klick genügt. Das ist eine
+       rechtliche Frage.
 
 ## Bekannte Einschränkungen
 
@@ -6392,8 +6418,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
   Sekunden gestartet, in denen nach dem Beenden gerade ein Update installiert wird, beendet `Update.exe` diesen Start; danach
   startet sie normal. Enthält der Installationspfad
   ein `%` (Benutzername), trägt sie sich nicht für PDF-Dateien ein.
-  Nur x64. Die Lizenztexte der Rust-Bibliotheken in Velopacks `Update.exe` und Setup liegen nicht bei
-  (THIRD-PARTY-LICENSES.md, offener Punkt).
+  Nur x64.
 
 - Geschützte Dokumente (Entscheidungen 112–117): Die eigene Verschlüsselung kennt nur ein Passwort mit allen Rechten.
   Geschützt gespeicherte Dateien verlieren deshalb Einschränkungen (Drucken, Kopieren, Ändern) und ein abweichendes
@@ -6471,8 +6496,13 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
 
 ## Lizenz
 
-Der eigene Code steht unter der MIT-Lizenz, siehe [LICENSE](LICENSE).
+Der eigene Code steht unter der MIT-Lizenz, siehe [LICENSE](LICENSE). Für die mitgelieferte Datei
+`Microsoft.Windows.SDK.NET.dll` gelten stattdessen die Microsoft-Lizenzbedingungen des Windows SDK
+([licenses/windows-sdk](licenses/windows-sdk/sdk_license.rtf)); wer PDF-Viewer benutzt oder weitergibt, stimmt ihnen zu.
+
+**Weitergeben:** am einfachsten ZIP oder Setup eines Release unverändert. `LICENSE`, `THIRD-PARTY-LICENSES.md` und der Ordner
+`licenses` gehören immer dazu; wer Dateien einzeln kopiert, muss sie mitgeben.
 
 ## Lizenz der Abhängigkeiten
 
-Siehe [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+Siehe [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md), Originaltexte in [licenses/](licenses/README.md).

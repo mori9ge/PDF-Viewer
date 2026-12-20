@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–153), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–154), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -72,6 +72,7 @@ powershell -ExecutionPolicy Bypass -File samples/New-SamplePdfs.ps1
 powershell -ExecutionPolicy Bypass -File samples/Run-UiTest.ps1
 powershell -ExecutionPolicy Bypass -File samples/Verify-Encryption.ps1
 powershell -ExecutionPolicy Bypass -File samples/Check-PdfiumVersion.ps1
+powershell -ExecutionPolicy Bypass -File samples/New-VelopackLicenses.ps1
 powershell -ExecutionPolicy Bypass -File samples/Test-Package.ps1
 ```
 
@@ -101,9 +102,11 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
   Quelle, Version und SHA-256 je Datei in `licenses/README.md`, die Liste für die App in `ThirdPartyLicenses` (Core).
   Jede neue oder aktualisierte mitgelieferte Abhängigkeit (auch ein PDFium-, SDK- oder Velopack-Update) ändert Texte, Index und
   Liste gemeinsam (`LicenseFileTests`), bei PDFium auch das Jahr im FreeType-Hinweis. Der Ordner ist `-text` in
-  `.gitattributes`: nie mit Editor oder Shell umformatieren. Pflichthinweise (FreeType, IJG) zeigt „Über PDF-Viewer“
+  `.gitattributes`: nie mit Editor oder Shell umformatieren. Pflichthinweise (FreeType, IJG, vbAccelerator, Windows SDK) zeigt „Über PDF-Viewer“
   immer sichtbar. Linux/macOS-Dateien von PDFium entfernt `Directory.Build.targets` aus jeder Ausgabe; nicht über
-  `ExcludeAssets` lösen (wirkt nicht über die Projektreferenz).
+  `ExcludeAssets` lösen (wirkt nicht über die Projektreferenz). Auch einkompilierter Fremdcode zählt (Entscheidung 154):
+  `velopack/rust-libraries.txt` nur mit `samples/New-VelopackLicenses.ps1` erzeugen (nach jedem Velopack-Update), die
+  Windows-SDK-Projektion nur über `WindowsSdkPackageVersion` (`Directory.Build.props`) ändern.
 - **Build ohne Warnungen:** `TreatWarningsAsErrors`, Analyzer `latest-recommended`, `.editorconfig` (private Felder
   `_camelCase`, file-scoped namespaces). Häufige Stolpersteine: CA1861 (konstante Arrays als `static readonly`
   Felder), CA1068 (CancellationToken als letzter Parameter), CA1711 (kein Typname auf „Stream“ oder „Flags“), CA1826,

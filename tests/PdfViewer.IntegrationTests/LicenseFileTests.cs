@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Documents;
@@ -70,6 +72,8 @@ public sealed partial class LicenseFileTests
         Assert.Contains("this software is based in part on the work of the Independent JPEG Group", ijg, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(ThirdPartyLicenses.IjgNotice, Normalized(Text("pdfium/libjpeg_turbo.md")), StringComparison.Ordinal);
 
+        Assert.Contains(ThirdPartyLicenses.VbAcceleratorNotice, Normalized(Text("velopack/vbaccelerator.txt")), StringComparison.Ordinal);
+
         var index = File.ReadAllText(Full(Repository, ThirdPartyLicenses.IndexFile));
         Assert.All(ThirdPartyLicenses.RequiredNotices, n => Assert.Contains(n, index, StringComparison.Ordinal));
     }
@@ -88,6 +92,37 @@ public sealed partial class LicenseFileTests
         Assert.Contains("Microsoft.Windows.SDK.NET.Ref", Text("windows-sdk/redist.txt"), StringComparison.Ordinal);
         Assert.Contains("WinRT.Runtime.dll", Text("windows-sdk/redist.txt"), StringComparison.Ordinal);
         Assert.Contains("Copyright © 2024 Velopack Ltd.", Text("velopack/LICENSE.txt"), StringComparison.Ordinal); // UTF-8 file
+    }
+
+    /// <summary>
+    /// Decision 154: every package that ships has a license text, and the list names the version that is really in the
+    /// build. A new or updated package fails here until texts, index and list follow.
+    /// </summary>
+    [Fact]
+    public void Listed_versions_are_the_shipped_packages()
+    {
+        var deps = JsonElement.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "PdfViewer.deps.json")));
+        var shipped = deps.GetProperty("libraries").EnumerateObject()
+            .Where(l => l.Value.GetProperty("type").GetString() != "project")
+            .Select(l => l.Name)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        var expected = new[]
+        {
+            "PDFiumCore/" + Version("pdfiumcore/LICENSE.txt"),
+            "Velopack/" + Version("velopack/LICENSE.txt"),
+            "bblanchon.PDFium.Win32/" + Version("pdfium-binaries/LICENSE.txt"),
+            "runtimepack.Microsoft.Windows.SDK.NET.Ref/" + Version("windows-sdk/sdk_license.rtf"),
+        };
+        Assert.Equal(expected, shipped);
+
+        var winRt = FileVersionInfo.GetVersionInfo(Path.Combine(AppContext.BaseDirectory, "WinRT.Runtime.dll")).FileVersion;
+        Assert.StartsWith(Version("cswinrt/LICENSE.txt") + ".", winRt, StringComparison.Ordinal);
+
+        // The collection of samples/New-VelopackLicenses.ps1 belongs to the same Velopack version.
+        Assert.Contains($"\nVelopack {Version("velopack/LICENSE.txt")}, ", Text("velopack/rust-libraries.txt"), StringComparison.Ordinal);
+
+        static string Version(string path) => ThirdPartyLicenses.Files.Single(f => f.Path == path).Version;
     }
 
     [Fact]

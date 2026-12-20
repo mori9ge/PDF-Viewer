@@ -44,7 +44,7 @@ internal static class AppInfo
 
 /// <summary>
 /// "Über PDF-Viewer" (menu, decisions 105 and 106) in the common dialog layout: program icon, name, version,
-/// copyright, and a license section with the MIT license of the program, the notices FreeType and the IJG License require
+/// copyright, and a license section with the MIT license of the program, the notices the licenses of some components require
 /// (always visible), and "Lizenzen von Drittanbietern", which shows the original texts of the licenses folder next to
 /// the EXE in <see cref="LicensesWindow"/>. "Schließen" is the default button, Esc closes too.
 /// </summary>
@@ -92,9 +92,9 @@ internal sealed class AboutDialog : Window
         own.Inlines.Add(LicenseLink);
         own.Inlines.Add(new Run("."));
         ThirdPartyLink = LicensesLink("Lizenzen von Drittanbietern", AppInfo.LicensesFolder);
-        var components = DialogLayout.Text("Verwendete Komponenten: PDFium (mit FreeType, libjpeg-turbo, libpng, zlib, Little-CMS, OpenJPEG und weiteren Bibliotheken), PDFiumCore und die Windows-SDK-Projektion für die Texterkennung.", T.Space2);
+        var components = DialogLayout.Text("Verwendete Komponenten: PDFium (mit FreeType, libjpeg-turbo, libpng, zlib, Little-CMS, OpenJPEG und weiteren Bibliotheken), PDFiumCore, .NET, Velopack für Installer und Updates und die Windows-SDK-Projektion für die Texterkennung.", T.Space2);
 
-        // Required by the FreeType License and the IJG License: visible here, without opening a file.
+        // Required by the licenses of FreeType, IJG, vbAccelerator and the Windows SDK: visible here, without opening a file.
         NoticeTexts = ThirdPartyLicenses.RequiredNotices.Select(n =>
         {
             var notice = new TextBlock { Text = n, Margin = new Thickness(0, 0, 0, T.Space1) };
@@ -131,7 +131,7 @@ internal sealed class AboutDialog : Window
 
     internal TextBlock VersionText { get; }
 
-    /// <summary>The notices FreeType and the IJG License require, in the order of <see cref="ThirdPartyLicenses.RequiredNotices"/>.</summary>
+    /// <summary>The notices the licenses of some components require, in the order of <see cref="ThirdPartyLicenses.RequiredNotices"/>.</summary>
     internal IReadOnlyList<TextBlock> NoticeTexts { get; }
 
     internal TextBlock CopyrightText { get; }

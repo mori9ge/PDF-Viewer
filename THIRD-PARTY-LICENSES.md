@@ -101,16 +101,34 @@ Velopack**, und ein Werkzeug für den Release-Workflow.
   `92d6a1c91716`) auf MIT, Apache-2.0, BSD-2/3-Clause, ISC, Unicode-3.0, Zlib, MPL-2.0, 0BSD, Unlicense,
   CDLA-Permissive-2.0 und Apache-2.0 mit LLVM-Ausnahme, also nichts unter GPL/AGPL. MPL-2.0 ist ein schwaches Copyleft
   auf Dateiebene (Quelltext geänderter MPL-Dateien offenlegen), kein GPL; in `Cargo.lock` hat nur `cbindgen` diese
-  Lizenz, ein Werkzeug zum Erzeugen von C-Headern beim Bauen, nicht Teil der Programme. **Offen:** Velopack liefert keine
-  Sammlung der Lizenztexte dieser Rust-Bibliotheken mit; die App liefert sie deshalb auch nicht (die permissiven
-  Lizenzen verlangen den Hinweis bei der Weitergabe). Erzeugen ließe sie sich aus den Quellen zum Commit oben, z. B. mit
-  `cargo about`; das ist nicht Teil von Phase V.
+  Lizenz, ein Werkzeug zum Erzeugen von C-Headern beim Bauen, nicht Teil der Programme. Velopack liefert keine Sammlung
+  der Lizenztexte dieser Bibliotheken mit; seit der Nachprüfung 2026-12-19 (unten) liegt sie der App bei.
 - **Dateizuordnung** (V5, V6): keine neue Abhängigkeit; `Microsoft.Win32.Registry` ist Teil der .NET-Laufzeit,
   `SHChangeNotify` (`shell32.dll`) gehört zu Windows.
 - **Update-Prüfung** (V7–V9): keine neue Abhängigkeit; `UpdateManager` und `GithubSource` gehören zum selben Paket
   Velopack. Dessen kostenpflichtiger Dienst („Flow“) wird nicht benutzt.
 - **Prüfwerkzeug** (nicht im Repository, nicht ausgeliefert): `actionlint` 1.7.12 (MIT,
   https://github.com/rhysd/actionlint), einmal lokal zur Prüfung der Workflows.
+
+Nachprüfung 2026-12-19 (alle Dateien eines Release, README Entscheidung 154): **keine neue Abhängigkeit, aber fehlende
+Hinweise ergänzt.** Geprüft wurde jede Datei im ZIP, im Vollpaket und im Setup, auch Fremdcode *innerhalb* der Dateien.
+- **.NET in `PdfViewer.exe`:** Das .NET SDK erzeugt die EXE aus seinem Startprogramm (apphost, MIT). Auch ohne
+  mitgelieferte Laufzeit wird damit .NET-Code weitergegeben. Neu: `licenses/dotnet/`.
+- **CppSharp in `PDFiumCore.dll`** (MIT): sieben Quelldateien der CppSharp-Laufzeit sind einkompiliert. Neu: `licenses/cppsharp/`.
+- **Rust-Bibliotheken in Velopacks `Update.exe`, Setup und Stub:** 222 Bibliotheken samt Standardbibliothek, alle permissiv.
+  Neu: `licenses/velopack/rust-libraries.txt`, erzeugt mit `samples/New-VelopackLicenses.ps1`; jede Bibliothek, deren Name in
+  den Programmen steht, ist darin enthalten (prüft das Skript).
+- **WebView2 Loader** (Microsoft, BSD-3-Clause), einkompiliert in `Update.exe` und Setup. Neu: Lizenz und NOTICE.
+- **In `Velopack.dll`:** die Klasse `ShellLink` von vbAccelerator (verlangt einen sichtbaren Hinweis, jetzt in „Über
+  PDF-Viewer“) und Hilfsmethoden aus den Reactive Extensions (Apache-2.0). Velopack weist beides nicht aus.
+- **MPL-2.0:** Velopacks `src/bins/src/windows/shortcuts.rs` nennt eine Datei von PWAsForFirefox (MPL-2.0) als Vorlage. Ob
+  daraus geschützter Code übernommen ist, ist nicht geklärt. Vorsorglich: Der Quelltext dieser Datei steht unter
+  https://github.com/velopack/velopack/blob/92d6a1c91716729d449034df5c50307dcce39493/src/bins/src/windows/shortcuts.rs.
+  Die MPL verlangt für ein Programm, den Empfängern zu sagen, wo dieser Quelltext steht (Abschnitt 3.2); sie wirkt nur auf
+  diese Datei, der eigene Code bleibt MIT.
+- **Windows-SDK-Projektion:** Ausgeliefert wird 10.0.19041.57 mit `WinRT.Runtime.dll` 2.2.0, nicht wie bisher angegeben .87 mit
+  2.3.1 (seit `global.json` baut das SDK 10.0). Lizenz gleich. Die Version ist jetzt festgelegt (`WindowsSdkPackageVersion`
+  in `Directory.Build.props`), und `LicenseFileTests` vergleicht die genannten mit den ausgelieferten Versionen.
 
 ## Laufzeit-Abhängigkeiten (PdfViewer.App)
 
@@ -121,19 +139,22 @@ Velopack**, und ein Werkzeug für den Release-Workflow.
 | bblanchon.PDFium.Linux | 157.0.8100 | Apache-2.0 | https://github.com/bblanchon/pdfium-binaries | transitiv über PDFiumCore; Dateien werden nicht mitgeliefert (`Directory.Build.targets`, Entscheidung 106) |
 | bblanchon.PDFium.macOS | 157.0.8100 | Apache-2.0 | https://github.com/bblanchon/pdfium-binaries | transitiv über PDFiumCore; Dateien werden nicht mitgeliefert (`Directory.Build.targets`, Entscheidung 106) |
 | PDFium (in `pdfium.dll`) | 157.0.8100.0 (`chromium/8100`) | BSD-3-Clause (Teile Apache-2.0) | https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8100/LICENSE | nativ |
-| Velopack | 1.2.161 | MIT | https://github.com/velopack/velopack | direkt, nur App-Projekt (`Velopack.dll`, Installer und Updates); für `net10.0` ohne weitere Pakete |
-| Velopack `Update.exe`, Setup, Stub (aus vpk 1.2.161) | 1.2.161 | MIT (Rust-Abhängigkeiten siehe unten) | https://github.com/velopack/velopack | nativ, nur in der Installation und im Setup, nicht im ZIP |
+| Velopack | 1.2.161 | MIT | https://github.com/velopack/velopack | direkt, nur App-Projekt (`Velopack.dll`, Installer und Updates); für `net10.0` ohne weitere Pakete; enthält Code von vbAccelerator und aus den Reactive Extensions (Apache-2.0) |
+| .NET-Startprogramm (apphost in `PdfViewer.exe`) | 10.0 | MIT | https://github.com/dotnet/runtime | kommt mit dem .NET SDK; die Laufzeit selbst wird nicht mitgeliefert |
+| CppSharp-Laufzeit (Teile in `PDFiumCore.dll`) | Commit `87dd4352d11c` | MIT | https://github.com/mono/CppSharp | einkompiliert |
+| Velopack `Update.exe`, Setup, Stub (aus vpk 1.2.161) | 1.2.161 | MIT (Rust-Bibliotheken: `licenses/velopack/rust-libraries.txt`; WebView2 Loader: BSD-3-Clause) | https://github.com/velopack/velopack | nativ, nur in der Installation und im Setup, nicht im ZIP |
 
 Die Build-Skripte im Repository `bblanchon/pdfium-binaries` stehen unter MIT. Die NuGet-Pakete selbst sind als
 Apache-2.0 deklariert. Mitgeliefert werden die Texte aller Komponenten in `licenses/` (siehe
 [`licenses/README.md`](licenses/README.md)): PDFium und seine Bibliotheken, pdfium-binaries (MIT), PDFiumCore
-(Apache-2.0), C#/WinRT (MIT), Velopack (MIT) und die Windows-SDK-Lizenz samt REDIST-Liste.
+(Apache-2.0), CppSharp (MIT), C#/WinRT (MIT), .NET (MIT), Velopack (MIT) mit seinen Bibliotheken und die Windows-SDK-Lizenz
+samt REDIST-Liste.
 
 ### Ausnahme: Windows-SDK-Projektion (Windows-OCR)
 
 | Paket | Version | Lizenz | Link | Art |
 |---|---|---|---|---|
-| Microsoft.Windows.SDK.NET.Ref | 10.0.19041.87 | Microsoft Windows SDK License Terms (kostenlos, nicht OSI; `requireLicenseAcceptance`) | https://aka.ms/WinSDKLicenseURL | implizit über `net10.0-windows10.0.19041.0` (Version wählt das .NET SDK, hier 11.0.100); liefert `Microsoft.Windows.SDK.NET.dll` und `WinRT.Runtime.dll` 2.3.1 (C#/WinRT, MIT, https://github.com/microsoft/CsWinRT) in die Ausgabe |
+| Microsoft.Windows.SDK.NET.Ref | 10.0.19041.57 | Microsoft Windows SDK License Terms (kostenlos, nicht OSI; `requireLicenseAcceptance`) | https://aka.ms/WinSDKLicenseURL | implizit über `net10.0-windows10.0.19041.0` (Version festgelegt in `Directory.Build.props`); liefert `Microsoft.Windows.SDK.NET.dll` und `WinRT.Runtime.dll` 2.2.0 (C#/WinRT, MIT, https://github.com/microsoft/CsWinRT) in die Ausgabe |
 | Windows.Media.Ocr | Teil von Windows 10/11 | Windows-Lizenz | https://learn.microsoft.com/uwp/api/windows.media.ocr | Betriebssystem, wird nicht mitgeliefert |
 
 Die Projektion ist der offizielle Weg, Windows-Laufzeit-APIs aus .NET aufzurufen. Sie steht nicht unter MIT, BSD
@@ -153,9 +174,9 @@ als Auszug in `licenses/windows-sdk/`.
 „Distributable Code“. Die Liste hat einen eigenen Abschnitt „Microsoft.Windows.SDK.NET.Ref“: Die Dateien des Pakets
 dürfen unverändert „as part of your program in order to enable your application to call WinRT Apis“ weitergegeben
 werden; genannt sind ausdrücklich `Microsoft.Windows.SDK.NET.dll` und `WinRT.Runtime.dll`. Die Dateiliste nennt die
-Ordner `lib/net6.0` und `lib/net8.0`; das Paket 10.0.19041.87 (für .NET 9 und neuer) legt dieselben Dateien unter
-`lib/net9.0` ab. Der Satz der Liste gilt für „the files included in the Microsoft.Windows.SDK.NET.Ref Nuget package“,
-also für das Paket als Ganzes; die ältere Ordnerangabe ändert daran nichts. `WinRT.Runtime.dll` steht zusätzlich unter
+Ordner `lib/net6.0` und `lib/net8.0`; aus `lib/net8.0` des Pakets 10.0.19041.57 stammen die ausgelieferten Dateien. Der Satz
+der Liste gilt für „the files included in the Microsoft.Windows.SDK.NET.Ref Nuget package“,
+also für das Paket als Ganzes. `WinRT.Runtime.dll` steht zusätzlich unter
 MIT (C#/WinRT).
 
 Bedingungen (Abschnitt 2.a(ii) und (iii)) und wie die App sie erfüllt:
@@ -171,7 +192,7 @@ Bedingungen (Abschnitt 2.a(ii) und (iii)) und wie die App sie erfüllt:
 | nicht in schädlichen, täuschenden oder rechtswidrigen Programmen | erfüllt |
 | kein Teil des Distributable Code unter eine „Excluded License“ (Copyleft) bringen | erfüllt: eigener Code MIT, keine GPL-Komponente |
 | Microsoft von Ansprüchen aus der Weitergabe freistellen | Pflicht des Weitergebenden, im Code nicht abbildbar |
-| Weitergeber und Endnutzer müssen Bedingungen zustimmen, die den Distributable Code mindestens so schützen wie diese Lizenz | **offen:** Die App hat keine Endnutzer-Lizenzbedingungen; die MIT-Lizenz des eigenen Codes deckt Microsofts Dateien nicht ab. Mitgeliefert wird die SDK-Lizenz im Ordner `licenses/windows-sdk/` und im Dialog. Ob das für eine öffentliche Weitergabe reicht oder ein eigener Hinweis bzw. eine Zustimmung (z. B. im Installer) nötig ist, ist eine rechtliche Frage, die hier nicht entschieden wird. |
+| Weitergeber und Endnutzer müssen Bedingungen zustimmen, die den Distributable Code mindestens so schützen wie diese Lizenz | umgesetzt als Hinweis (Entscheidung 154): „Über PDF-Viewer“, `licenses/README.md` und README „Lizenz“ sagen, dass für die Datei Microsofts Bedingungen gelten und wer das Programm benutzt oder weitergibt, ihnen zustimmt; die Lizenz liegt bei. Eine Zustimmung per Klick gibt es nicht (Velopacks Setup hat dafür keine Seite). Ob der Hinweis genügt, ist eine rechtliche Frage, die hier nicht entschieden wird. |
 
 Nicht betroffen: Die Lizenz regelt Fonts, Utilities, Bing Maps usw., die die App nicht nutzt. Die Datei
 `Microsoft.Windows.UI.Xaml.dll` des Pakets landet nicht in der Ausgabe (nur `Microsoft.Windows.SDK.NET.dll` und

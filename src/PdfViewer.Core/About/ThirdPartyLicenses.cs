@@ -34,12 +34,25 @@ public static class ThirdPartyLicenses
     /// <summary>The statement the IJG License (libjpeg-turbo, condition 3) requires in the documentation.</summary>
     public const string IjgNotice = "This software is based in part on the work of the Independent JPEG Group.";
 
+    /// <summary>
+    /// The acknowledgment the vbAccelerator Software License (condition 3) requires: Velopack.dll contains its ShellLink
+    /// class (decision 154).
+    /// </summary>
+    public const string VbAcceleratorNotice = "This product includes software developed by vbAccelerator (http://vbaccelerator.com/).";
+
+    /// <summary>
+    /// The terms for the file of the Windows SDK (license section 2.a(ii): users and distributors agree to terms that
+    /// protect it as much as Microsoft's); the MIT license of the program does not cover it (decision 154).
+    /// </summary>
+    public const string WindowsSdkNotice = "Für die enthaltene Datei Microsoft.Windows.SDK.NET.dll gelten die Microsoft-Lizenzbedingungen des Windows SDK (Ordner licenses/windows-sdk), nicht die MIT-Lizenz. Wer PDF-Viewer benutzt oder weitergibt, stimmt ihnen zu.";
+
     private const string PdfiumGroup = "PDFium und enthaltene Bibliotheken";
     private const string LibrariesGroup = "Weitere Komponenten";
+    private const string VelopackGroup = "Installer und Updates (Velopack)";
     private const string WindowsGroup = "Windows-SDK-Projektion (Texterkennung)";
 
     /// <summary>Notices that must be visible in the program (the about dialog shows them without opening a file).</summary>
-    public static IReadOnlyList<string> RequiredNotices { get; } = new[] { FreeTypeNotice, IjgNotice };
+    public static IReadOnlyList<string> RequiredNotices { get; } = new[] { FreeTypeNotice, IjgNotice, VbAcceleratorNotice, WindowsSdkNotice };
 
     /// <summary>Every license file in display order; the viewer lists them, tests check that exactly these exist.</summary>
     public static IReadOnlyList<LicenseFile> Files { get; } = new LicenseFile[]
@@ -63,9 +76,17 @@ public static class ThirdPartyLicenses
         new("simdutf", "Revision f7356eed293f", "MIT", "pdfium/simdutf.txt", PdfiumGroup),
         new("pdfium-binaries (Build der pdfium.dll)", "157.0.8100", "MIT", "pdfium-binaries/LICENSE.txt", LibrariesGroup),
         new("PDFiumCore", "157.0.8100", "Apache-2.0", "pdfiumcore/LICENSE.txt", LibrariesGroup),
-        new("C#/WinRT (WinRT.Runtime.dll)", "2.3.1", "MIT", "cswinrt/LICENSE.txt", LibrariesGroup),
-        new("Velopack (Installer und Updates)", "1.2.161", "MIT", "velopack/LICENSE.txt", LibrariesGroup),
-        new("Windows SDK (Microsoft.Windows.SDK.NET.dll)", "10.0.19041.87", "Microsoft Software License Terms", "windows-sdk/sdk_license.rtf", WindowsGroup),
+        new("CppSharp (Teile in PDFiumCore.dll)", "Revision 87dd4352d11c", "MIT", "cppsharp/LICENSE.txt", LibrariesGroup),
+        new("C#/WinRT (WinRT.Runtime.dll)", "2.2.0", "MIT", "cswinrt/LICENSE.txt", LibrariesGroup),
+        new(".NET (Startprogramm in PdfViewer.exe)", "10.0", "MIT", "dotnet/LICENSE.txt", LibrariesGroup),
+        new(".NET: Hinweise zu Drittanbietern", "10.0", "verschiedene, siehe Text", "dotnet/THIRD-PARTY-NOTICES.txt", LibrariesGroup),
+        new("Velopack", "1.2.161", "MIT", "velopack/LICENSE.txt", VelopackGroup),
+        new("Rust-Bibliotheken in Velopack", "Velopack 1.2.161", "MIT, Apache-2.0, BSD, ISC und weitere", "velopack/rust-libraries.txt", VelopackGroup),
+        new("WebView2 Loader", "1.0.3800.47", "BSD-3-Clause", "velopack/webview2-loader.txt", VelopackGroup),
+        new("WebView2 Loader: Hinweise zu Drittanbietern", "1.0.3800.47", "BSD-3-Clause, MIT", "velopack/webview2-loader-notice.txt", VelopackGroup),
+        new("vbAccelerator ShellLink", "Lizenz 1.0", "vbAccelerator Software License", "velopack/vbaccelerator.txt", VelopackGroup),
+        new("Reactive Extensions (Ix)", "Lizenz aus 3.2.0", "Apache-2.0", "velopack/reactive-extensions.txt", VelopackGroup),
+        new("Windows SDK (Microsoft.Windows.SDK.NET.dll)", "10.0.19041.57", "Microsoft Software License Terms", "windows-sdk/sdk_license.rtf", WindowsGroup),
         new("Windows SDK: REDIST.TXT (Weitergabe)", "Stand 21.10.2024", "Teil der Lizenzbedingungen", "windows-sdk/redist.txt", WindowsGroup),
     };
 
