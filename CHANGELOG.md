@@ -8,6 +8,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-20
+
 ### Geändert
 
 - „Über PDF-Viewer“ und „Lizenzen von Drittanbietern“ nennen jetzt alle enthaltenen Komponenten mit ihren Lizenztexten,
@@ -157,6 +159,7 @@ Erste Version mit Versionsnummer. Sie fasst alles zusammen, was bis hierhin ents
 - **Lizenz:** eigener Code unter der MIT-Lizenz (`LICENSE`); Abhängigkeiten in `THIRD-PARTY-LICENSES.md`.
 - **Plattform:** .NET 10 LTS, Windows 10 (ab 1809) und Windows 11.
 
-[Unreleased]: https://github.com/mori9ge/PDF-Viewer/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/mori9ge/PDF-Viewer/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.1
 [1.1.0]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.0
 [1.0.0]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.0.0
