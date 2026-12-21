@@ -203,9 +203,9 @@ public sealed class PageLinkCache : IDisposable
 
     private void OnFailed(PageRef page, Exception error)
     {
-        if (error is ObjectDisposedException)
+        if (error is ObjectDisposedException or Sandbox.DocumentUnavailableException)
         {
-            // The source was closed meanwhile: nothing to cache, waiters give up.
+            // The source was closed meanwhile or waits for "Neu laden" (decision 168): nothing to cache, waiters give up.
             List<TaskCompletionSource<PageLinks>>? waiters;
             lock (_gate)
             {

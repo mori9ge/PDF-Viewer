@@ -6,6 +6,7 @@ using PdfViewer.App.Viewing;
 using PdfViewer.Core.Limits;
 using PdfViewer.Core.Sessions;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using PdfViewer.Core.Diagnostics;
 
 namespace PdfViewer.App.Tabs;
@@ -87,13 +88,13 @@ internal sealed class SessionFactory(MainWindow owner) : ITabSessionFactory<Docu
     public Task<bool> SaveAsync(DocumentSession session) => owner.SaveSessionAsync(session, saveAs: false);
 
     /// <summary>
-    /// Worker thread: reads the file into memory (no file lock), parses it and builds the session. A file that cannot be
+    /// Worker thread: reads the file into memory (no file lock), has it parsed in the PDF worker (decision 167) and builds the session. A file that cannot be
     /// opened (password needed or wrong, damaged, unreadable, beyond the limits, declined) comes back as the error, not
     /// thrown (decision 96). <paramref name="consent"/> checks the limits and asks (decision 110).
     /// </summary>
     internal static (DocumentSession? Session, PdfOpenException? Error) Create(string path, string? password, ResourceConsent consent)
     {
-        var opened = PdfiumDocument.TryOpen(path, password, consent);
+        var opened = SandboxedDocument.TryOpen(path, password, consent);
         if (opened.Document is { IsEncrypted: true })
         {
             ProtectedDocuments.Shared.Register(path); // also a file whose user password is empty (decision 119)

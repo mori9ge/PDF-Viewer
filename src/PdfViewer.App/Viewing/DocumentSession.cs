@@ -11,6 +11,7 @@ using PdfViewer.Core.Forms;
 using PdfViewer.Core.Layout;
 using PdfViewer.Core.Links;
 using PdfViewer.Core.Rendering;
+using PdfViewer.Core.Sandbox;
 using PdfViewer.Core.Scheduling;
 using PdfViewer.Core.Search;
 using PdfViewer.Core.Security;
@@ -873,7 +874,7 @@ public sealed class DocumentSession : DocumentSessionBase
     {
         var size = Sources.GetPageSize(key.Page);
         var (annotations, forms) = RenderStateFor(key.Page, key.AnnotationRevision);
-        using var buffer = Sources.RenderTile(key.Page, new RectD(0, 0, size.Width, size.Height), key.PixelWidth, key.PixelHeight, forms, ct);
+        using var buffer = Sources.RenderTile(key.Page, new RectD(0, 0, size.Width, size.Height), key.PixelWidth, key.PixelHeight, forms, ct, WorkPriority.Thumbnail);
         ApplyHighlights(buffer, key.Page, annotations, new RectD(0, 0, size.Width, size.Height));
         ct.ThrowIfCancellationRequested();
         var bitmap = FrozenBitmap.From(buffer);

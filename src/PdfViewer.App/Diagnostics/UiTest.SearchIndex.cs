@@ -111,7 +111,7 @@ internal sealed partial class UiTest
         await WaitUntilAsync(() => closing.Indexer.Indexed > 5, 10_000);
         _window.DiscardAllTabsForTest();
         await Task.Delay(500);
-        Log($"close while indexing: session disposed {closing.IsDisposed}, index pages {closing.SearchIndex.Count}, open PDFium documents {PdfiumDocument.LiveCount}");
+        Log($"close while indexing: session disposed {closing.IsDisposed}, index pages {closing.SearchIndex.Count}, open PDFium documents {OpenDocuments}");
 
         // 6. Two large documents: the visible one is indexed, the other one waits.
         await _window.OpenFilesHereAsync(new[] { big, _firstPdf! }.Distinct().ToArray());

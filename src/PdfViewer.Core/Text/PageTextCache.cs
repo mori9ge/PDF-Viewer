@@ -266,6 +266,23 @@ public sealed class PageTextCache : IDisposable
 
     private void OnFailed(PageRef page, Exception error)
     {
+        if (error is Sandbox.DocumentUnavailableException)
+        {
+            // The document is waiting for "Neu laden" (decision 168): nothing is known about the page, whoever waits gives up.
+            List<TaskCompletionSource<PageText>>? waiters;
+            lock (_gate)
+            {
+                _waiters.Remove(page, out waiters);
+            }
+
+            foreach (var w in waiters ?? new List<TaskCompletionSource<PageText>>())
+            {
+                w.TrySetCanceled();
+            }
+
+            return;
+        }
+
         // A broken page behaves like a page without text, so selection simply is not offered.
         OnLoaded(page, PageText.Empty(page.SourcePageIndex));
         LoadFailed?.Invoke(page, error);

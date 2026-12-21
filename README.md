@@ -6758,6 +6758,29 @@ vorhanden ein eigener Scan mit Textebene.
      - **Tests** (`SandboxRightsTests`): `cmd`, `curl` und `reg` von Windows laufen in derselben Sandbox und scheitern an Benutzerdateien,
        Schreiben, Registry, Netz und Kindprozessen, jeweils mit Gegenprobe. Der ausgelieferte Worker braucht dafür keinen Prüfcode.
 
+167. **Lesende Funktionen im Worker (Phase W4).** `ISourceDocument` ist jetzt die Sicht des Programms auf ein Quelldokument. Dateien des
+     Benutzers sind ein `SandboxedDocument` (Worker), `PdfiumDocument` ist PDFium im eigenen Prozess: im Worker, für Seiten aus Bildern und in
+     Tests.
+     - **Über den Worker laufen:** Öffnen (auch mit Passwort und nach dem Speichern), Seitenmaße, Kacheln, Miniaturen, Druckvorschau, Text mit
+       Zeichenpositionen, Suchindex, OCR-Vorlage, Inhaltsverzeichnis, Links und ihre Ziele, Formularfelder, übernommene Annotationen und die
+       Prüfung des Besitzer-Passworts.
+     - **Formulare:** Das Programm liest die Felder und gibt sie dem Worker zurück, weil er sie zum Setzen von Werten braucht. Ungespeicherte
+       Werte reisen vor dem Kachelauftrag durch dieselbe Pipe; so zeigt eine Kachel genau den Stand, für den sie angefordert wurde, auch
+       nach Rückgängig. Drehen, Umsortieren und Einfügen betreffen nur die Seitenliste und bleiben unverändert.
+     - **Außerhalb des Workers bleibt nur die Logik auf geprüften Daten:** Textlayout, Paragrafenzeichen, Markierungen, OCR.
+     - **Ausnahmen, in denen PDFium im Programm noch eine fremde Datei öffnet** (Teil 2), jeweils nur für die Dauer des Vorgangs und aus
+       demselben gemeinsamen Speicher:
+       1. Speichern und Speichern unter (auch mit und ohne Passwortschutz),
+       2. Seiten extrahieren und Seiten in den Explorer ziehen,
+       3. Zusammensetzen der Druckdatei und das Drucken selbst,
+       4. Prüfen einer gerade verschlüsselten Datei.
+     - **Keine Ausnahme, weil nichts Fremdes gelesen wird:** aus Bildern erzeugte Seiten (nur vom Programm geschriebene Pixel) und die
+       eingebaute Schrift für Textfelder. Die Diagnosemodi `--selftest` und `--searchbench` des Debug-Builds messen PDFium selbst und öffnen
+       ihre Datei direkt.
+     - **Tests** (`SandboxedDocumentTests`, `SandboxSessionTests`): für zwölf Beispiele und bearbeitete Dokumente sind Pixel, Zeichen,
+       Boxen, Links, Gliederung, Felder und gespeicherte Dateien gleich wie beim bisherigen Weg; beim Lesen öffnet das Programm selbst
+       kein natives Dokument. Tests, die den Worker brauchen, tragen `TestRequirement.Sandbox`.
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten

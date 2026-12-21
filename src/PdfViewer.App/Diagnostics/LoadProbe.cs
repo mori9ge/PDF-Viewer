@@ -43,7 +43,7 @@ internal static class LoadProbe
         }
 
         report.WriteLine($"file: {Path.GetFileName(path)} ({new FileInfo(path).Length.ToString("N0", CultureInfo.InvariantCulture)} bytes)");
-        PdfiumLibrary.EnsureInitialized();
+        PdfViewer.Pdfium.Sandbox.WorkerPool.Prepare();
         Step("start");
 
         PdfiumSources sources;
@@ -114,12 +114,12 @@ internal static class LoadProbe
             // A session closes its documents in the background: wait for it (at most 10 s), so the line shows the
             // memory after the native handles and the file buffer are gone.
             var wait = Stopwatch.StartNew();
-            while (PdfiumDocument.LiveCount > 0 && wait.Elapsed < TimeSpan.FromSeconds(10))
+            while ((PdfiumDocument.LiveCount + PdfViewer.Pdfium.Sandbox.SandboxedDocument.LiveCount) > 0 && wait.Elapsed < TimeSpan.FromSeconds(10))
             {
                 Thread.Sleep(20);
             }
 
-            Step($"closed ({PdfiumDocument.LiveCount} open)");
+            Step($"closed ({(PdfiumDocument.LiveCount + PdfViewer.Pdfium.Sandbox.SandboxedDocument.LiveCount)} open)");
         }
 
         // A tile of 256 px at the top left of the page at the given scale (pixels per point), as the view requests it.

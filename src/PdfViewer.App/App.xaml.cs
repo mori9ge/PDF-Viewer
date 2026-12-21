@@ -22,10 +22,6 @@ public partial class App : Application
 
         // Leftovers of the previous run (drag exports, pasted images); files in use are skipped.
         BackgroundTasks.Run(() => PdfViewer.Core.IO.AppTempFolder.Default.CleanUp(), "temp folder cleanup");
-
-        // Load and initialize PDFium on a worker now, so the first document opened later never waits for the native
-        // library (and a virus scan of it) on the UI thread.
-        BackgroundTasks.Run(PdfViewer.Pdfium.PdfiumLibrary.EnsureInitialized, "preload PDFium");
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
 #if PDFVIEWER_DIAGNOSTICS
@@ -51,6 +47,10 @@ public partial class App : Application
         }
 
         InstanceChannel.StartServer(received => Dispatcher.BeginInvoke(() => ReceiveFromOtherInstance(received)));
+
+        // The PDF worker of the first document starts now, while the window is built (decision 168). Only here: a second start that
+        // hands its files over needs none.
+        PdfViewer.Pdfium.Sandbox.WorkerPool.Prepare();
 
         // The license terms before the first window (decision 156): asked once per user and again with new terms. The
         // dialog is the only window then, so closing it must not end the process by the shutdown mode.
@@ -165,6 +165,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         InstanceChannel.StopServer();
+        PdfViewer.Pdfium.Sandbox.WorkerPool.Stop();
         Theme.ThemeService.Stop();
         PdfViewer.Core.IO.AppTempFolder.Default.CleanUp();
         Updates.UpdateCenter.Finish(); // after every window has closed and asked; the installer waits for our end

@@ -84,9 +84,9 @@ public sealed class PdfiumSources : IPageSource, IAnnotationSource, IPageLinkPro
 
     public SizeD GetPageSize(PageRef page) => Get(page.SourceId).Document.GetPageSize(page.SourcePageIndex, page.Rotation);
 
-    /// <summary>Without form values (the OCR reads the page in bands): after the tiles in view.</summary>
+    /// <summary>Without form values, for the OCR, which reads a page in bands: behind everything the view needs.</summary>
     public PixelBuffer RenderTile(PageRef page, RectD sourceRect, int targetWidth, int targetHeight, CancellationToken cancellationToken) =>
-        RenderTile(page, sourceRect, targetWidth, targetHeight, null, cancellationToken, WorkPriority.Thumbnail);
+        RenderTile(page, sourceRect, targetWidth, targetHeight, null, cancellationToken, WorkPriority.Background);
 
     /// <summary>The laid-out text for the view; the layout runs in this process, outside every lock (decision 69).</summary>
     public PageText GetPageText(PageRef page, CancellationToken cancellationToken)

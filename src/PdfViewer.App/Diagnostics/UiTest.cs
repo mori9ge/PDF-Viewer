@@ -32,6 +32,9 @@ internal sealed partial class UiTest
 
     private PdfCanvas Canvas => _window.Canvas;
 
+    /// <summary>Documents open in the process: in PDF workers and, for pages made from images, here.</summary>
+    private static int OpenDocuments => Pdfium.PdfiumDocument.LiveCount + Pdfium.Sandbox.SandboxedDocument.LiveCount;
+
     private DocumentSession Session => Canvas.Session ?? throw new InvalidOperationException("no document");
 
     public static async Task<int> RunAsync(string pdfPath, string outDir, string? secondPdf)

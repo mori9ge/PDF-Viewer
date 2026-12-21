@@ -3,12 +3,13 @@ using System.IO;
 using PdfViewer.Core.Documents;
 using PdfViewer.Core.Limits;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using PdfViewer.Core.Diagnostics;
 
 namespace PdfViewer.App.Documents;
 
 /// <summary>A file opened as a source document.</summary>
-internal sealed record LoadedSource(PdfiumDocument Document, string Name, string Path);
+internal sealed record LoadedSource(ISourceDocument Document, string Name, string Path);
 
 /// <summary>
 /// The outcome of <see cref="SourceLoader.Load"/>: the opened files, one message per file that failed (also beyond the
@@ -17,8 +18,8 @@ internal sealed record LoadedSource(PdfiumDocument Document, string Name, string
 internal sealed record SourceLoadResult(List<LoadedSource> Loaded, List<string> Errors, List<string> Declined);
 
 /// <summary>
-/// Opens files as source documents (background thread): PDFs directly from memory, images after conversion to a
-/// one-page PDF. Failures are collected per file, so one bad file never stops the others. Every file is checked against
+/// Opens files as source documents (background thread): PDFs in the PDF worker, images after conversion to a one-page PDF. That
+/// PDF holds only pixels this app wrote itself, so it is opened here, without a process of its own (decision 167). Failures are collected per file, so one bad file never stops the others. Every file is checked against
 /// the resource limits before it is unpacked (decisions 108–110), with the consent <c>consentFor</c> gives for its
 /// file name.
 /// </summary>
@@ -35,9 +36,9 @@ internal static class SourceLoader
             try
             {
                 var consent = consentFor(name);
-                var document = InsertableFiles.Classify(path) switch
+                ISourceDocument document = InsertableFiles.Classify(path) switch
                 {
-                    InsertableKind.Pdf => PdfiumDocument.Open(path, null, consent),
+                    InsertableKind.Pdf => SandboxedDocument.Open(path, null, consent),
                     InsertableKind.Image => PdfiumDocument.Open(ImageImporter.ConvertToPdf(path, consent, cancellationToken)),
                     _ => throw new InvalidDataException("Dateityp wird nicht unterstützt."),
                 };
