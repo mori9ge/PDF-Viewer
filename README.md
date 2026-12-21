@@ -1455,6 +1455,7 @@ Umgebungsvariablen, alle optional, gelesen beim Öffnen eines Dokuments:
 | `PDFVIEWER_FAKE_UPDATE` | – | `ready`, `none`, `error` | nur Debug-Build: Update-Hinweis mit einer erfundenen Quelle ausprobieren, lädt und installiert nichts (Entscheidung 151) |
 | `PDFVIEWER_INDEX_WORKERS` | Kerne/2, höchstens 4 | 1–8 | Seiten, die der Suchindex gleichzeitig auslegt; PDFium bleibt serialisiert (Entscheidung 71) |
 | `PDFVIEWER_PDFIUM_STRESS` | – | `1` | nur Integrationstests: PDFium-Stresstest ohne Sperre (kann den Testprozess beenden, Entscheidung 71) |
+| `PDFVIEWER_OCR_MEASURE` | – | Dateipfad | nur Integrationstests: misst, was die Windows-OCR aus „§“ macht, und schreibt die Tabelle in diese Datei (`dotnet test --filter SectionSignOcrMeasurement`, Entscheidung 156) |
 
 Die Cache-Größen gelten **gemeinsam für alle Tabs und Fenster** eines Prozesses (Entscheidung 59).
 
@@ -6439,6 +6440,36 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      - **Tests:** `ReleaseScriptTests` führt eine Kopie des Skripts in einem eigenen Ordner aus, also mit denselben Pfaden wie der
        Workflow. Anlass: In Windows PowerShell 5.1 ist `$PSScriptRoot` in Parameter-Standardwerten leer, sobald ein Parameter
        `Mandatory` ist; Tests mit übergebenen Pfaden fanden das nicht.
+
+156. **„§§“ erscheint als „SS“: Ursache (Diagnose, 2026-12-21).** Gemeldet: In Scans kopiert die App „SS“ statt „§§“.
+     - **Zwei Quellen:** Text eines Scans kommt aus der unsichtbaren Textebene der Datei oder aus der Windows-OCR der App. Liest
+       Windows eine OCR-Sprache, ersetzt die OCR die Ebene (Entscheidung 33); aus der Ebene bleiben nur Wörter, die die OCR
+       nicht gelesen hat. Ohne OCR-Sprache und bis die OCR fertig ist (vorläufige Treffer, Entscheidung 75) gilt die Ebene.
+       Sichtbarer Text (keine Scans) ist nicht betroffen: PDFium liefert dort das richtige Zeichen.
+     - **Hauptursache Windows-OCR:** Sie kennt „§“ nicht. Gemessen mit `SectionSignOcrMeasurement` an § 1, §§ 3 ff.,
+       § 433 Abs. 1 BGB, §§ 280, 281 BGB, § 8 StVO, § 242 StGB und §§ 929 ff. BGB, 11 pt schwarz auf weiß, 8 Schriften, 150 bis
+       400 dpi, dazu Schwelle und Weichzeichner: Von 336 Zeichen kam **keines** als „§“ zurück.
+
+       | Schrift | als S, SS (auch s, ssss) | als 5, 55 | ausgelassen | nicht zuzuordnen |
+       |---|---|---|---|---|
+       | Times New Roman | 9 | 0 | 33 | 0 |
+       | Georgia | 1 | 0 | 41 | 0 |
+       | Cambria | 9 | 2 | 31 | 0 |
+       | Arial | 36 | 0 | 6 | 0 |
+       | Verdana | 22 | 14 | 6 | 0 |
+       | Calibri | 0 | 42 | 0 | 0 |
+       | Segoe UI | 0 | 39 | 1 | 2 |
+       | Courier New | 35 | 0 | 0 | 7 |
+
+       Die Schrift entscheidet, nicht die Auflösung oder die Vorverarbeitung. „$“, „8“ und „6“ kamen hier nicht vor, aber in
+       früheren Scans (Entscheidung 35) und in fremden Textebenen. „SS 2026“ und „S. 12“ las die OCR richtig, nur in Courier New
+       geht der Punkt von „S.“ verloren. Aus „§ 1“ wird oft „I“ statt „1“.
+     - **Zweite Ursache, die App selbst:** Hatte die Ebene ein richtiges „§“ und die Windows-OCR las an derselben Stelle „S“,
+       gewann das „S“, weil die OCR die Ebene ersetzt. Die Korrektur aus Entscheidung 35 kannte nur „$“ und „g“.
+     - **Dritte Ursache:** Auch Scannersoftware schreibt „SS“, „S“ oder „$“ in die Ebene.
+     - **OCR-Sprachen:** Auf dem Messrechner ist nur `de-DE` installiert, andere Sprachen sind nicht gemessen (ein Sprachpaket
+       ändert Windows und braucht Administratorrechte). Die Messung läuft über alle installierten Sprachen und lässt sich
+       wiederholen (README, „Diagnose“, `PDFVIEWER_OCR_MEASURE`).
 
 ## Bekannte Einschränkungen
 
