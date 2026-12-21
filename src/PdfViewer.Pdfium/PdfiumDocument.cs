@@ -533,7 +533,7 @@ public sealed partial class PdfiumDocument : IPdfDocument
     /// </summary>
     public RawPageText GetRawPageText(int pageIndex, int rotation, CancellationToken cancellationToken, bool keepPageOpen = true)
     {
-        // Outside the lock: pure logic on the characters of a scan (decision 157).
+        // Outside the lock: pure logic on the characters of a scan (decision 159).
         return SectionSignCorrector.Correct(ReadRawPageText(pageIndex, rotation, keepPageOpen, cancellationToken));
     }
 

@@ -12,7 +12,7 @@ using PdfViewer.Core.Theming;
 namespace PdfViewer.App.Diagnostics;
 
 /// <summary>
-/// Decision 159: light and dark at runtime with two windows and two tabs. Every window follows at once, also one that opens
+/// Decision 161: light and dark at runtime with two windows and two tabs. Every window follows at once, also one that opens
 /// or takes over a tab afterwards; scroll position, zoom, selection, unsaved changes and undo stay; the page itself keeps
 /// its pixels, only the background around it changes.
 /// </summary>

@@ -17,9 +17,9 @@ using OcrWord = PdfViewer.Core.Text.OcrWord;
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
-/// Measures what Windows OCR makes of the section sign (decision 156): a page with "§ 1", "§§ 3 ff.", "§ 433 Abs. 1 BGB"
+/// Measures what Windows OCR makes of the section sign (decision 158): a page with "§ 1", "§§ 3 ff.", "§ 433 Abs. 1 BGB"
 /// and the look-alikes "SS 2026" and "S. 12", in every installed OCR language, several fonts, resolutions and
-/// preprocessings, and how many signs are right after the correction (<see cref="SectionSignCorrector"/>, decision 157). Runs only on request and writes a table to the file named by the environment variable:
+/// preprocessings, and how many signs are right after the correction (<see cref="SectionSignCorrector"/>, decision 159). Runs only on request and writes a table to the file named by the environment variable:
 /// <c>$env:PDFVIEWER_OCR_MEASURE = "$env:TEMP\ocr.txt"; dotnet test --filter SectionSignOcrMeasurement</c>.
 /// </summary>
 public class SectionSignOcrMeasurement
@@ -42,7 +42,7 @@ public class SectionSignOcrMeasurement
 
     private static readonly string[] Unchanged = { "SS 2026", "S. 12" };
 
-    [OnRequestFact(Variable, "Messung, was die OCR von Windows aus „§“ macht (Entscheidung 156)")]
+    [OnRequestFact(Variable, "Messung, was die OCR von Windows aus „§“ macht (Entscheidung 158)")]
     public void Measure()
     {
         var jobs = (from language in OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag)

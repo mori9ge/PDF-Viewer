@@ -8,7 +8,7 @@ using PdfViewer.Core.Theming;
 namespace PdfViewer.App.Theme;
 
 /// <summary>
-/// Keeps the theme of the process current (decision 159): reads the setting and the state of Windows, lets
+/// Keeps the theme of the process current (decision 161): reads the setting and the state of Windows, lets
 /// <see cref="ThemeResolver"/> decide and applies the palette to all windows at once. It looks again after every change of
 /// the settings and whenever Windows reports a change (app mode, contrast theme, colors).
 /// <para>

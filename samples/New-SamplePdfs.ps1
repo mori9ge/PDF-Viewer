@@ -31,7 +31,7 @@
                   pro Wort, Luecken unter dem Wasserzeichen, Lesefehler und Randrauschen (Entscheidung 126)
   section-scan.pdf  Gescannte Seite mit Paragrafenzeichen in Arial und Times New Roman und fehlerhafter Textebene ("SS"
                   statt des Zeichens oder gar nichts); "SS 2026" und "S. 12" duerfen nicht veraendert werden
-                  (Entscheidungen 156, 157)
+                  (Entscheidungen 158, 159)
   form-registration.pdf  Anmeldeformular wie aus einem Office-Programm: 16 Felder mit 18 Widgets (Pflichtfelder,
                   Combobox, Optionsgruppe, Checkboxen, mehrzeilig, Signatur; Entscheidung 126)
 
@@ -1204,7 +1204,7 @@ function Write-WatermarkScanPdf([string]$path) {
 
 if (Test-Wanted 'watermark-scan.pdf') { Write-WatermarkScanPdf (Join-Path $OutDir 'watermark-scan.pdf') }
 
-# ---------------------------------------------------------------- scan with section signs (decisions 156, 157)
+# ---------------------------------------------------------------- scan with section signs (decisions 158, 159)
 # A scanned page of a made-up legal handout. Windows OCR has no section sign: in Arial it reads "S", in Times New Roman it
 # leaves the sign out. The invisible layer has the defects of scanner software, too. Markers as above: %S section sign,
 # a^b image a / layer b, ~ word missing in the layer. "SS 2026" and "S. 12" must stay what they are.

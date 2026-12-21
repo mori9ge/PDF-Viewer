@@ -3,7 +3,7 @@ using PdfViewer.Core.Theming;
 
 namespace PdfViewer.Tests;
 
-/// <summary>Which theme applies (decision 158): setting, app mode of Windows, high contrast first.</summary>
+/// <summary>Which theme applies (decision 160): setting, app mode of Windows, high contrast first.</summary>
 public class ThemeResolverTests
 {
     [Theory]

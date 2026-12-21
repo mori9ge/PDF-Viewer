@@ -35,7 +35,7 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
 - Gescannte Seiten mit OCR-Textebene: Die eingebaute Windows-OCR liest die Seite neu und ersetzt die meist
   lückenhafte und fehlerhafte Textebene der Datei. Die ganze Seite lässt sich ohne Lücken markieren und kopieren
   (Entscheidung 33). Paragrafenzeichen, die Texterkennungen als „S“, „SS“ oder „5“ lesen oder auslassen, stellt die App wieder her
-  (Entscheidungen 156, 157).
+  (Entscheidungen 158, 159).
 - Mehrspaltiger Text (Zeitungsspalten, Tabellen mit Fließtext in schmalen Spalten): Auswahl und Kopieren folgen den
   Spalten, Spalte für Spalte von oben nach unten (Entscheidung 102).
 - Seitenleiste (F9) mit virtualisierten Miniaturen in drei Größen oder dem Inhaltsverzeichnis der PDF (Umschalter oben in
@@ -73,7 +73,7 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   zurück); Links bleiben beim Speichern, Umsortieren und Drehen erhalten.
 - Ruhige, einheitliche Oberfläche nach Windows 11 (Fluent): zentrale Design-Tokens für Farben, Schrift, Abstände und
   Radien, gleicher Aufbau aller Dialoge, Kontrast nach WCAG AA, scharf bei jeder Skalierung (Abschnitt „Gestaltung“).
-- Helles und dunkles Design, umschaltbar im Betrieb oder wie Windows; Kontrastdesigns von Windows haben Vorrang (Entscheidungen 158–160).
+- Helles und dunkles Design, umschaltbar im Betrieb oder wie Windows; Kontrastdesigns von Windows haben Vorrang (Entscheidungen 160–162).
 - „Über PDF-Viewer“ mit Version, Copyright, den Pflichthinweisen (FreeType, IJG, vbAccelerator, Windows SDK) und den Originaltexten aller
   Lizenzen von Drittanbietern in der App (Entscheidung 106).
 - Installer ohne Administratorrechte (`PDF-Viewer-win-Setup.exe` an jedem Release, Velopack): Installation für den
@@ -1072,7 +1072,7 @@ Baum, Menüs, Tooltips und Scrollleisten. Selbst gezeichnete Bereiche (Hauptansi
 die eingefrorenen Pinsel der Tokens. Die Farben der Oberfläche stehen je Design in `Theme/ThemePalette.cs` (Hell, Dunkel, hoher
 Kontrast); die Steuerelemente beziehen alles dynamisch.
 
-**Erscheinungsbild** (Einstellungen → Anzeige, Entscheidungen 158–160): „Wie Windows“ (Standard) folgt dem App-Modus von Windows, auch wenn
+**Erscheinungsbild** (Einstellungen → Anzeige, Entscheidungen 160–162): „Wie Windows“ (Standard) folgt dem App-Modus von Windows, auch wenn
 er sich bei offener App ändert; „Hell“ und „Dunkel“ gelten fest. Die Änderung wirkt sofort in allen Fenstern und Tabs, ohne den
 Zustand der Dokumente zu berühren. PDF-Seiten, Miniaturen, Druck und Export bleiben unverändert. Ein Kontrastdesign von
 Windows hat immer Vorrang. Die Werte unten gelten für das helle Design.
@@ -1464,7 +1464,7 @@ Umgebungsvariablen, alle optional, gelesen beim Öffnen eines Dokuments:
 | `PDFVIEWER_FAKE_UPDATE` | – | `ready`, `none`, `error` | nur Debug-Build: Update-Hinweis mit einer erfundenen Quelle ausprobieren, lädt und installiert nichts (Entscheidung 151) |
 | `PDFVIEWER_INDEX_WORKERS` | Kerne/2, höchstens 4 | 1–8 | Seiten, die der Suchindex gleichzeitig auslegt; PDFium bleibt serialisiert (Entscheidung 71) |
 | `PDFVIEWER_PDFIUM_STRESS` | – | `1` | nur Integrationstests: PDFium-Stresstest ohne Sperre (kann den Testprozess beenden, Entscheidung 71) |
-| `PDFVIEWER_OCR_MEASURE` | – | Dateipfad | nur Integrationstests: misst, was die Windows-OCR aus „§“ macht, und schreibt die Tabelle in diese Datei (`dotnet test --filter SectionSignOcrMeasurement`, Entscheidung 156) |
+| `PDFVIEWER_OCR_MEASURE` | – | Dateipfad | nur Integrationstests: misst, was die Windows-OCR aus „§“ macht, und schreibt die Tabelle in diese Datei (`dotnet test --filter SectionSignOcrMeasurement`, Entscheidung 158) |
 
 Die Cache-Größen gelten **gemeinsam für alle Tabs und Fenster** eines Prozesses (Entscheidung 59).
 
@@ -2096,7 +2096,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
 
 ## Manuelle Prüfung: Paragrafenzeichen und Erscheinungsbild
 
-Unter Windows zu prüfen (Entscheidungen 156–160). Beispiel: `samples/section-scan.pdf` aus `New-SamplePdfs.ps1`, dazu wenn
+Unter Windows zu prüfen (Entscheidungen 158–162). Beispiel: `samples/section-scan.pdf` aus `New-SamplePdfs.ps1`, dazu wenn
 vorhanden ein eigener Scan mit Textebene.
 
 **Paragrafenzeichen**
@@ -2415,7 +2415,7 @@ vorhanden ein eigener Scan mit Textebene.
       Wort nur aus „$“ oder „g“ (ein- oder zweimal), auf das in derselben Zeile direkt ein Wort mit Ziffer am Anfang
       folgt („$ 263“, „g 263a“, „gg 102, 103“), zu „§“/„§§“, ebenso „$263“. „263 $“, „250 g Mehl“, „g2“ und „$x“
       bleiben. Ein Dollarbetrag „$ 263“ würde ebenfalls umgewandelt; in deutschen Scans ist das ein bewusster
-      Kompromiss. Seit Entscheidung 157 erkennt die App auch „S“, „SS“, Ziffern und ausgelassene Zeichen.
+      Kompromiss. Seit Entscheidung 159 erkennt die App auch „S“, „SS“, Ziffern und ausgelassene Zeichen.
     - **Warum Windows-OCR:** Sie ist Teil von Windows, braucht keine Downloads und erkennt die Beispielseite
       vollständig, in besserer Qualität als die OCR-Ebene der Datei. Aufgerufen wird sie über die
       Windows-SDK-Projektion (`net8.0-windows10.0.19041.0`, seit Entscheidung 104 `net10.0-…`, Paket
@@ -6475,7 +6475,7 @@ vorhanden ein eigener Scan mit Textebene.
        Workflow. Anlass: In Windows PowerShell 5.1 ist `$PSScriptRoot` in Parameter-Standardwerten leer, sobald ein Parameter
        `Mandatory` ist; Tests mit übergebenen Pfaden fanden das nicht.
 
-156. **„§§“ erscheint als „SS“: Ursache (Diagnose, 2026-12-21).** Gemeldet: In Scans kopiert die App „SS“ statt „§§“.
+158. **„§§“ erscheint als „SS“: Ursache (Diagnose, 2026-12-21).** Gemeldet: In Scans kopiert die App „SS“ statt „§§“.
      - **Zwei Quellen:** Text eines Scans kommt aus der unsichtbaren Textebene der Datei oder aus der Windows-OCR der App. Liest
        Windows eine OCR-Sprache, ersetzt die OCR die Ebene (Entscheidung 33); aus der Ebene bleiben nur Wörter, die die OCR
        nicht gelesen hat. Ohne OCR-Sprache und bis die OCR fertig ist (vorläufige Treffer, Entscheidung 75) gilt die Ebene.
@@ -6505,8 +6505,8 @@ vorhanden ein eigener Scan mit Textebene.
        ändert Windows und braucht Administratorrechte). Die Messung läuft über alle installierten Sprachen und lässt sich
        wiederholen (README, „Diagnose“, `PDFVIEWER_OCR_MEASURE`).
 
-157. **Paragrafenzeichen in Scans wiederherstellen.** Gewählt: Nachkorrektur im Core aus zwei Belegen, dem Verweis im Text und der
-     Form der Tinte; dazu eine Suche nach Zeichen, die die OCR ausgelassen hat. Gleiche Messung wie in Entscheidung 156:
+159. **Paragrafenzeichen in Scans wiederherstellen.** Gewählt: Nachkorrektur im Core aus zwei Belegen, dem Verweis im Text und der
+     Form der Tinte; dazu eine Suche nach Zeichen, die die OCR ausgelassen hat. Gleiche Messung wie in Entscheidung 158:
 
      | | richtig | Fehlkorrekturen | Größe | Zeit je Seite |
      |---|---|---|---|---|
@@ -6547,7 +6547,7 @@ vorhanden ein eigener Scan mit Textebene.
      - **Tests:** `SectionSignTests` (Positiv- und Negativfälle, Form, Positionen, Index gleich Seitentext), `SectionSignScanTests`
        mit `section-scan.pdf` aus `New-SamplePdfs.ps1`.
 
-158. **Dunkles Design: eigene Paletten.** Einstellungen → Anzeige → „Erscheinungsbild“: Wie Windows (Standard), Hell, Dunkel.
+160. **Dunkles Design: eigene Paletten.** Einstellungen → Anzeige → „Erscheinungsbild“: Wie Windows (Standard), Hell, Dunkel.
      - **Gewählt:** eigene Farbpaletten (`ThemePalette`: Hell, Dunkel, hoher Kontrast) unter den vorhandenen Schlüsseln der
        Design-Tokens. Die Oberfläche nahm ihre Farben schon überall über dynamische Verweise (Entscheidung 99), ein zweiter Satz Werte
        genügt also. Hell ist Wert für Wert das bisherige Aussehen.
@@ -6565,7 +6565,7 @@ vorhanden ein eigener Scan mit Textebene.
      - **Tests:** `ThemeResolverTests`, `DesignTokenTests` (WCAG AA für Hell und Dunkel, deaktivierter Text im dunklen Design ab 3:1,
        die vier Kontrastdesigns von Windows 11).
 
-159. **Umschalten zur Laufzeit.** Eine Änderung in den Einstellungen oder in Windows wirkt sofort in allen Fenstern und Tabs.
+161. **Umschalten zur Laufzeit.** Eine Änderung in den Einstellungen oder in Windows wirkt sofort in allen Fenstern und Tabs.
      - **Weg:** Die Farben bilden ein eigenes Ressourcen-Wörterbuch der Anwendung, `ThemeResources.Apply` tauscht es in einem Schritt aus.
        Jedes Element mit dynamischem Verweis folgt von selbst, auch in Fenstern, die später entstehen oder aus einem gezogenen
        Tab. Selbst gezeichnete Bereiche haben einen Verweis auf die Palette (`ThemeResources.Follow`) und zeichnen sich dann neu;
@@ -6580,7 +6580,7 @@ vorhanden ein eigener Scan mit Textebene.
        Testläufen daneben; Zeichnen der Hauptansicht danach 0,1 ms.
      - **Tests:** `ThemeSwitchTests` (echte Windows-Nachricht nur an den eigenen Prozess, Titelleiste, geschlossene Fenster werden
        freigegeben), UI-Szenario „theme“ (zwei Tabs, zwei Fenster, neues und herausgezogenes Fenster, Zustand, Seitenpixel).
-160. **Dunkle Oberfläche vollständig.**
+162. **Dunkle Oberfläche vollständig.**
      - **Titelleiste (`TitleBar`):** Attribut 20 des Desktop Window Manager, vor Windows 10 2004 Attribut 19. Kennt Windows beide nicht,
        bleibt die Titelleiste hell, ohne Fehler. In hohem Kontrast zeichnet Windows sie selbst.
      - **Meldungen im Aufbau der App:** Meldungsfenster von Windows kennen kein dunkles Design. `MessageDialog` und `ConfirmDialog` ersetzen
@@ -6633,10 +6633,10 @@ vorhanden ein eigener Scan mit Textebene.
   nicht gesondert behandelt.
 - Bei Scans mit OCR-Textebene ist der Text so gut wie die Windows-OCR: Stark verwaschene oder fette Schrift über
   Wasserzeichen wird teils falsch gelesen, „II“ als „11“. „§“ kennt sie nicht; die App stellt es her, wo Verweis oder Form
-  eindeutig sind (Entscheidung 157), sonst bleibt „S“, „5“ oder eine Lücke. OCR-Wörter haben nur Wortboxen
+  eindeutig sind (Entscheidung 159), sonst bleibt „S“, „5“ oder eine Lücke. OCR-Wörter haben nur Wortboxen
   (Zeichen gleichmäßig verteilt), die Markierung innerhalb eines Worts ist daher nur ungefähr. Ohne installierte
   OCR-Sprache in Windows bleibt die Textebene der Datei.
-- Dunkles Design (Entscheidung 160): Dateiauswahl von Windows, Einstellungsdialoge der Druckertreiber und die Meldung über einen unerwarteten
+- Dunkles Design (Entscheidung 162): Dateiauswahl von Windows, Einstellungsdialoge der Druckertreiber und die Meldung über einen unerwarteten
   Fehler zeichnet Windows; sie folgen dem Modus von Windows, nicht der Einstellung der App. Vor Windows 10 1809 bleibt die
   Titelleiste hell. Seiten werden nicht invertiert.
 - Beim Speichern gehen Lesezeichen, Anhänge, benannte Ziele, XMP-Metadaten und eine Verschlüsselung verloren

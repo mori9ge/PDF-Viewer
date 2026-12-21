@@ -8,7 +8,7 @@ using PdfViewer.Pdfium;
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
-/// Section signs on a scanned page (<c>section-scan.pdf</c> of <c>samples/New-SamplePdfs.ps1</c>, decisions 156, 157): the
+/// Section signs on a scanned page (<c>section-scan.pdf</c> of <c>samples/New-SamplePdfs.ps1</c>, decisions 158, 159): the
 /// lines in Arial have "SS"/"S" in the text layer and in the OCR, those in Times New Roman no sign in either.
 /// </summary>
 public class SectionSignScanTests

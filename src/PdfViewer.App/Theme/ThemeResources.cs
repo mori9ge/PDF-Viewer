@@ -105,7 +105,7 @@ internal static class ThemeResources
     /// <summary>
     /// Switches the whole surface to <paramref name="palette"/>: the brushes of code-drawn controls and, in one step, the
     /// color resources of the application. Every element with a dynamic reference follows by itself, in all windows, also
-    /// elements created or shown again later; nothing subscribes to an event, so nothing is kept alive (decision 159).
+    /// elements created or shown again later; nothing subscribes to an event, so nothing is kept alive (decision 161).
     /// </summary>
     public static void Apply(ThemePalette palette)
     {

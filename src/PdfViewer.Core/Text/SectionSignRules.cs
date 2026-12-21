@@ -30,10 +30,10 @@ public readonly record struct SectionSignFix(int Word, int Start, int Length, st
 }
 
 /// <summary>
-/// Finds misread section signs in the words of a scanned page (decision 157; pure logic).
+/// Finds misread section signs in the words of a scanned page (decision 159; pure logic).
 /// <para>
 /// Windows OCR never delivers "§": depending on the font it reads "S"/"SS", "5"/"55" or nothing at all, other scanner
-/// software also "$", "g", "6" or "8" (measurements: decision 156). All of these occur as real text, too ("SS 2026", "S. 12",
+/// software also "$", "g", "6" or "8" (measurements: decision 158). All of these occur as real text, too ("SS 2026", "S. 12",
 /// "5 433"), so a word is only corrected if it stands directly before a section number and one of these holds:
 /// </para>
 /// <list type="bullet">

@@ -6,7 +6,7 @@ using PdfViewer.Core.Theming;
 namespace PdfViewer.App.Theme;
 
 /// <summary>
-/// The colors of the surface for one theme (decision 158): light (the look since M7), dark, and the colors of the
+/// The colors of the surface for one theme (decision 160): light (the look since M7), dark, and the colors of the
 /// contrast theme of Windows. Everything else (type, spacing, radii) and everything that belongs to the page itself is
 /// the same in every theme and stands in <see cref="DesignTokens"/>. The pairs used together are checked against WCAG AA
 /// for light and dark by <c>DesignTokenTests</c>.

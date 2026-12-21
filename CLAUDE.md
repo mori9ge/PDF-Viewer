@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–160), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–162), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -52,8 +52,8 @@ Phase V (Entscheidungen 143–152): Installer und Updates mit Velopack, Teil 1
 Teil 2 (Entscheidungen 148, 149): Die Install-Hooks melden die App für `.pdf` an und ab (`FileAssociationPlan`), den Standard
 wählt der Benutzer. Teil 3 (Entscheidungen 150–152): Updates aus den GitHub Releases, gesucht im Hintergrund, installiert
 beim Beenden oder auf Klick und nie, solange Arbeit in Gefahr ist (`UpdatePolicy`); das Repository muss dafür öffentlich sein.
-Paragrafenzeichen in Scans (Entscheidungen 156, 157): Windows-OCR kennt „§“ nicht; `SectionSignRules` (Core) stellt es aus Verweis und Form der
-Tinte wieder her. Erscheinungsbild (Entscheidungen 158–160): Hell, Dunkel, Wie Windows, umschaltbar im Betrieb; hoher Kontrast hat
+Paragrafenzeichen in Scans (Entscheidungen 158, 159): Windows-OCR kennt „§“ nicht; `SectionSignRules` (Core) stellt es aus Verweis und Form der
+Tinte wieder her. Erscheinungsbild (Entscheidungen 160–162): Hell, Dunkel, Wie Windows, umschaltbar im Betrieb; hoher Kontrast hat
 Vorrang, PDF-Seiten bleiben hell.
 
 | Projekt | Inhalt | Darf referenzieren |
@@ -294,14 +294,14 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
   Schließen der Sitzung. Aufräumen nie durch Reparse Points (`AppTempFolder.Classify`: Junctions und Links überspringen,
   `MayClean`: ist der Ordner oder ein App-Ordner darüber ein Link, nichts löschen); kein `Directory.Delete(…, recursive)`
   und kein rekursives Aufzählen zum Löschen in Temp-Ordnern.
-- **Paragrafenzeichen** (Entscheidungen 156, 157): Was zu „§“ wird, entscheidet nur `SectionSignRules` (Core) und dort testen
+- **Paragrafenzeichen** (Entscheidungen 158, 159): Was zu „§“ wird, entscheidet nur `SectionSignRules` (Core) und dort testen
   (`SectionSignTests`, immer mit Gegenbeispielen; im Zweifel nicht ersetzen). Angewendet wird es nur über `SectionSignCorrector`: auf die Ebene von
   Scans in `PdfiumDocument.GetRawPageText`, auf OCR-Wörter in `OcrTextMerger`, nie auf sichtbaren Text und nie in die Datei. Jede Änderung
   der Regeln ändert den Suchtext: `SearchIndexStore.TextVersion` erhöhen. Trefferquote messen mit `PDFVIEWER_OCR_MEASURE`.
 - **Gestaltung** (Entscheidung 99): Schrift, Schriftgrößen, Abstände, Radien und Rahmen nur aus `Theme/DesignTokens.cs`, Farben der
   Oberfläche nur aus `Theme/ThemePalette.cs` (jede neue in Hell, Dunkel und hohem Kontrast); in XAML und `SetResourceReference` über die
   Schlüssel von `ThemeKeys`, selbst gezeichnete Bereiche über die eingefrorenen Pinsel der Tokens.
-- **Erscheinungsbild** (Entscheidungen 158–160): Welches Design gilt, entscheidet nur `ThemeResolver` (Core). Farben nie einmalig lesen: in XAML
+- **Erscheinungsbild** (Entscheidungen 160–162): Welches Design gilt, entscheidet nur `ThemeResolver` (Core). Farben nie einmalig lesen: in XAML
   `DynamicResource`, im Code `SetResourceReference`, Pinsel und Stifte der Tokens beim Zeichnen lesen (nie in `static readonly` oder einem
   Feld) und mit `ThemeResources.Follow` neu zeichnen. Statische Ereignisse zum Design (`SystemEvents`) abonniert nur `ThemeService`. Neue Fenster
   über `ThemeResources.ApplyWindow`/`DialogLayout` (XAML-Fenster: `FollowTitleBar`), Meldungen über `MessageDialog`/`ConfirmDialog`, nie

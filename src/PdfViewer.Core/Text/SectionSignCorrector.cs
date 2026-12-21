@@ -1,7 +1,7 @@
 namespace PdfViewer.Core.Text;
 
 /// <summary>
-/// Applies <see cref="SectionSignRules"/> to the two sources of text on a scanned page (decision 157): the characters of
+/// Applies <see cref="SectionSignRules"/> to the two sources of text on a scanned page (decision 159): the characters of
 /// the file's text layer (<see cref="Correct(RawPageText)"/>, before any layout, so selection, copying, the search index and
 /// provisional search text all see the same characters) and the words of the own OCR (<see cref="Correct(IReadOnlyList{OcrWord})"/>).
 /// Only the text in memory changes, never the file. A correction keeps the place on the page: "§" takes the box of the

@@ -1,7 +1,7 @@
 namespace PdfViewer.Core.Text;
 
 /// <summary>
-/// Finds section signs that Windows OCR left out altogether (decision 157). In serif fonts it often reads
+/// Finds section signs that Windows OCR left out altogether (decision 159). In serif fonts it often reads
 /// "aus § 433" as "aus 433" and says nothing about the ink in between. For every number behind a gap that is wider
 /// than a word space, the pixels of the gap are looked at: one or two upright marks as tall as the digits, with white on
 /// both sides, become a word of <see cref="SectionSignRules.Unread"/>. Whether it is a "§", the rules decide like for

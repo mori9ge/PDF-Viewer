@@ -10,7 +10,7 @@ using T = PdfViewer.App.Theme.DesignTokens;
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
-/// M7, decision 158: the colors of the light and the dark theme meet WCAG AA (text 4.5:1, icons and control borders 3:1) on every surface they are used on,
+/// M7, decision 160: the colors of the light and the dark theme meet WCAG AA (text 4.5:1, icons and control borders 3:1) on every surface they are used on,
 /// and the surface around the document takes its colors only from the tokens (no color literals scattered in the code).
 /// </summary>
 public partial class DesignTokenTests
@@ -202,7 +202,7 @@ public partial class DesignTokenTests
 
     /// <summary>
     /// A brush of the current theme kept in a field stays in the old theme after a switch, and a message box of Windows knows no
-    /// dark theme (decisions 159, 160).
+    /// dark theme (decisions 161, 162).
     /// </summary>
     [Fact]
     public void Theme_brushes_are_not_kept_and_messages_use_the_own_dialog()

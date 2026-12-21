@@ -16,7 +16,7 @@ internal enum MessageKind
 }
 
 /// <summary>
-/// A message with "OK" in the dialog layout of the app (decision 160), in place of the message box of Windows, which knows no dark
+/// A message with "OK" in the dialog layout of the app (decision 162), in place of the message box of Windows, which knows no dark
 /// theme. Enter, Esc and the close button all mean "OK". Only the message about an unexpected error at the very end of the
 /// error handling stays a message box of Windows: it must also work when the surface does not. Questions are asked by
 /// <see cref="ConfirmDialog"/>.

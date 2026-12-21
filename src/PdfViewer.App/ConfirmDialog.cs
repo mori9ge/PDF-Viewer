@@ -5,7 +5,7 @@ using PdfViewer.App.Theme;
 namespace PdfViewer.App;
 
 /// <summary>
-/// A yes/no question in the dialog layout of the app (M7; decision 160: all of them). "Nein" is the default button (Enter) unless the
+/// A yes/no question in the dialog layout of the app (M7; decision 162: all of them). "Nein" is the default button (Enter) unless the
 /// caller says otherwise; Esc and the close button always mean "Nein". Messages without a choice: <see cref="MessageDialog"/>.
 /// </summary>
 internal sealed class ConfirmDialog : Window

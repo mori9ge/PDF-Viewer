@@ -13,7 +13,7 @@ public partial class App : Application
         base.OnStartup(e);
         StartLog();
         Setup.AppInstallation.LogState(); // Velopack already ran in Program.Main (decision 144)
-        Theme.ThemeService.Start(Dispatcher); // light, dark or like Windows (decision 159)
+        Theme.ThemeService.Start(Dispatcher); // light, dark or like Windows (decision 161)
         Theme.ThemeResources.EnsureInstalled(); // design tokens and control styles before the first window (M7)
 
         // Leftovers of the previous run (drag exports, pasted images); files in use are skipped.

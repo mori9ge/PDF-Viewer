@@ -7,7 +7,7 @@ namespace PdfViewer.App.Theme;
 /// <summary>
 /// The design basis of the whole surface around the document (M7, decision 99), in one place: type (Segoe UI Variable,
 /// fallback Segoe UI), type sizes, spacing on a 4/8 px grid, corner radii, strokes, the colors that belong to the page, and
-/// the colors of the current theme (<see cref="ThemePalette"/>: light, dark, high contrast; decision 158). Controls take
+/// the colors of the current theme (<see cref="ThemePalette"/>: light, dark, high contrast; decision 160). Controls take
 /// these values only from here: XAML through the resource keys of <see cref="ThemeKeys"/> (installed by
 /// <see cref="ThemeResources.Install"/>), code-drawn controls (main view, thumbnails, print preview) through the frozen
 /// brushes of this class. Those follow the theme: read them when drawing, never keep them in a field, and redraw through

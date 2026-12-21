@@ -5,7 +5,7 @@ using PdfViewer.Core.Text;
 namespace PdfViewer.Tests;
 
 /// <summary>
-/// Misread section signs of scanned pages (decisions 156, 157): which words <see cref="SectionSignRules"/> corrects and
+/// Misread section signs of scanned pages (decisions 158, 159): which words <see cref="SectionSignRules"/> corrects and
 /// which stay, with and without the shape of the ink, and that selection, copying and search see the same text.
 /// </summary>
 public class SectionSignTests

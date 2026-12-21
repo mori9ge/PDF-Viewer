@@ -1,6 +1,6 @@
 namespace PdfViewer.Core.Theming;
 
-/// <summary>The setting "Erscheinungsbild" (decision 158).</summary>
+/// <summary>The setting "Erscheinungsbild" (decision 160).</summary>
 public enum AppearanceMode
 {
     /// <summary>"Wie Windows": follows the app mode of Windows (default).</summary>
@@ -23,7 +23,7 @@ public enum EffectiveTheme
 }
 
 /// <summary>
-/// Decides from the setting and the state of Windows which theme applies (pure logic, decision 158). High contrast comes
+/// Decides from the setting and the state of Windows which theme applies (pure logic, decision 160). High contrast comes
 /// first: the user needs exactly these colors, whatever the setting says.
 /// </summary>
 public static class ThemeResolver

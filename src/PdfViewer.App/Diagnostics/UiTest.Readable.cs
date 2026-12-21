@@ -7,7 +7,7 @@ using PdfViewer.Core.Rendering;
 namespace PdfViewer.App.Diagnostics;
 
 /// <summary>
-/// Decision 160: looks at the real elements of everything the design scenario shows and compares the color of each text with
+/// Decision 162: looks at the real elements of everything the design scenario shows and compares the color of each text with
 /// what lies behind it. Finds what no token test can: a control that still takes a color of the system or of the other theme.
 /// </summary>
 internal sealed partial class UiTest

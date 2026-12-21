@@ -11,7 +11,7 @@ using PdfViewer.Core.Theming;
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
-/// The theme switch at runtime (decision 159) with real windows: resources, code-drawn controls and title bars follow, the
+/// The theme switch at runtime (decision 161) with real windows: resources, code-drawn controls and title bars follow, the
 /// message Windows sends for a new app mode arrives, and windows are not kept alive by it.
 /// </summary>
 public sealed partial class ThemeSwitchTests

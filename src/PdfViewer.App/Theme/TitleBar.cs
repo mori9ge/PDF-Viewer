@@ -6,7 +6,7 @@ using PdfViewer.Core.Theming;
 namespace PdfViewer.App.Theme;
 
 /// <summary>
-/// Dark or light title bar of a window (decision 160): an attribute of the desktop window manager, number 20 since Windows
+/// Dark or light title bar of a window (decision 162): an attribute of the desktop window manager, number 20 since Windows
 /// 10 2004 and 19 in the versions before it (from 1809 on). Older systems know neither and refuse; the title bar then simply stays
 /// light. In high contrast Windows draws the title bar in the contrast theme, so the attribute is off.
 /// </summary>

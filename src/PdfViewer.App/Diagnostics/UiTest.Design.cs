@@ -167,7 +167,7 @@ internal sealed partial class UiTest
         }
     }
 
-    /// <summary>Popups, menus, tooltip, form banner, format bar, empty window (decision 160).</summary>
+    /// <summary>Popups, menus, tooltip, form banner, format bar, empty window (decision 162).</summary>
     private async Task CaptureSmallAreasAsync(string dir)
     {
         async Task CapturePopupAsync(FrameworkElement content, string name)

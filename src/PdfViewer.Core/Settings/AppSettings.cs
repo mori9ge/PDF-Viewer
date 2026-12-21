@@ -45,7 +45,7 @@ public sealed class AppSettings
 
     // ---------------------------------------------------------------- display ("Anzeige")
 
-    /// <summary>"Erscheinungsbild": like Windows, light or dark (decision 158).</summary>
+    /// <summary>"Erscheinungsbild": like Windows, light or dark (decision 160).</summary>
     public AppearanceMode Appearance { get; set; } = AppearanceMode.System;
 
     /// <summary>"Wenn bereits eine PDF geöffnet ist, neue PDF öffnen in": new tab or new window.</summary>

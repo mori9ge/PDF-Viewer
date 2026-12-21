@@ -14,7 +14,7 @@ internal static class SampleScript
     /// <summary>The scanned page with OCR text layer and watermark.</summary>
     public const string WatermarkScan = "watermark-scan.pdf";
 
-    /// <summary>The scanned page with section signs that the OCR and the text layer misread (decisions 156, 157).</summary>
+    /// <summary>The scanned page with section signs that the OCR and the text layer misread (decisions 158, 159).</summary>
     public const string SectionScan = "section-scan.pdf";
 
     /// <summary>The registration form (16 fields, 18 widgets).</summary>
