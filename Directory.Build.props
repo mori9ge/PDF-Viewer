@@ -42,7 +42,7 @@
        the repository, which is switched off. This is the last released version; only the release workflow changes it, to the
        newest version in CHANGELOG.md (decision 142). -->
   <PropertyGroup>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
