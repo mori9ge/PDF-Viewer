@@ -22,6 +22,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ### Geändert
 
+- **Voraussetzung ist jetzt Windows 11.** Unter Windows 10 startet das Programm weiterhin, wird dort aber nicht mehr getestet;
+  Fehler, die nur unter Windows 10 auftreten, werden nicht mehr behoben. Microsoft unterstützt Windows 10 seit Oktober 2025 nicht mehr.
 - Meldungen und Rückfragen erscheinen im Aussehen des Programms statt als Meldungsfenster von Windows.
 - Im Task-Manager erscheint je offenem Dokument ein „PDF-Viewer Leseprozess“. Er endet mit dem Schließen des Tabs. Das Öffnen dauert dadurch
   rund eine Zehntelsekunde länger.

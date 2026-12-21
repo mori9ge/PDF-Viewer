@@ -1,13 +1,14 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–169), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–170), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Projekt
 
-PDF-Viewer und Seiten-Editor für Windows: WPF, .NET 10 LTS (`net10.0` / `net10.0-windows10.0.19041.0`, Entscheidung
+PDF-Viewer und Seiten-Editor für Windows 11 (Entscheidung 170: Windows 10 wird nicht gesperrt, aber weder getestet noch
+unterstützt; Rückfälle für Windows 10 im Code bleiben, ohne Prüfung): WPF, .NET 10 LTS (`net10.0` / `net10.0-windows10.0.19041.0`, Entscheidung
 104), C# 12. PDFium über PDFiumCore für Rendern, Text, Seitenimport und Speichern. Windows-OCR (`Windows.Media.Ocr`) liest
 gescannte Seiten mit OCR-Textebene neu (`App/Ocr`; Core: `OcrTextMerger`, `OcrGapFinder`, `ParagraphDetector`).
 Formulare (AcroForm) werden ausgefüllt, Text-Boxen als FreeText geschrieben (README „Formulare und Textfelder“).

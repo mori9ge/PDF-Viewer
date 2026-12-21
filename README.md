@@ -1,12 +1,13 @@
 # PDF-Viewer
 
-Performanter PDF-Viewer für Windows (WPF, .NET 10 LTS) mit einer selbst entwickelten, kachelbasierten
+Performanter PDF-Viewer für Windows 11 (WPF, .NET 10 LTS) mit einer selbst entwickelten, kachelbasierten
 Rendering-Pipeline und Textauswahl. Gerendert und Text extrahiert wird mit PDFium (BSD-3/Apache-2.0)
 über den Wrapper PDFiumCore (Apache-2.0). Alle Abhängigkeiten sind kostenlos und permissiv lizenziert. Einzige
 dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Windows-OCR (Entscheidung 33), siehe
 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md). Die Originaltexte aller mitgelieferten Lizenzen liegen in
 [licenses/](licenses/README.md) und werden mit dem Programm ausgeliefert (Entscheidung 106).
 
+Voraussetzung ist Windows 11 (x64) mit der .NET 10 Desktop Runtime; das Setup installiert sie bei Bedarf mit (Entscheidung 170).
 Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Der eigene Code steht unter der
 [MIT-Lizenz](LICENSE).
 
@@ -1146,7 +1147,7 @@ und `docs/screenshots/nachher/`; dazu für die Suchmarkierung `docs/screenshots/
 
 ## Build und Start (nur dotnet CLI)
 
-Voraussetzung: .NET SDK 10.0 unter Windows 10 (ab 1809) oder 11 (Zielplattform `net10.0` bzw.
+Voraussetzung: .NET SDK 10.0 unter Windows 11 (Entscheidung 170; Zielplattform `net10.0` bzw.
 `net10.0-windows10.0.19041.0`, Entscheidung 104). `global.json` legt das neueste installierte SDK 10.0.x fest, auch wenn
 ein neueres SDK daneben liegt (Entscheidung 140). Zur Laufzeit wird die .NET 10 Desktop
 Runtime (`Microsoft.WindowsDesktop.App` 10.0) benötigt; .NET 10 ist eine LTS-Version.
@@ -2175,11 +2176,10 @@ vorhanden ein eigener Scan mit Textebene.
 7. Dunkel: eine Seite drucken („Microsoft Print to PDF“) und ein Dokument speichern: Ergebnis wie im hellen Design.
 8. Windows-Einstellungen → Barrierefreiheit → Kontrastdesigns: ein Design einschalten. Die App nimmt dessen Farben an, bleibt
    bedienbar, Seiten haben einen Rand; nach dem Ausschalten gilt wieder die Einstellung.
-9. Falls vorhanden, Windows 10 vor Version 2004: Das dunkle Design funktioniert, die Titelleiste ist dunkel oder bleibt hell.
 
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
-Unter Windows 10 (möglichst 1809 und 22H2) und Windows 11, mit dem Setup oder dem ZIP eines Release, nicht aus dem Build-Ordner. Die
+Unter Windows 11 (Entscheidung 170), mit dem Setup oder dem ZIP eines Release, nicht aus dem Build-Ordner. Die
 automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Server 2025 (CI).
 
 1. **Große PDF:** `samples/sample-500.pdf` und eine eigene große Datei öffnen, schnell scrollen (Mausrad, Bildlaufleiste, Seitenleiste), zwischen
@@ -2194,11 +2194,9 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
    Strg+Z, speichern, wieder öffnen.
 6. **Tabs:** Einen Tab in ein eigenes Fenster ziehen und wieder andocken: Der Leseprozess bleibt derselbe (PID im Task-Manager), nichts lädt neu.
 7. **Schriften:** Eine PDF ohne eingebettete Schriften (z. B. Arial, Calibri) sieht aus wie in der Version davor.
-8. **Windows 10:** Punkte 1–6 wiederholen. Steht im Log `worker does not start as LPAC`, gilt der normale App-Container; Netz und
-   Benutzerdateien bleiben auch dann gesperrt. Bitte mit der Windows-Version notieren.
-9. **Anderer Ort:** ZIP in einen Ordner entpacken, den nur ein Administrator ändern darf (z. B. `C:\Werkzeuge`), als normaler Benutzer
+8. **Anderer Ort:** ZIP in einen Ordner entpacken, den nur ein Administrator ändern darf (z. B. `C:\Werkzeuge`), als normaler Benutzer
    starten und eine PDF öffnen; ebenso von einem Netzlaufwerk. Beides öffnet, unter `%LOCALAPPDATA%\PdfViewer\Worker` liegt dann eine Kopie.
-10. **Deinstallieren:** Danach fehlen `%LOCALAPPDATA%\Packages\pdfviewer.worker` und `%LOCALAPPDATA%\PdfViewer\Worker`.
+9. **Deinstallieren:** Danach fehlen `%LOCALAPPDATA%\Packages\pdfviewer.worker` und `%LOCALAPPDATA%\PdfViewer\Worker`.
 
 ## Entscheidungen
 
@@ -6891,16 +6889,32 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Hardware-Schattenstapel (CET), den Testläufer nicht, und PDFium zeichnet mit ihnen langsamer (nachgemessen: dasselbe Programm ohne die
        Markierung 0,79 statt 1,08 ms je Kachel). `PdfViewer.exe` lief seit der Umstellung auf .NET 10 damit. Gemessen wird deshalb nur im Programm selbst. Der Schutz bleibt in beiden Programmen eingeschaltet.
      - **Verworfen:** Kacheln aus dem gemeinsamen Speicher erst umkopieren (bei großen Kacheln langsamer), zwei PDFium-Threads im Worker (langsamer).
-     - **Offen:** Windows 10, die Installation über das Setup und der Start von einem Netzlaufwerk sind nur von Hand zu prüfen (Liste
+     - **Offen:** Die Installation über das Setup und der Start von einem Netzlaufwerk sind nur von Hand zu prüfen (Liste
        „Manuelle Prüfung: Abschottung“).
 
+170. **Windows 11 als Voraussetzung.** Bisher galten Windows 10 ab 1809 und Windows 11, ab jetzt gilt Windows 11 (x64).
+     - **Grund:** Microsoft unterstützt Windows 10 seit dem 14. Oktober 2025 nicht mehr (nur noch mit bezahlten Sicherheitsupdates). Die
+       Abschottung (Entscheidungen 164–169) ist nur unter Windows 11 und Windows Server 2025 (CI) geprüft; ob der Worker unter Windows 10 als LPAC
+       startet, hängt von der Version ab und wurde nie gemessen. Ein Programm, das PDFs aus dem Netz liest, soll auf einem System laufen, das
+       noch Sicherheitsupdates bekommt.
+     - **Was sich ändert:** Dokumentation und Prüfung. Getestet, gemessen und von Hand geprüft wird nur unter Windows 11; Fehler, die nur unter
+       Windows 10 auftreten, werden nicht mehr behoben.
+     - **Was bleibt:** Das Programm sperrt Windows 10 nicht. Setup, `SupportedOSPlatformVersion` (10.0.17763.0) und die Zielplattform
+       `net10.0-windows10.0.19041.0` (Windows-SDK-Projektion für die OCR, Entscheidung 33) bleiben, ebenso die Rückfälle im Code (Segoe MDL2
+       Assets statt Segoe Fluent Icons, Attribut 19 der Titelleiste, normaler App-Container statt LPAC). Sie kosten nichts und werden nicht
+       entfernt, aber auch nicht mehr geprüft.
+     - **Verworfen:** eine Sperre im Setup oder beim Start. Sie nähme Benutzern, bei denen das Programm heute läuft, ohne Not den Zugang; sie
+       bleibt möglich, falls Windows 10 später Probleme macht.
+
 ## Bekannte Einschränkungen
+
+- Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet
+  noch gemessen; Fehler, die nur dort auftreten, werden nicht behoben.
 
 - Abschottung (Entscheidungen 164–169): Speichern, Extrahieren, Ziehen in den Explorer und Drucken lesen die Datei noch im Programm selbst. Stürzt
   PDFium dabei ab, beendet das weiterhin das Programm; hat eine Datei schon einen Leseprozess beendet, fragt es vorher. Je offenem Dokument läuft
   ein eigener Prozess (rund 10–20 MB eigener Speicher), auch für jede eingefügte PDF; das Öffnen dauert rund 80 ms länger, viele Dateien auf einmal
-  entsprechend mehr. OCR und Bilddecoder von Windows laufen im Programm. Unter Windows 10 ist die Abschottung nicht automatisch
-  getestet.
+  entsprechend mehr. OCR und Bilddecoder von Windows laufen im Programm.
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten
   Setup). Updates kommen nur an, solange das Repository öffentlich ist. Wird die App in den
@@ -6939,8 +6953,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
   (Zeichen gleichmäßig verteilt), die Markierung innerhalb eines Worts ist daher nur ungefähr. Ohne installierte
   OCR-Sprache in Windows bleibt die Textebene der Datei.
 - Dunkles Design (Entscheidung 162): Dateiauswahl von Windows, Einstellungsdialoge der Druckertreiber und die Meldung über einen unerwarteten
-  Fehler zeichnet Windows; sie folgen dem Modus von Windows, nicht der Einstellung der App. Vor Windows 10 1809 bleibt die
-  Titelleiste hell. Seiten werden nicht invertiert.
+  Fehler zeichnet Windows; sie folgen dem Modus von Windows, nicht der Einstellung der App. Seiten werden
+  nicht invertiert.
 - Beim Speichern gehen Lesezeichen, Anhänge, benannte Ziele, XMP-Metadaten und eine Verschlüsselung verloren
   (Entscheidung 29); bei einem Formular, das ausfüllbar bleibt, und beim Speichern eines vollständigen Dokuments (alle
   Seiten genau einer Datei, beliebig umsortiert und gedreht) bleibt alles außer der Verschlüsselung erhalten
