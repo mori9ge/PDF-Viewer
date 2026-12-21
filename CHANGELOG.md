@@ -8,6 +8,12 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ## [Unreleased]
 
+### Behoben
+
+- **Paragrafenzeichen in Scans:** „§“ und „§§“ erscheinen in gescannten Seiten mit Textebene nicht mehr als „S“, „SS“, „5“ oder
+  Lücke. Markieren, Kopieren und Suchen liefern das richtige Zeichen, die Suche nach „§ 433“ findet die Stelle. Angaben wie
+  „SS 2026“ und „S. 12“ bleiben, wie sie sind; im Zweifel ändert das Programm nichts. Die PDF-Datei wird nicht verändert.
+
 ## [1.1.1] - 2026-12-20
 
 ### Geändert

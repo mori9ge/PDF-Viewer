@@ -102,6 +102,9 @@ internal sealed class OcrTextProvider(IPageSource source) : IPageTextProvider
                 AppLog.Info(LogCategory.General, string.Create(CultureInfo.InvariantCulture, $"ocr {upright}: {gaps.Count} lines with gaps recognized again, {added} words added"));
             }
 
+            // Section signs in serif fonts, which this OCR skips (decision 157); OcrTextMerger decides about them.
+            words.AddRange(UnreadSignFinder.Find(words, pixels, width, height, scale));
+
             return words;
         }
         finally

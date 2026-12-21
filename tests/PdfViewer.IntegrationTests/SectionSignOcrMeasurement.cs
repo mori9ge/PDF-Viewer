@@ -8,15 +8,18 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
+using PdfViewer.Core;
+using PdfViewer.Core.Text;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
+using OcrWord = PdfViewer.Core.Text.OcrWord;
 
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
 /// Measures what Windows OCR makes of the section sign (decision 156): a page with "§ 1", "§§ 3 ff.", "§ 433 Abs. 1 BGB"
 /// and the look-alikes "SS 2026" and "S. 12", in every installed OCR language, several fonts, resolutions and
-/// preprocessings. Runs only on request and writes a table to the file named by the environment variable:
+/// preprocessings, and how many signs are right after the correction (<see cref="SectionSignCorrector"/>, decision 157). Runs only on request and writes a table to the file named by the environment variable:
 /// <c>$env:PDFVIEWER_OCR_MEASURE = "$env:TEMP\ocr.txt"; dotnet test --filter SectionSignOcrMeasurement</c>.
 /// </summary>
 public class SectionSignOcrMeasurement
@@ -53,7 +56,7 @@ public class SectionSignOcrMeasurement
             rows[i] = Row(language, font, dpi, filter);
         });
 
-        var report = new StringBuilder("Sprache\tSchrift\tdpi\tFilter\tms\t§ gelesen als\tSS 2026 / S. 12 unverändert\n");
+        var report = new StringBuilder("Sprache\tSchrift\tdpi\tFilter\tms\t§ gelesen als\tSS 2026 / S. 12 unverändert\tnach der Korrektur richtig\tfalsch ersetzt\n");
         foreach (var row in rows.OrderBy(r => r.Key))
         {
             report.AppendLine(row.Value);
@@ -72,9 +75,11 @@ public class SectionSignOcrMeasurement
         var result = engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult();
         var ms = sw.ElapsedMilliseconds;
         var text = result.Lines.OrderBy(l => l.Words[0].BoundingRect.Y).Select(l => string.Join(' ', l.Words.Select(w => w.Text))).ToList();
+        var corrected = Corrected(result, pixels, width, height);
 
         // Expected text around each sign: the word before it (or nothing) and the number after it.
         var readings = new List<string>();
+        var right = 0;
         foreach (var line in Lines)
         {
             var words = line.Split(' ');
@@ -83,13 +88,28 @@ public class SectionSignOcrMeasurement
                 if (words[k].Contains('§', StringComparison.Ordinal))
                 {
                     readings.Add(words[k] + "=" + ReadingBetween(text, words[k - 1], words[k + 1]));
+                    right += corrected.Exists(l => l.Contains($"{words[k]} {words[k + 1]}", StringComparison.Ordinal)) ? 1 : 0;
                 }
             }
         }
 
         var all = string.Join('\n', text);
         var kept = string.Join(", ", Unchanged.Select(u => all.Contains(u, StringComparison.Ordinal) ? "ja" : "nein"));
-        return string.Create(CultureInfo.InvariantCulture, $"{language}\t{font}\t{dpi}\t{filter}\t{ms}\t{string.Join(' ', readings)}\t{kept}");
+        var wrong = corrected.Count(l => l.Contains("§ 2026", StringComparison.Ordinal) || l.Contains("§ 12", StringComparison.Ordinal));
+        return string.Create(CultureInfo.InvariantCulture, $"{language}\t{font}\t{dpi}\t{filter}\t{ms}\t{string.Join(' ', readings)}\t{kept}\t{right}/{readings.Count}\t{wrong}");
+    }
+
+    /// <summary>The lines after the correction the app applies to OCR words.</summary>
+    private static List<string> Corrected(OcrResult result, byte[] pixels, int width, int height)
+    {
+        var words = new List<OcrWord>();
+        for (var i = 0; i < result.Lines.Count; i++)
+        {
+            words.AddRange(result.Lines[i].Words.Select(w => new OcrWord(w.Text, new RectD(w.BoundingRect.X, w.BoundingRect.Y, w.BoundingRect.Width, w.BoundingRect.Height), i)));
+        }
+
+        words.AddRange(UnreadSignFinder.Find(words, pixels, width, height, 1));
+        return SectionSignCorrector.Correct(words).GroupBy(w => w.Line).Select(l => string.Join(' ', l.OrderBy(w => w.Box.Left).Select(w => w.Text))).ToList();
     }
 
     /// <summary>What the OCR read between two words of a line ("" = nothing, "?" = the words were not found).</summary>

@@ -47,7 +47,8 @@ public class SampleFilesTests
         Assert.True(text.IsScanWithTextLayer);
         Assert.Contains("Fahrradtechnik / Teil 2 / Bremsen", text.Text, StringComparison.Ordinal);
         Assert.Contains("Eine Felgenbremse arbeitet nur dann sicher", text.Text, StringComparison.Ordinal);
-        Assert.All(text.Text, c => Assert.True(c < 128, $"non-ASCII character U+{(int)c:X4} in the text layer"));
+        // "$ 12" of the layer is corrected to a section sign when it is read (decision 157).
+        Assert.All(text.Text, c => Assert.True(c < 128 || c == (char)0xA7, $"non-ASCII character U+{(int)c:X4} in the text layer"));
 
         // Neutral metadata: a title and the script as producer, no author.
         var raw = Encoding.Latin1.GetString(File.ReadAllBytes(path));

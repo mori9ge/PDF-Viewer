@@ -1176,7 +1176,7 @@ Ein Start ohne Installation (Debug, `dotnet run`, ZIP) ruft Velopack nicht auf u
 Test-PDFs erzeugen (500 Seiten, gedrehte Seiten, CropBox, ohne Text, defekt, Wasserzeichen, Formulare, Links,
 Inhaltsverzeichnis `toc.pdf`, ein
 lehrbuchartiges Dokument mit 450 Seiten für die Suchmessung, ein Scan mit OCR-Textebene und Wasserzeichen
-`watermark-scan.pdf`, ein Anmeldeformular `form-registration.pdf`). Unter `samples/` ist keine PDF-Datei eingecheckt,
+`watermark-scan.pdf`, ein Scan mit Paragrafenzeichen `section-scan.pdf`, ein Anmeldeformular `form-registration.pdf`). Unter `samples/` ist keine PDF-Datei eingecheckt,
 alle entstehen mit diesem Skript aus selbst geschriebenem Text (Entscheidung 126). Passwortgeschützte Test-PDFs legt das
 Skript nicht an: Die Integrationstests und das UI-Szenario „password“ erzeugen sie zur Laufzeit mit dem
 Verschlüsselungscode der App (Entscheidung 94), es werden keine Binärdateien eingecheckt:
@@ -1278,7 +1278,7 @@ von Dependabot. Dann:
    - **Text:** in `columns.pdf` und `watermark.pdf` markieren, kopieren und suchen; die Markierung sitzt auf den Zeichen.
    - **Formulare:** `form.pdf` ausfüllen, speichern, neu öffnen; Werte auch in Edge oder Acrobat sichtbar.
    - **Drucken:** Vorschau und „Microsoft Print to PDF“ mit Textmarker und Text-Box, Vorschau und Ausgabe gleich.
-   - **OCR:** `watermark-scan.pdf`: Text unter dem Wasserzeichen ist vollständig markierbar.
+   - **OCR:** `watermark-scan.pdf`: Text unter dem Wasserzeichen ist vollständig markierbar. `section-scan.pdf`: „§“ ist lesbar.
    - **Verschlüsselung:** mit Passwort schützen, neu öffnen, falsches Passwort, Schutz entfernen;
      `samples/Verify-Encryption.ps1`, möglichst mit qpdf.
 5. CI grün, dann mergen.
@@ -2381,7 +2381,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
       Wort nur aus „$“ oder „g“ (ein- oder zweimal), auf das in derselben Zeile direkt ein Wort mit Ziffer am Anfang
       folgt („$ 263“, „g 263a“, „gg 102, 103“), zu „§“/„§§“, ebenso „$263“. „263 $“, „250 g Mehl“, „g2“ und „$x“
       bleiben. Ein Dollarbetrag „$ 263“ würde ebenfalls umgewandelt; in deutschen Scans ist das ein bewusster
-      Kompromiss. Nicht erkannt wird „§“, wenn die OCR es als Ziffer liest („Fischer, 6 242 Rn“) oder ganz weglässt.
+      Kompromiss. Seit Entscheidung 157 erkennt die App auch „S“, „SS“, Ziffern und ausgelassene Zeichen.
     - **Warum Windows-OCR:** Sie ist Teil von Windows, braucht keine Downloads und erkennt die Beispielseite
       vollständig, in besserer Qualität als die OCR-Ebene der Datei. Aufgerufen wird sie über die
       Windows-SDK-Projektion (`net8.0-windows10.0.19041.0`, seit Entscheidung 104 `net10.0-…`, Paket
@@ -6462,14 +6462,56 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
        | Courier New | 35 | 0 | 0 | 7 |
 
        Die Schrift entscheidet, nicht die Auflösung oder die Vorverarbeitung. „$“, „8“ und „6“ kamen hier nicht vor, aber in
-       früheren Scans (Entscheidung 35) und in fremden Textebenen. „SS 2026“ und „S. 12“ las die OCR richtig, nur in Courier New
+       früheren Scans (Entscheidung 33) und in fremden Textebenen. „SS 2026“ und „S. 12“ las die OCR richtig, nur in Courier New
        geht der Punkt von „S.“ verloren. Aus „§ 1“ wird oft „I“ statt „1“.
      - **Zweite Ursache, die App selbst:** Hatte die Ebene ein richtiges „§“ und die Windows-OCR las an derselben Stelle „S“,
-       gewann das „S“, weil die OCR die Ebene ersetzt. Die Korrektur aus Entscheidung 35 kannte nur „$“ und „g“.
+       gewann das „S“, weil die OCR die Ebene ersetzt. Die Korrektur aus Entscheidung 33 kannte nur „$“ und „g“.
      - **Dritte Ursache:** Auch Scannersoftware schreibt „SS“, „S“ oder „$“ in die Ebene.
      - **OCR-Sprachen:** Auf dem Messrechner ist nur `de-DE` installiert, andere Sprachen sind nicht gemessen (ein Sprachpaket
        ändert Windows und braucht Administratorrechte). Die Messung läuft über alle installierten Sprachen und lässt sich
        wiederholen (README, „Diagnose“, `PDFVIEWER_OCR_MEASURE`).
+
+157. **Paragrafenzeichen in Scans wiederherstellen.** Gewählt: Nachkorrektur im Core aus zwei Belegen, dem Verweis im Text und der
+     Form der Tinte; dazu eine Suche nach Zeichen, die die OCR ausgelassen hat. Gleiche Messung wie in Entscheidung 156:
+
+     | | richtig | Fehlkorrekturen | Größe | Zeit je Seite |
+     |---|---|---|---|---|
+     | bisher | 0 von 336 | 0 | – | – |
+     | andere Auflösung, Schwelle, Weichzeichner | 0 von 336 | 0 | – | 26 ms (150 dpi) bis 76 ms (400 dpi), bisher 54 ms (300 dpi) |
+     | **Nachkorrektur (gewählt)** | **329 von 336 (98 %)** | **0** | kein neues Paket | einmal über die Wörter und die Lücken vor Zahlen |
+
+     Gegenprobe mit zehn Schriften, die nicht zum Einstellen dienten (Garamond, Tahoma, Trebuchet MS …), teils um 0,8° schief, mit
+     sechs Zeilen Gegenbeispielen je Bild: 264 von 280 richtig (94 %). Die einzige Fehlkorrektur war „250 g 3 Eier“ aus der alten Regel
+     für „g“; sie ist behoben.
+     - **Verworfen:** *Tesseract* (Apache-2.0, kennt „§“): neue native Bibliotheken samt Leptonica und Sprachmodell, laut
+       Entscheidung 33 rund 30 MB, eine zweite OCR neben der von Windows und weitere Lizenztexte. Trefferquote und Zeit sind nicht
+       gemessen, weil die Nachkorrektur ohne neue Abhängigkeit genügt. *Andere OCR-Sprache:* nicht installiert, und Deutsch
+       ist für den übrigen Text richtig.
+     - **Verweis (`SectionSignRules`, Core):** Ein Wort aus „S“, „SS“, „s“, „ssss“, „5“, „55“, „6“, „8“ direkt vor einer
+       Paragrafenzahl wird zu „§“ oder „§§“, wenn „Abs.“, „Satz“, „Nr.“, „lit.“, „ff.“ oder ein Gesetz aus einer festen Liste folgt,
+       auch hinter Aufzählungen („SS 280, 281 BGB“), Absätzen in römischen Zahlen („S 433 I 1 BGB“) und am Zeilenanfang danach.
+       Aus „§ I“ wird „§ 1“; „Abs. I“ und „§ 433 I“ bleiben.
+     - **Form:** „§“ reicht unter die Grundlinie (gemessen 10 bis 42 % der Ziffernhöhe), „S“, „5“ und „8“ nicht (höchstens 4 %). Reicht
+       ein „S“ der eigenen OCR darunter, genügt die Zahl dahinter („§ 12“). Steht es auf der Grundlinie, muss ein Gesetz folgen:
+       „S 12 Abs. 2“ kann eine Seite sein, deren Punkt die OCR verloren hat. Die Grundlinie kommt von den Nachbarwörtern auf
+       beiden Seiten, damit Schieflage sich aufhebt.
+     - **Strenger bei Zweifel:** Zahlen von 1900 bis 2099 brauchen immer „Abs.“ dahinter oder „ff.“ mit Gesetz („SS 2026 BGB AT“ bleibt,
+       „SS 1922 ff. BGB“ wird zu „§§ 1922 ff. BGB“). „S 12 ff.“ allein bleibt. Eine Ziffer wird nie am Zeilenanfang ersetzt (Randnummer), nie nach
+       Zahlen, „Rn.“, „Seite“ oder „Art.“ und nur mit normalem Wortabstand (Tabellen). „$“ und „g“ gelten wie in
+       Entscheidung 33, nach einer Zahl aber nur noch mit Verweis.
+     - **Ausgelassene Zeichen (`UnreadSignFinder`, Core):** Ist die Lücke vor einer Zahl breiter als ein Wortabstand, werden ihre
+       Pixel im schon gerenderten Bild geprüft. Ein oder zwei aufrechte Zeichen in Ziffernhöhe werden zum Kandidaten,
+       über den dieselben Regeln entscheiden.
+     - **Ort:** Die Ebene der Datei wird direkt nach dem Auslesen korrigiert (`PdfiumDocument.GetRawPageText`, außerhalb der
+       PDFium-Sperre), die OCR-Wörter in `OcrTextMerger`. Auswahl, Kopieren, Suchindex und vorläufige Treffer lesen danach
+       dieselben Zeichen. Ein „§“ der Ebene gewinnt jetzt gegen das „S“ der OCR. Korrigiert werden nur Scans mit
+       Textebene: Sichtbarer Text ist schon richtig.
+     - **Positionen:** „§“ übernimmt die Box des ersetzten Zeichens; stehen mehrere Zeichen für eines („ssss“), werden ihre Boxen
+       vereint. Die Datei bleibt unverändert, geändert wird nur der Text im Speicher. `SearchIndexStore.TextVersion` ist 3.
+     - **Grenzen:** In „§ 5“ kann die OCR beide Zeichen zu „55“ verschmelzen; das bleibt. In Schriften, deren „§“ auf der Grundlinie steht
+       (Trebuchet MS), bleibt „S 1 Satz 2“ ohne Gesetz stehen. Gesetze außerhalb der Liste zählen nicht als Beleg.
+     - **Tests:** `SectionSignTests` (Positiv- und Negativfälle, Form, Positionen, Index gleich Seitentext), `SectionSignScanTests`
+       mit `section-scan.pdf` aus `New-SamplePdfs.ps1`.
 
 ## Bekannte Einschränkungen
 
@@ -6506,8 +6548,8 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
   alle Gruppen gelesen, Tabellen mit einem Eintrag pro Zeile bleiben zeilenweise. Rechts-nach-links-Schriften werden
   nicht gesondert behandelt.
 - Bei Scans mit OCR-Textebene ist der Text so gut wie die Windows-OCR: Stark verwaschene oder fette Schrift über
-  Wasserzeichen wird teils falsch gelesen, „§“ fehlt manchmal oder wird als Ziffer gelesen („6 242“), „II“ als
-  „11“. OCR-Wörter haben nur Wortboxen
+  Wasserzeichen wird teils falsch gelesen, „II“ als „11“. „§“ kennt sie nicht; die App stellt es her, wo Verweis oder Form
+  eindeutig sind (Entscheidung 157), sonst bleibt „S“, „5“ oder eine Lücke. OCR-Wörter haben nur Wortboxen
   (Zeichen gleichmäßig verteilt), die Markierung innerhalb eines Worts ist daher nur ungefähr. Ohne installierte
   OCR-Sprache in Windows bleibt die Textebene der Datei.
 - Beim Speichern gehen Lesezeichen, Anhänge, benannte Ziele, XMP-Metadaten und eine Verschlüsselung verloren

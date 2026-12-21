@@ -29,6 +29,9 @@
                   System.Drawing gezeichnet) mit diagonalem, halbtransparentem Wasserzeichen ueber dem Fliesstext,
                   /Rotate 270, gedrehter Randvermerk, Beschriftungen in Kaesten; die Textebene hat eine Schriftgroesse
                   pro Wort, Luecken unter dem Wasserzeichen, Lesefehler und Randrauschen (Entscheidung 126)
+  section-scan.pdf  Gescannte Seite mit Paragrafenzeichen in Arial und Times New Roman und fehlerhafter Textebene ("SS"
+                  statt des Zeichens oder gar nichts); "SS 2026" und "S. 12" duerfen nicht veraendert werden
+                  (Entscheidungen 156, 157)
   form-registration.pdf  Anmeldeformular wie aus einem Office-Programm: 16 Felder mit 18 Widgets (Pflichtfelder,
                   Combobox, Optionsgruppe, Checkboxen, mehrzeilig, Signatur; Entscheidung 126)
 
@@ -1042,6 +1045,46 @@ $scanLabels = @(
 # Stray characters the scanner's OCR makes of the rotated margin note: (text, x, baseline).
 $scanNoise = @(@('E', 9, 520), @('{}', 8, 556), @('C', 9.5, 598))
 
+# Writes a scan: one page with a JPEG of the bitmap and the content stream (image and invisible text layer).
+function Write-ScanDocument([string]$path, $bmp, [string]$pageBox, [string]$content, [string]$title) {
+    $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+    $params = New-Object Drawing.Imaging.EncoderParameters 1
+    $params.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]85)
+    $ms = New-Object IO.MemoryStream
+    $bmp.Save($ms, $jpeg, $params)
+    $image = $ms.ToArray()
+    $imgW = $bmp.Width; $imgH = $bmp.Height
+    $bmp.Dispose()
+
+    $objects = @(
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        "<< /Type /Page /Parent 2 0 R $pageBox /Resources << /Font << /F1 4 0 R >> /XObject << /Im0 5 0 R >> >> /Contents 6 0 R >>",
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+        "<< /Type /XObject /Subtype /Image /Width $imgW /Height $imgH /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length $($image.Length) >>",
+        "<< /Length $($content.Length) >>",
+        "<< /Title ($title) /Producer (samples/New-SamplePdfs.ps1) >>"
+    )
+    $out = New-Object IO.MemoryStream
+    $ascii = [Text.Encoding]::ASCII
+    function Put([string]$s) { $bytes = $ascii.GetBytes($s); $out.Write($bytes, 0, $bytes.Length) }
+    Put "%PDF-1.4`n"
+    $offsets = @()
+    for ($i = 0; $i -lt $objects.Count; $i++) {
+        $offsets += $out.Position
+        Put "$($i + 1) 0 obj`n$($objects[$i])`n"
+        if ($i -eq 4) { Put "stream`n"; $out.Write($image, 0, $image.Length); Put "`nendstream`n" }
+        if ($i -eq 5) { Put "stream`n$content`nendstream`n" }
+        Put "endobj`n"
+    }
+    $xref = $out.Position
+    Put "xref`n0 $($objects.Count + 1)`n0000000000 65535 f `n"
+    foreach ($o in $offsets) { Put (('{0:D10} 00000 n ' -f $o) + "`n") }
+    Put "trailer`n<< /Size $($objects.Count + 1) /Root 1 0 R /Info 7 0 R >>`nstartxref`n$xref`n%%EOF`n"
+    [IO.File]::WriteAllBytes($path, $out.ToArray())
+    Write-Host "$path (1 Seite, $([int]($out.Length / 1024)) KB)"
+}
+
 function Write-WatermarkScanPdf([string]$path) {
     Add-Type -AssemblyName System.Drawing
     $dpi = 300; $k = $dpi / 72
@@ -1140,15 +1183,6 @@ function Write-WatermarkScanPdf([string]$path) {
     $g.Restore($state)
     $g.Dispose()
 
-    $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
-    $params = New-Object Drawing.Imaging.EncoderParameters 1
-    $params.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]85)
-    $ms = New-Object IO.MemoryStream
-    $bmp.Save($ms, $jpeg, $params)
-    $image = $ms.ToArray()
-    $imgW = $bmp.Width; $imgH = $bmp.Height
-    $bmp.Dispose()
-
     # Invisible text layer: one text object per word, own size, horizontally scaled to the word in the image.
     $rnd = [Random]::new(108)
     $c = [Text.StringBuilder]::new()
@@ -1165,33 +1199,69 @@ function Write-WatermarkScanPdf([string]$path) {
     [void]$c.AppendLine('ET Q')
     $content = $c.ToString()
 
-    $objects = @(
-        '<< /Type /Catalog /Pages 2 0 R >>',
-        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Rotate 270 /Resources << /Font << /F1 4 0 R >> /XObject << /Im0 5 0 R >> >> /Contents 6 0 R >>',
-        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-        "<< /Type /XObject /Subtype /Image /Width $imgW /Height $imgH /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length $($image.Length) >>",
-        "<< /Length $($content.Length) >>",
-        '<< /Title (Scan mit Wasserzeichen, Testdatei) /Producer (samples/New-SamplePdfs.ps1) >>'
-    )
-    $out = New-Object IO.MemoryStream
-    $ascii = [Text.Encoding]::ASCII
-    function Put([string]$s) { $bytes = $ascii.GetBytes($s); $out.Write($bytes, 0, $bytes.Length) }
-    Put "%PDF-1.4`n"
-    $offsets = @()
-    for ($i = 0; $i -lt $objects.Count; $i++) {
-        $offsets += $out.Position
-        Put "$($i + 1) 0 obj`n$($objects[$i])`n"
-        if ($i -eq 4) { Put "stream`n"; $out.Write($image, 0, $image.Length); Put "`nendstream`n" }
-        if ($i -eq 5) { Put "stream`n$content`nendstream`n" }
-        Put "endobj`n"
-    }
-    $xref = $out.Position
-    Put "xref`n0 $($objects.Count + 1)`n0000000000 65535 f `n"
-    foreach ($o in $offsets) { Put (('{0:D10} 00000 n ' -f $o) + "`n") }
-    Put "trailer`n<< /Size $($objects.Count + 1) /Root 1 0 R /Info 7 0 R >>`nstartxref`n$xref`n%%EOF`n"
-    [IO.File]::WriteAllBytes($path, $out.ToArray())
-    Write-Host "$path (1 Seite, $([int]($out.Length / 1024)) KB)"
+    Write-ScanDocument $path $bmp '/MediaBox [0 0 842 595] /Rotate 270' $content 'Scan mit Wasserzeichen, Testdatei'
 }
 
 if (Test-Wanted 'watermark-scan.pdf') { Write-WatermarkScanPdf (Join-Path $OutDir 'watermark-scan.pdf') }
+
+# ---------------------------------------------------------------- scan with section signs (decisions 156, 157)
+# A scanned page of a made-up legal handout. Windows OCR has no section sign: in Arial it reads "S", in Times New Roman it
+# leaves the sign out. The invisible layer has the defects of scanner software, too. Markers as above: %S section sign,
+# a^b image a / layer b, ~ word missing in the layer. "SS 2026" and "S. 12" must stay what they are.
+$sectionBlocks = @(
+    @{ Font = 'Arial'; Lines = @(
+        'Allgemeines Schuldrecht, Arbeitsblatt zur Vorlesung im SS 2026',
+        'Nach %S^S 1 Satz 2 gilt diese Regel nicht mehr.',
+        'Die %S%S^SS 3 ff. sind hier ebenfalls anzuwenden.',
+        'Der Anspruch aus %S^S 433 Abs. 1 BGB besteht weiterhin.',
+        'Weitere Hinweise dazu stehen auf S. 12 im Skript.') },
+    @{ Font = 'Times New Roman'; Lines = @(
+        'Vergleiche dazu auch ~%S%S 280, 281 BGB und ~%S 8 StVO.',
+        'Der Anspruch aus ~%S 985 BGB richtet sich gegen den Besitzer.',
+        'Die Regeln der ~%S%S 929 ff. BGB gelten auch in diesem Fall.',
+        'Einzelheiten folgen im SS 2026 und auf S. 14 im Skript.') }
+)
+
+function Write-SectionScanPdf([string]$path) {
+    Add-Type -AssemblyName System.Drawing
+    $dpi = 300; $k = $dpi / 72
+    $bmp = New-Object Drawing.Bitmap ([int][Math]::Round(595 * $k)), ([int][Math]::Round(842 * $k)), ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $bmp.SetResolution($dpi, $dpi)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.Clear([Drawing.Color]::White)
+    $g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAlias
+    $g.ScaleTransform($k, $k) # world units are points, y down
+    $fmt = [Drawing.StringFormat]::GenericTypographic
+    $c = [Text.StringBuilder]::new()
+    [void]$c.AppendLine('q 595 0 0 842 0 0 cm /Im0 Do Q')
+    [void]$c.AppendLine('BT 3 Tr')
+    $size = 11
+    $base = 90
+    foreach ($b in $sectionBlocks) {
+        $font = New-Object Drawing.Font($b.Font, [single]$size, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Pixel)
+        $ascent = $size * $font.FontFamily.GetCellAscent($font.Style) / $font.FontFamily.GetEmHeight($font.Style)
+        foreach ($line in $b.Lines) {
+            $x = 70
+            foreach ($t in $line.Split(' ')) {
+                $missing = $t.StartsWith('~'); if ($missing) { $t = $t.Substring(1) }
+                $image = $t; $layer = $t
+                if ($t.Contains('^')) { $image = $t.Split('^')[0]; $layer = $t.Split('^')[1] }
+                $image = $image.Replace('%S', [string][char]0xA7)
+                $w = $g.MeasureString($image, $font, [Drawing.PointF]::Empty, $fmt).Width
+                $g.DrawString($image, $font, [Drawing.Brushes]::Black, [single]$x, [single]($base - $ascent), $fmt)
+                if (-not $missing) {
+                    $scale = 100 * $w / (Get-HelvWidth $layer $size)
+                    [void]$c.AppendLine("/F1 $(F $size) Tf $(F $scale) Tz 1 0 0 1 $(F $x) $(F (842 - $base)) Tm ($(EscapePdf $layer)) Tj")
+                }
+                $x += $w + (0.28 * $size)
+            }
+            $base += 18
+        }
+        $base += 18
+    }
+    $g.Dispose()
+    [void]$c.AppendLine('ET')
+    Write-ScanDocument $path $bmp '/MediaBox [0 0 595 842]' $c.ToString() 'Scan mit Paragrafenzeichen, Testdatei'
+}
+
+if (Test-Wanted 'section-scan.pdf') { Write-SectionScanPdf (Join-Path $OutDir 'section-scan.pdf') }
