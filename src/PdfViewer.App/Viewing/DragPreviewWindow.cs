@@ -45,7 +45,7 @@ internal sealed class DragPreviewWindow : Window
             {
                 Width = width,
                 Height = height,
-                Background = Theme.DesignTokens.SurfaceBrush,
+                Background = Theme.DesignTokens.PaperBrush,
                 BorderBrush = Theme.DesignTokens.AccentBrush,
                 BorderThickness = new Thickness(1.5),
                 Child = bmp is null ? null : new Image { Source = bmp, Stretch = Stretch.Uniform },
@@ -64,8 +64,9 @@ internal sealed class DragPreviewWindow : Window
                 Background = Theme.DesignTokens.AccentBrush,
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(7, 2, 7, 2),
-                Child = new TextBlock { Text = pageCount.ToString(System.Globalization.CultureInfo.CurrentCulture), Foreground = Theme.DesignTokens.SurfaceBrush, FontWeight = FontWeights.Bold },
+                Child = new TextBlock { Text = pageCount.ToString(System.Globalization.CultureInfo.CurrentCulture), FontWeight = FontWeights.Bold },
             };
+            ((TextBlock)badge.Child).SetResourceReference(TextBlock.ForegroundProperty, Theme.ThemeKeys.TextOnAccent);
             Canvas.SetLeft(badge, maxRight - 18);
             Canvas.SetTop(badge, -8);
             canvas.Children.Add(badge);

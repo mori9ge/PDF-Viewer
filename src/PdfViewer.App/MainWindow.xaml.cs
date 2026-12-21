@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Theme.ThemeResources.FollowTitleBar(this);
         _tabs = new TabManager<DocumentSession>(new SessionFactory(this), new TabDialogService(this));
         Canvas.ViewChanged += (_, _) => UpdateToolbar();
         Canvas.StatusMessage += (_, message) => SetStatus(message);
@@ -162,7 +163,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, ex.Message, "Export fehlgeschlagen", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageDialog.Show(this, "Export fehlgeschlagen", ex.Message, MessageKind.Warning);
         }
     }
 

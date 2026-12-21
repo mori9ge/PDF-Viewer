@@ -17,6 +17,7 @@ public partial class App : Application
         base.OnStartup(e);
         StartLog();
         Setup.AppInstallation.LogState(); // Velopack already ran in Program.Main (decision 144)
+        Theme.ThemeService.Start(Dispatcher); // light, dark or like Windows (decision 161)
         Theme.ThemeResources.EnsureInstalled(); // design tokens and control styles before the first window (M7)
 
         // Leftovers of the previous run (drag exports, pasted images); files in use are skipped.
@@ -164,6 +165,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         InstanceChannel.StopServer();
+        Theme.ThemeService.Stop();
         PdfViewer.Core.IO.AppTempFolder.Default.CleanUp();
         Updates.UpdateCenter.Finish(); // after every window has closed and asked; the installer waits for our end
         AppLog.Stop(TimeSpan.FromSeconds(1));

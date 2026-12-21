@@ -19,6 +19,7 @@ namespace PdfViewer.Core.Text;
 /// letters or digits (text the OCR could not read at all, e.g. a faded header; better its reading than a hole),
 /// and then also its neighbours. Isolated stray characters ("€", "{}" made of a margin note) are dropped.
 /// Words of other streams (rotated text) are always kept, the OCR only reads upright text.</item>
+/// <item>Section signs, which Windows OCR does not know, are restored (<see cref="SectionSignRules"/>).</item>
 /// </list>
 /// Layout (lines, reading order) then treats the result like any other page text.
 /// </summary>
@@ -43,7 +44,7 @@ public static class OcrTextMerger
     public static PageText Merge(PageText text, SizeD displaySize, IReadOnlyList<OcrWord> words)
     {
         var orientation = text.Orientation;
-        var ocr = ToFrame(words, orientation, displaySize);
+        var ocr = ToFrame(SectionSignCorrector.Correct(words), orientation, displaySize);
         if (ocr.Count == 0)
         {
             return text;
@@ -51,6 +52,9 @@ public static class OcrTextMerger
 
         var options = text.Options;
         var output = new List<OutputWord>(ocr.Count + 16);
+
+        var layerWords = LayerWords(text, orientation);
+        TakeSectionSigns(text, layerWords, ocr);
 
         // 1. All OCR words.
         var angle = (float)(int)orientation;
@@ -67,9 +71,9 @@ public static class OcrTextMerger
         }
 
         // 2. Layer words the OCR did not read (see class remarks).
-        foreach (var layerWord in KeptLayerWords(text, orientation, ocr))
+        foreach (var layerWord in KeptLayerWords(text, layerWords, ocr))
         {
-            var word = new OutputWord(layerWord.U0, layerWord.V0, layerWord.U1, layerWord.V1);
+            var word = new OutputWord(layerWord.U0, layerWord.V0, layerWord.U1, layerWord.V1) { IsFromLayer = true };
             foreach (var i in layerWord.Chars)
             {
                 word.Add(text.Text[i], text.Boxes[i], text.Metrics[i]);
@@ -102,56 +106,42 @@ public static class OcrTextMerger
     }
 
     /// <summary>
-    /// OCR (the scanner's as well as Windows') reads the section sign "§" as "$" or "g". A word of only "$" or "g" (once
-    /// or twice) directly followed on its line by a word starting with a digit ("$ 263", "g 263a", "$$ 242, 246"), or a
-    /// word "$" + digits ("$263"), gets "§" instead: in a scan "$ 263" is a misread paragraph reference, an amount
-    /// would read "263 $" or "$263" without the gap (the latter is accepted as the price of fixing the more common OCR
-    /// error). A separate "g" before a number ("5 g 20") is accepted the same way.
+    /// Section signs between both sources (see <see cref="SectionSignRules"/>; the OCR words and the layer were already
+    /// corrected on their own): a misread sign the layer has and the OCR skipped, with the number read by the OCR, or the
+    /// other way round. The boxes here only follow the line, so an "S" or "5" of the OCR is not judged again.
     /// </summary>
     private static void FixSectionSigns(List<OutputWord> words)
     {
-        foreach (var w in words)
+        var fixes = SectionSignRules.Find(words.Select(w => new SectionWord(new string(w.Chars.ToArray()), w.U0, w.V0, w.U1, w.V1)).ToArray());
+        foreach (var fix in fixes)
         {
-            // "$", "$$" (also glued to digits) and a separate "g", "gg": the shapes OCR makes of "§".
-            var signs = 0;
-            while (signs < w.Chars.Count && w.Chars[signs] == '$')
+            var word = words[fix.Word];
+            if (word.IsFromLayer || word.Chars[fix.Start] is '$' or 'g' || fix.Replacement == "1")
             {
-                signs++;
+                word.Replace(fix);
             }
+        }
+    }
 
-            var separateOnly = false;
-            if (signs == 0 && w.Chars.Count <= 2 && w.Chars.All(c => c == 'g'))
-            {
-                signs = w.Chars.Count;
-                separateOnly = true; // "g2" stays: only a separate "g" before a number is a section sign
-            }
-
-            if (signs is 0 or > 2)
+    /// <summary>
+    /// Windows OCR has no section sign, so where it read a look-alike ("S", "55") and the layer has "§" at the same place,
+    /// the layer is right.
+    /// </summary>
+    private static void TakeSectionSigns(PageText text, List<LayerWord> layerWords, List<FrameWord> ocr)
+    {
+        foreach (var layerWord in layerWords)
+        {
+            var sign = new string(layerWord.Chars.Select(i => text.Text[i]).ToArray());
+            if (layerWord.Rotated || !SectionSignRules.IsSectionSign(sign))
             {
                 continue;
             }
 
-            bool fix;
-            if (signs < w.Chars.Count)
+            var u = (layerWord.U0 + layerWord.U1) / 2;
+            var k = ocr.FindIndex(w => u >= w.U0 && u <= w.U1 && layerWord.CenterV >= w.V0 && layerWord.CenterV <= w.V1);
+            if (k >= 0 && SectionSignRules.CanBeSign(ocr[k].Text))
             {
-                fix = !separateOnly && char.IsDigit(w.Chars[signs]);
-            }
-            else
-            {
-                var height = Math.Max(w.V1 - w.V0, 1);
-                var center = (w.V0 + w.V1) / 2;
-                var next = words
-                    .Where(n => n != w && n.U0 >= w.U1 - (0.2 * height) && n.U0 - w.U1 <= 1.5 * height && center >= n.V0 && center <= n.V1)
-                    .MinBy(n => n.U0);
-                fix = next is not null && next.Chars.Count > 0 && char.IsDigit(next.Chars[0]);
-            }
-
-            if (fix)
-            {
-                for (var i = 0; i < signs; i++)
-                {
-                    w.Chars[i] = '§';
-                }
+                ocr[k] = ocr[k] with { Text = sign };
             }
         }
     }
@@ -192,10 +182,9 @@ public static class OcrTextMerger
     /// <see cref="MinSeedLetters"/> letters or digits) or lie next to OCR text or to another kept word on their line
     /// (closure over <see cref="TextLayoutOptions.OcrNeighborGapFactor"/>).
     /// </summary>
-    private static List<LayerWord> KeptLayerWords(PageText text, TextOrientation orientation, List<FrameWord> ocr)
+    private static List<LayerWord> KeptLayerWords(PageText text, List<LayerWord> words, List<FrameWord> ocr)
     {
         var options = text.Options;
-        var words = LayerWords(text, orientation);
         var kept = new bool[words.Count];
         var anchors = new List<FrameWord>(ocr);
         var candidates = new List<int>();
@@ -358,11 +347,34 @@ public static class OcrTextMerger
 
         public double V1 { get; } = v1;
 
+        /// <summary>Kept from the text layer of the file, not read by the own OCR.</summary>
+        public bool IsFromLayer { get; init; }
+
         public List<char> Chars { get; } = new();
 
         public List<CharBox> Boxes { get; } = new();
 
         public List<CharMetrics> Metrics { get; } = new();
+
+        /// <summary>Applies a correction; the last correct character takes the place of all remaining wrong ones.</summary>
+        public void Replace(SectionSignFix fix)
+        {
+            for (var i = 0; i < fix.Replacement.Length; i++)
+            {
+                Chars[fix.Start + i] = fix.Replacement[i];
+            }
+
+            var last = fix.Start + fix.Replacement.Length - 1;
+            var extra = fix.Length - fix.Replacement.Length;
+            if (extra > 0)
+            {
+                var (a, b) = (Boxes[last], Boxes[last + extra]);
+                Boxes[last] = new CharBox(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
+                Chars.RemoveRange(last + 1, extra);
+                Boxes.RemoveRange(last + 1, extra);
+                Metrics.RemoveRange(last + 1, extra);
+            }
+        }
 
         public void Add(char c, CharBox box, CharMetrics metrics)
         {

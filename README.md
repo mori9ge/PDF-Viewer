@@ -34,7 +34,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   (Klassifikation pro Zeichen, eigene Textströme je Orientierung, Entscheidungen 23/24).
 - Gescannte Seiten mit OCR-Textebene: Die eingebaute Windows-OCR liest die Seite neu und ersetzt die meist
   lückenhafte und fehlerhafte Textebene der Datei. Die ganze Seite lässt sich ohne Lücken markieren und kopieren
-  (Entscheidung 33).
+  (Entscheidung 33). Paragrafenzeichen, die Texterkennungen als „S“, „SS“ oder „5“ lesen oder auslassen, stellt die App wieder her
+  (Entscheidungen 158, 159).
 - Mehrspaltiger Text (Zeitungsspalten, Tabellen mit Fließtext in schmalen Spalten): Auswahl und Kopieren folgen den
   Spalten, Spalte für Spalte von oben nach unten (Entscheidung 102).
 - Seitenleiste (F9) mit virtualisierten Miniaturen in drei Größen oder dem Inhaltsverzeichnis der PDF (Umschalter oben in
@@ -72,6 +73,7 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   zurück); Links bleiben beim Speichern, Umsortieren und Drehen erhalten.
 - Ruhige, einheitliche Oberfläche nach Windows 11 (Fluent): zentrale Design-Tokens für Farben, Schrift, Abstände und
   Radien, gleicher Aufbau aller Dialoge, Kontrast nach WCAG AA, scharf bei jeder Skalierung (Abschnitt „Gestaltung“).
+- Helles und dunkles Design, umschaltbar im Betrieb oder wie Windows; Kontrastdesigns von Windows haben Vorrang (Entscheidungen 160–162).
 - „Über PDF-Viewer“ mit Version, Copyright, den Pflichthinweisen (FreeType, IJG, vbAccelerator, Windows SDK) und den Originaltexten aller
   Lizenzen von Drittanbietern in der App (Entscheidung 106).
 - Installer ohne Administratorrechte (`PDF-Viewer-win-Setup.exe` an jedem Release, Velopack): Installation für den
@@ -142,6 +144,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
 │             TextLayoutOptions                                                               │
 │             ReadingFrame · PageTextCache · PageTextDiagnostics · OcrTextMerger · OcrWord     │
 │             OcrGapFinder (zweiter OCR-Durchgang) · ParagraphDetector (Absätze beim Kopieren) │
+│             SectionSignRules · SectionSignCorrector · UnreadSignFinder („§“ in Scans)        │
+│ Theming     AppearanceMode · ThemeResolver (Einstellung, Windows, hoher Kontrast)           │
 │ Selection   SelectionModel · SelectionText · TextPosition · PageSelection                   │
 │ Search      SearchController (Popup-Logik) · SearchService · ISearchTextSource              │
 │             PageTextSearchSource · SearchablePageText · SearchNormalizer · SearchResults    │
@@ -1061,13 +1065,18 @@ PNG-Datei behandelt. Diagnose: `PDFVIEWER_DROP_LOG=1`, Zeilen `drop:` im Log.
 
 ## Gestaltung
 
-Die Oberfläche rund um das Dokument folgt Windows 11 (Fluent), hell, ruhig und einheitlich (Phase M7, Entscheidung 99).
+Die Oberfläche rund um das Dokument folgt Windows 11 (Fluent), hell oder dunkel, ruhig und einheitlich (Phase M7, Entscheidung 99).
 Alle Farben, Schriften, Schriftgrößen, Abstände (4/8-px-Raster), Eckenradien und Rahmen stehen an **einer** Stelle:
 `src/PdfViewer.App/Theme/DesignTokens.cs`. `ThemeResources` legt sie unter festen Schlüsseln (`ThemeKeys`, z. B.
 `Brush.Accent`) als Ressourcen an, `Theme/Controls.xaml` gestaltet daraus Schaltflächen, Felder, Umschalter, Listen,
 Baum, Menüs, Tooltips und Scrollleisten. Selbst gezeichnete Bereiche (Hauptansicht, Miniaturen, Druckvorschau) nehmen
-die eingefrorenen Pinsel der Tokens. Ein Dunkelmodus ist ein zweiter Satz dieser Werte; die Steuerelemente beziehen
-alles dynamisch.
+die eingefrorenen Pinsel der Tokens. Die Farben der Oberfläche stehen je Design in `Theme/ThemePalette.cs` (Hell, Dunkel, hoher
+Kontrast); die Steuerelemente beziehen alles dynamisch.
+
+**Erscheinungsbild** (Einstellungen → Anzeige, Entscheidungen 160–162): „Wie Windows“ (Standard) folgt dem App-Modus von Windows, auch wenn
+er sich bei offener App ändert; „Hell“ und „Dunkel“ gelten fest. Die Änderung wirkt sofort in allen Fenstern und Tabs, ohne den
+Zustand der Dokumente zu berühren. PDF-Seiten, Miniaturen, Druck und Export bleiben unverändert. Ein Kontrastdesign von
+Windows hat immer Vorrang. Die Werte unten gelten für das helle Design.
 
 - **Farben:** neutrale Flächen (Kopfzeile `#F3F3F3`, Werkzeugleiste/Seitenleiste `#F9F9F9`, Karten und Dialoge weiß,
   hinter den Seiten `#E4E5E7`), eine Akzentfarbe (`#005FB8`) für Primärschaltflächen, Fokus, aktuelle Seite und Auswahl,
@@ -1075,8 +1084,8 @@ alles dynamisch.
 - **Schrift:** Segoe UI Variable, Rückfall Segoe UI; 14 pt Text, 12 pt Beschriftungen, 20/28 pt Titel. Symbole aus
   Segoe Fluent Icons (Windows 11), Rückfall Segoe MDL2 Assets (Windows 10); Systemschriften werden nicht mitgeliefert.
 - **Kontrast:** Jede Text/Hintergrund-Kombination der Tokens erreicht WCAG AA (4,5:1), Rahmen von Kontrollkästchen,
-  Umschaltern und Feldern sowie der Fokusring 3:1 (`DesignTokenTests`). Tastaturfokus ist überall sichtbar (2-px-Ring,
-  in Feldern eine Akzentlinie).
+  Umschaltern und Feldern sowie der Fokusring 3:1 (`DesignTokenTests`). Tastaturfokus zeigt ein 2-px-Ring,
+  in Eingabefeldern die Schreibmarke, in den Miniaturen die Auswahl (Entscheidung 163).
 - **Werkzeugleiste:** nur Symbole (Phase O2, Abschnitt „Oberfläche“), Gruppen mit feinen Trennlinien, Zoom- und
   Seitenfeld so hoch wie die Schaltflächen (32 DIP), Seitenfeld mit „von N“; „…“ erscheint nur, wenn Gruppen nicht passen.
 - **Seitenleiste:** Umschalter Miniaturen/Inhaltsverzeichnis oben in der Leiste (zusätzlich zu Menü → „Anzeige“),
@@ -1177,7 +1186,7 @@ Ein Start ohne Installation (Debug, `dotnet run`, ZIP) ruft Velopack nicht auf u
 Test-PDFs erzeugen (500 Seiten, gedrehte Seiten, CropBox, ohne Text, defekt, Wasserzeichen, Formulare, Links,
 Inhaltsverzeichnis `toc.pdf`, ein
 lehrbuchartiges Dokument mit 450 Seiten für die Suchmessung, ein Scan mit OCR-Textebene und Wasserzeichen
-`watermark-scan.pdf`, ein Anmeldeformular `form-registration.pdf`). Unter `samples/` ist keine PDF-Datei eingecheckt,
+`watermark-scan.pdf`, ein Scan mit Paragrafenzeichen `section-scan.pdf`, ein Anmeldeformular `form-registration.pdf`). Unter `samples/` ist keine PDF-Datei eingecheckt,
 alle entstehen mit diesem Skript aus selbst geschriebenem Text (Entscheidung 126). Passwortgeschützte Test-PDFs legt das
 Skript nicht an: Die Integrationstests und das UI-Szenario „password“ erzeugen sie zur Laufzeit mit dem
 Verschlüsselungscode der App (Entscheidung 94), es werden keine Binärdateien eingecheckt:
@@ -1279,7 +1288,7 @@ von Dependabot. Dann:
    - **Text:** in `columns.pdf` und `watermark.pdf` markieren, kopieren und suchen; die Markierung sitzt auf den Zeichen.
    - **Formulare:** `form.pdf` ausfüllen, speichern, neu öffnen; Werte auch in Edge oder Acrobat sichtbar.
    - **Drucken:** Vorschau und „Microsoft Print to PDF“ mit Textmarker und Text-Box, Vorschau und Ausgabe gleich.
-   - **OCR:** `watermark-scan.pdf`: Text unter dem Wasserzeichen ist vollständig markierbar.
+   - **OCR:** `watermark-scan.pdf`: Text unter dem Wasserzeichen ist vollständig markierbar. `section-scan.pdf`: „§“ ist lesbar.
    - **Verschlüsselung:** mit Passwort schützen, neu öffnen, falsches Passwort, Schutz entfernen;
      `samples/Verify-Encryption.ps1`, möglichst mit qpdf.
 5. CI grün, dann mergen.
@@ -1462,6 +1471,7 @@ Umgebungsvariablen, alle optional, gelesen beim Öffnen eines Dokuments:
 | `PDFVIEWER_FAKE_UPDATE` | – | `ready`, `pending`, `none`, `error` | nur Debug-Build: Update-Fenster und -Hinweis mit einer erfundenen Quelle ausprobieren, lädt und installiert nichts; `pending`: Update schon beim Start bereit (Entscheidungen 151, 157) |
 | `PDFVIEWER_INDEX_WORKERS` | Kerne/2, höchstens 4 | 1–8 | Seiten, die der Suchindex gleichzeitig auslegt; PDFium bleibt serialisiert (Entscheidung 71) |
 | `PDFVIEWER_PDFIUM_STRESS` | – | `1` | nur Integrationstests: PDFium-Stresstest ohne Sperre (kann den Testprozess beenden, Entscheidung 71) |
+| `PDFVIEWER_OCR_MEASURE` | – | Dateipfad | nur Integrationstests: misst, was die Windows-OCR aus „§“ macht, und schreibt die Tabelle in diese Datei (`dotnet test --filter SectionSignOcrMeasurement`, Entscheidung 158) |
 
 Die Cache-Größen gelten **gemeinsam für alle Tabs und Fenster** eines Prozesses (Entscheidung 59).
 
@@ -2099,6 +2109,31 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
    Versuch, nichts ist beschädigt (Bekannte Einschränkungen).
 9. **ZIP und Debug-Build:** keine Suche, keine Meldung in der Statusleiste, die Schaltfläche ist gesperrt.
 
+## Manuelle Prüfung: Paragrafenzeichen und Erscheinungsbild
+
+Unter Windows zu prüfen (Entscheidungen 158–162). Beispiel: `samples/section-scan.pdf` aus `New-SamplePdfs.ps1`, dazu wenn
+vorhanden ein eigener Scan mit Textebene.
+
+**Paragrafenzeichen**
+
+1. Scan mit „§§“ öffnen, ein bis zwei Sekunden warten (Texterkennung), eine Zeile markieren, kopieren und in einen Editor einfügen:
+   „§“ und „§§“ stimmen.
+2. Strg+F, „§ 433“ suchen: Die Stelle wird gefunden, die Markierung liegt genau auf „§ 433“.
+3. „SS 2026“ und „S. 12“ markieren und kopieren: beide bleiben unverändert.
+
+**Erscheinungsbild**
+
+4. Einstellungen → Anzeige → „Erscheinungsbild“: Hell, Dunkel, Wie Windows nacheinander wählen, mit zwei Fenstern und mehreren Tabs. Alles
+   wechselt sofort, auch die Titelleisten; Seite, Zoom, Auswahl und ungespeicherte Änderungen bleiben.
+5. „Wie Windows“ wählen und bei offener App in Windows-Einstellungen → Personalisierung → Farben den App-Modus wechseln: Die App
+   folgt ohne Neustart.
+6. Dunkel: Menü, Werkzeugleiste mit „…“, Tabs, Suche, Inhaltsverzeichnis, Stift- und Textmarker-Auswahl, Tooltips, alle Dialoge, „Über“ und
+   die Druckvorschau ansehen: alles lesbar, Fokusrahmen beim Durchgehen mit Tab sichtbar. PDF-Seiten und Miniaturen sind hell.
+7. Dunkel: eine Seite drucken („Microsoft Print to PDF“) und ein Dokument speichern: Ergebnis wie im hellen Design.
+8. Windows-Einstellungen → Barrierefreiheit → Kontrastdesigns: ein Design einschalten. Die App nimmt dessen Farben an, bleibt
+   bedienbar, Seiten haben einen Rand; nach dem Ausschalten gilt wieder die Einstellung.
+9. Falls vorhanden, Windows 10 vor Version 2004: Das dunkle Design funktioniert, die Titelleiste ist dunkel oder bleibt hell.
+
 ## Entscheidungen
 
 1. **PDFium-Wrapper: PDFiumCore 157.0.8100.** Ein Paket `Dtronix.PdfiumCore` gibt es auf NuGet nicht. `PDFiumCore`
@@ -2395,7 +2430,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
       Wort nur aus „$“ oder „g“ (ein- oder zweimal), auf das in derselben Zeile direkt ein Wort mit Ziffer am Anfang
       folgt („$ 263“, „g 263a“, „gg 102, 103“), zu „§“/„§§“, ebenso „$263“. „263 $“, „250 g Mehl“, „g2“ und „$x“
       bleiben. Ein Dollarbetrag „$ 263“ würde ebenfalls umgewandelt; in deutschen Scans ist das ein bewusster
-      Kompromiss. Nicht erkannt wird „§“, wenn die OCR es als Ziffer liest („Fischer, 6 242 Rn“) oder ganz weglässt.
+      Kompromiss. Seit Entscheidung 159 erkennt die App auch „S“, „SS“, Ziffern und ausgelassene Zeichen.
     - **Warum Windows-OCR:** Sie ist Teil von Windows, braucht keine Downloads und erkennt die Beispielseite
       vollständig, in besserer Qualität als die OCR-Ebene der Datei. Aufgerufen wird sie über die
       Windows-SDK-Projektion (`net8.0-windows10.0.19041.0`, seit Entscheidung 104 `net10.0-…`, Paket
@@ -6506,6 +6541,134 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      - **Tests:** `UpdatePolicyTests`, `UpdateServiceTests` (nächster Start fragt wieder), `UpdateHintTests` (Moment, beide
        Antworten, echter modaler Dialog, dazwischengekommene Arbeit); Aufnahme `15b-update` im UI-Test „design“.
 
+158. **„§§“ erscheint als „SS“: Ursache (Diagnose, 2026-12-21).** Gemeldet: In Scans kopiert die App „SS“ statt „§§“.
+     - **Zwei Quellen:** Text eines Scans kommt aus der unsichtbaren Textebene der Datei oder aus der Windows-OCR der App. Liest
+       Windows eine OCR-Sprache, ersetzt die OCR die Ebene (Entscheidung 33); aus der Ebene bleiben nur Wörter, die die OCR
+       nicht gelesen hat. Ohne OCR-Sprache und bis die OCR fertig ist (vorläufige Treffer, Entscheidung 75) gilt die Ebene.
+       Sichtbarer Text (keine Scans) ist nicht betroffen: PDFium liefert dort das richtige Zeichen.
+     - **Hauptursache Windows-OCR:** Sie kennt „§“ nicht. Gemessen mit `SectionSignOcrMeasurement` an § 1, §§ 3 ff.,
+       § 433 Abs. 1 BGB, §§ 280, 281 BGB, § 8 StVO, § 242 StGB und §§ 929 ff. BGB, 11 pt schwarz auf weiß, 8 Schriften, 150 bis
+       400 dpi, dazu Schwelle und Weichzeichner: Von 336 Zeichen kam **keines** als „§“ zurück.
+
+       | Schrift | als S, SS (auch s, ssss) | als 5, 55 | ausgelassen | nicht zuzuordnen |
+       |---|---|---|---|---|
+       | Times New Roman | 9 | 0 | 33 | 0 |
+       | Georgia | 1 | 0 | 41 | 0 |
+       | Cambria | 9 | 2 | 31 | 0 |
+       | Arial | 36 | 0 | 6 | 0 |
+       | Verdana | 22 | 14 | 6 | 0 |
+       | Calibri | 0 | 42 | 0 | 0 |
+       | Segoe UI | 0 | 39 | 1 | 2 |
+       | Courier New | 35 | 0 | 0 | 7 |
+
+       Die Schrift entscheidet, nicht die Auflösung oder die Vorverarbeitung. „$“, „8“ und „6“ kamen hier nicht vor, aber in
+       früheren Scans (Entscheidung 33) und in fremden Textebenen. „SS 2026“ und „S. 12“ las die OCR richtig, nur in Courier New
+       geht der Punkt von „S.“ verloren. Aus „§ 1“ wird oft „I“ statt „1“.
+     - **Zweite Ursache, die App selbst:** Hatte die Ebene ein richtiges „§“ und die Windows-OCR las an derselben Stelle „S“,
+       gewann das „S“, weil die OCR die Ebene ersetzt. Die Korrektur aus Entscheidung 33 kannte nur „$“ und „g“.
+     - **Dritte Ursache:** Auch Scannersoftware schreibt „SS“, „S“ oder „$“ in die Ebene.
+     - **OCR-Sprachen:** Auf dem Messrechner ist nur `de-DE` installiert, andere Sprachen sind nicht gemessen (ein Sprachpaket
+       ändert Windows und braucht Administratorrechte). Die Messung läuft über alle installierten Sprachen und lässt sich
+       wiederholen (README, „Diagnose“, `PDFVIEWER_OCR_MEASURE`).
+
+159. **Paragrafenzeichen in Scans wiederherstellen.** Gewählt: Nachkorrektur im Core aus zwei Belegen, dem Verweis im Text und der
+     Form der Tinte; dazu eine Suche nach Zeichen, die die OCR ausgelassen hat. Gleiche Messung wie in Entscheidung 158:
+
+     | | richtig | Fehlkorrekturen | Größe | Zeit je Seite |
+     |---|---|---|---|---|
+     | bisher | 0 von 336 | 0 | – | – |
+     | andere Auflösung, Schwelle, Weichzeichner | 0 von 336 | 0 | – | 26 ms (150 dpi) bis 76 ms (400 dpi), bisher 54 ms (300 dpi) |
+     | **Nachkorrektur (gewählt)** | **329 von 336 (98 %)** | **0** | kein neues Paket | einmal über die Wörter und die Lücken vor Zahlen |
+
+     Gegenprobe mit zehn Schriften, die nicht zum Einstellen dienten (Garamond, Tahoma, Trebuchet MS …), teils um 0,8° schief, mit
+     sechs Zeilen Gegenbeispielen je Bild: 264 von 280 richtig (94 %). Die einzige Fehlkorrektur war „250 g 3 Eier“ aus der alten Regel
+     für „g“; sie ist behoben.
+     - **Verworfen:** *Tesseract* (Apache-2.0, kennt „§“): neue native Bibliotheken samt Leptonica und Sprachmodell, laut
+       Entscheidung 33 rund 30 MB, eine zweite OCR neben der von Windows und weitere Lizenztexte. Trefferquote und Zeit sind nicht
+       gemessen, weil die Nachkorrektur ohne neue Abhängigkeit genügt. *Andere OCR-Sprache:* nicht installiert, und Deutsch
+       ist für den übrigen Text richtig.
+     - **Verweis (`SectionSignRules`, Core):** Ein Wort aus „S“, „SS“, „s“, „ssss“, „5“, „55“, „6“, „8“ direkt vor einer
+       Paragrafenzahl wird zu „§“ oder „§§“, wenn „Abs.“, „Satz“, „Nr.“, „lit.“, „ff.“ oder ein Gesetz aus einer festen Liste folgt,
+       auch hinter Aufzählungen („SS 280, 281 BGB“), Absätzen in römischen Zahlen („S 433 I 1 BGB“) und am Zeilenanfang danach.
+       Aus „§ I“ wird „§ 1“; „Abs. I“ und „§ 433 I“ bleiben.
+     - **Form:** „§“ reicht unter die Grundlinie (gemessen 10 bis 42 % der Ziffernhöhe), „S“, „5“ und „8“ nicht (höchstens 4 %). Reicht
+       ein „S“ der eigenen OCR darunter, genügt die Zahl dahinter („§ 12“). Steht es auf der Grundlinie, muss ein Gesetz folgen:
+       „S 12 Abs. 2“ kann eine Seite sein, deren Punkt die OCR verloren hat. Die Grundlinie kommt von den Nachbarwörtern auf
+       beiden Seiten, damit Schieflage sich aufhebt.
+     - **Strenger bei Zweifel:** Zahlen von 1900 bis 2099 brauchen immer „Abs.“ dahinter oder „ff.“ mit Gesetz („SS 2026 BGB AT“ bleibt,
+       „SS 1922 ff. BGB“ wird zu „§§ 1922 ff. BGB“). „S 12 ff.“ allein bleibt. Eine Ziffer wird nie am Zeilenanfang ersetzt (Randnummer), nie nach
+       Zahlen, „Rn.“, „Seite“ oder „Art.“ und nur mit normalem Wortabstand (Tabellen). „$“ und „g“ gelten wie in
+       Entscheidung 33, nach einer Zahl aber nur noch mit Verweis.
+     - **Ausgelassene Zeichen (`UnreadSignFinder`, Core):** Ist die Lücke vor einer Zahl breiter als ein Wortabstand, werden ihre
+       Pixel im schon gerenderten Bild geprüft. Ein oder zwei aufrechte Zeichen in Ziffernhöhe werden zum Kandidaten,
+       über den dieselben Regeln entscheiden.
+     - **Ort:** Die Ebene der Datei wird direkt nach dem Auslesen korrigiert (`PdfiumDocument.GetRawPageText`, außerhalb der
+       PDFium-Sperre), die OCR-Wörter in `OcrTextMerger`. Auswahl, Kopieren, Suchindex und vorläufige Treffer lesen danach
+       dieselben Zeichen. Ein „§“ der Ebene gewinnt jetzt gegen das „S“ der OCR. Korrigiert werden nur Scans mit
+       Textebene: Sichtbarer Text ist schon richtig.
+     - **Positionen:** „§“ übernimmt die Box des ersetzten Zeichens; stehen mehrere Zeichen für eines („ssss“), werden ihre Boxen
+       vereint. Die Datei bleibt unverändert, geändert wird nur der Text im Speicher. `SearchIndexStore.TextVersion` ist 3.
+     - **Grenzen:** In „§ 5“ kann die OCR beide Zeichen zu „55“ verschmelzen; das bleibt. In Schriften, deren „§“ auf der Grundlinie steht
+       (Trebuchet MS), bleibt „S 1 Satz 2“ ohne Gesetz stehen. Gesetze außerhalb der Liste zählen nicht als Beleg.
+     - **Tests:** `SectionSignTests` (Positiv- und Negativfälle, Form, Positionen, Index gleich Seitentext), `SectionSignScanTests`
+       mit `section-scan.pdf` aus `New-SamplePdfs.ps1`.
+
+160. **Dunkles Design: eigene Paletten.** Einstellungen → Anzeige → „Erscheinungsbild“: Wie Windows (Standard), Hell, Dunkel.
+     - **Gewählt:** eigene Farbpaletten (`ThemePalette`: Hell, Dunkel, hoher Kontrast) unter den vorhandenen Schlüsseln der
+       Design-Tokens. Die Oberfläche nahm ihre Farben schon überall über dynamische Verweise (Entscheidung 99), ein zweiter Satz Werte
+       genügt also. Hell ist Wert für Wert das bisherige Aussehen.
+     - **Verworfen: WPF `ThemeMode`.** Die Schnittstelle ist noch als experimentell markiert (`WPF0001`), legt eigene Fluent-Stile über alle
+       Steuerelemente und nimmt die Windows-Akzentfarbe. Die Stile aus `Theme/Controls.xaml` und die getesteten Maße und
+       Kontraste gälten dann nicht mehr, und selbst gezeichnete Bereiche (Hauptansicht, Miniaturen, Druckvorschau) brauchten
+       trotzdem eigene Farben.
+     - **Auflösung (`ThemeResolver`, Core):** Hoher Kontrast hat immer Vorrang, dann die Einstellung, dann der App-Modus von
+       Windows (`AppsUseLightTheme`; fehlt der Wert, gilt Hell). Ein unbekannter Wert in `settings.json` wird zu „Wie Windows“;
+       Dateien älterer Versionen haben den Schlüssel nicht und folgen damit Windows.
+     - **Hoher Kontrast:** Die Palette entsteht aus den Systemfarben des gewählten Kontrastdesigns: Fenster- und Textfarbe überall,
+       Linien statt Graustufen, die Auswahlfarbe als Akzent, keine Schatten. Bisher blieb die App dort hell.
+     - **Was zur Seite gehört,** ist in jedem Design gleich und steht getrennt in `DesignTokens`: Papier, Platzhalter, Textauswahl,
+       Suchmarker, Griffe und Rahmen auf der Seite.
+     - **Tests:** `ThemeResolverTests`, `DesignTokenTests` (WCAG AA für Hell und Dunkel, deaktivierter Text im dunklen Design ab 3:1,
+       die vier Kontrastdesigns von Windows 11).
+
+161. **Umschalten zur Laufzeit.** Eine Änderung in den Einstellungen oder in Windows wirkt sofort in allen Fenstern und Tabs.
+     - **Weg:** Die Farben bilden ein eigenes Ressourcen-Wörterbuch der Anwendung, `ThemeResources.Apply` tauscht es in einem Schritt aus.
+       Jedes Element mit dynamischem Verweis folgt von selbst, auch in Fenstern, die später entstehen oder aus einem gezogenen
+       Tab. Selbst gezeichnete Bereiche haben einen Verweis auf die Palette (`ThemeResources.Follow`) und zeichnen sich dann neu;
+       Kacheln und Miniaturen bleiben im Cache.
+     - **„Wie Windows“ live:** `ThemeService` hört auf `SystemEvents.UserPreferenceChanged` und liest App-Modus und hohen Kontrast neu,
+       gebündelt und nachdem WPF die Systemfarben übernommen hat.
+     - **Kein Speicherleck:** Statische Ereignisse halten ihre Abonnenten am Leben. Deshalb abonniert nur der statische
+       `ThemeService`, einmal je Prozess, und meldet sich beim Beenden ab. Fenster und Steuerelemente abonnieren nichts.
+     - **Zustand:** Ausgetauscht werden nur Farben, kein Element entsteht neu. Zoom, Position, Auswahl, ungespeicherte
+       Änderungen und Undo bleiben.
+     - **Gemessen** (UI-Szenario „theme“, 2 Fenster, 500 Seiten): 28 bis 50 ms bis zum nächsten Bild, 240 ms mit zwei weiteren
+       Testläufen daneben; Zeichnen der Hauptansicht danach 0,1 ms.
+     - **Tests:** `ThemeSwitchTests` (echte Windows-Nachricht nur an den eigenen Prozess, Titelleiste, geschlossene Fenster werden
+       freigegeben), UI-Szenario „theme“ (zwei Tabs, zwei Fenster, neues und herausgezogenes Fenster, Zustand, Seitenpixel).
+162. **Dunkle Oberfläche vollständig.**
+     - **Titelleiste (`TitleBar`):** Attribut 20 des Desktop Window Manager, vor Windows 10 2004 Attribut 19. Kennt Windows beide nicht,
+       bleibt die Titelleiste hell, ohne Fehler. In hohem Kontrast zeichnet Windows sie selbst.
+     - **Meldungen im Aufbau der App:** Meldungsfenster von Windows kennen kein dunkles Design. `MessageDialog` und `ConfirmDialog` ersetzen
+       sie, mit gleichem Text, gleicher Vorgabe und dem Windows-Ton. Nur die Meldung über einen unerwarteten Fehler bleibt ein
+       Meldungsfenster: Sie muss auch erscheinen, wenn die Oberfläche selbst defekt ist.
+     - **Seiten bleiben hell:** Hauptansicht, Miniaturen, Druckvorschau, Druck und Export sind unverändert; nur der Hintergrund um
+       die Seiten wechselt. Editoren auf der Seite (Formularfelder, Text-Boxen) gehören zur Seite und bleiben hell.
+     - **Gefunden beim Prüfen der echten Elemente:** `Label` und die Ecke zwischen zwei Bildlaufleisten nahmen Systemfarben, die Stiftfarbe
+       Schwarz verschwand auf der dunklen Werkzeugleiste (jetzt mit Umriss). Im leeren Fenster stand „Datei öffnen“ auch im
+       hellen Design dunkel auf der Akzentfarbe (2,7:1), jetzt weiß.
+     - **Hoher Kontrast:** Seiten und Miniaturen bekommen einen Rand, weil Papier und Hintergrund dort gleich hell sein können.
+     - **Tests:** Das UI-Szenario „design“ läuft hell und dunkel. Es vergleicht bei jedem sichtbaren Text die Farbe mit dem, was
+       wirklich dahinter liegt (4,5:1, Symbole 3:1), in Fenstern, Dialogen, Menüs, Popups und Druckdialog.
+     - **Helles Design unverändert:** 18 Aufnahmen des Szenarios „design“ gegen den Stand davor: 13 pixelgleich, fünf weichen nur an der
+       Ecke der Bildlaufleisten, in der Farbe von zwei Beschriftungen und durch die neue Karte „Erscheinungsbild“ ab.
+
+163. **Ruhigere Felder und Miniaturen (Vorgabe des Nutzers).** Der blaue Balken unter einem Feld mit Tastaturfokus und der gestrichelte
+     Rahmen um die Miniatur mit Fokus entfallen, in jedem Design. Den Fokus eines Eingabefelds zeigt die Schreibmarke. In der Seitenleiste
+     bleiben die Auswahlfläche und der Akzentrand der aktuellen Seite; mit den Pfeiltasten wandern beide mit. Einschränkung:
+     Hebt Strg+Klick die Auswahl einer Seite auf, ist nicht mehr zu sehen, dass die Tastatur dort weitermacht. Schaltflächen,
+     Listen und Tabs behalten ihren Fokusrahmen.
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten
@@ -6541,10 +6704,13 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
   alle Gruppen gelesen, Tabellen mit einem Eintrag pro Zeile bleiben zeilenweise. Rechts-nach-links-Schriften werden
   nicht gesondert behandelt.
 - Bei Scans mit OCR-Textebene ist der Text so gut wie die Windows-OCR: Stark verwaschene oder fette Schrift über
-  Wasserzeichen wird teils falsch gelesen, „§“ fehlt manchmal oder wird als Ziffer gelesen („6 242“), „II“ als
-  „11“. OCR-Wörter haben nur Wortboxen
+  Wasserzeichen wird teils falsch gelesen, „II“ als „11“. „§“ kennt sie nicht; die App stellt es her, wo Verweis oder Form
+  eindeutig sind (Entscheidung 159), sonst bleibt „S“, „5“ oder eine Lücke. OCR-Wörter haben nur Wortboxen
   (Zeichen gleichmäßig verteilt), die Markierung innerhalb eines Worts ist daher nur ungefähr. Ohne installierte
   OCR-Sprache in Windows bleibt die Textebene der Datei.
+- Dunkles Design (Entscheidung 162): Dateiauswahl von Windows, Einstellungsdialoge der Druckertreiber und die Meldung über einen unerwarteten
+  Fehler zeichnet Windows; sie folgen dem Modus von Windows, nicht der Einstellung der App. Vor Windows 10 1809 bleibt die
+  Titelleiste hell. Seiten werden nicht invertiert.
 - Beim Speichern gehen Lesezeichen, Anhänge, benannte Ziele, XMP-Metadaten und eine Verschlüsselung verloren
   (Entscheidung 29); bei einem Formular, das ausfüllbar bleibt, und beim Speichern eines vollständigen Dokuments (alle
   Seiten genau einer Datei, beliebig umsortiert und gedreht) bleibt alles außer der Verschlüsselung erhalten

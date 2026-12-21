@@ -212,7 +212,7 @@ public sealed partial class PdfiumDocument
         sw.Restart();
         var text = count <= 0
             ? PageText.Empty(pageIndex)
-            : new PageText(pageIndex, new string(chars.ToArray()), boxList.ToArray(), metrics.ToArray()) { IsScanWithTextLayer = isScan };
+            : SectionSignCorrector.Correct(new RawPageText(pageIndex, new string(chars.ToArray()), boxList.ToArray(), metrics.ToArray(), isScan)).ToPageText();
         var layout = Lap();
         _ = SearchablePageText.Build(pageIndex, text);
         var search = Lap();

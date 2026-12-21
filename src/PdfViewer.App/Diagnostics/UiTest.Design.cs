@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using PdfViewer.App.Links;
 using PdfViewer.Core.Links;
 using PdfViewer.Core.Settings;
+using PdfViewer.Core.Theming;
 
 namespace PdfViewer.App.Diagnostics;
 
@@ -21,9 +22,10 @@ internal sealed partial class UiTest
     private static readonly string[] OneChangedFile = { "bericht.pdf" };
     private static readonly string[] ThreeChangedFiles = { "bericht.pdf", "rechnung.pdf", "vertrag.pdf" };
 
-    private async Task DesignScenarioAsync()
+    private async Task DesignScenarioAsync(string folder = "design", AppearanceMode appearance = AppearanceMode.Light)
     {
-        var dir = Path.Combine(_outDir, "design");
+        var dir = Path.Combine(_outDir, folder);
+        SetAppearance(appearance);
         Directory.CreateDirectory(dir);
         var settings = Settings.SettingsService.Current;
         var sidebarBefore = settings.SidebarView;
@@ -78,6 +80,8 @@ internal sealed partial class UiTest
             CaptureScaled(menu, dir, "03-menue", 1.0);
             menu.IsOpen = false;
 
+            await CaptureSmallAreasAsync(dir);
+
             // Table of contents in the sidebar.
             var toc = Path.Combine(Path.GetDirectoryName(_firstPdf!)!, "toc.pdf");
             if (File.Exists(toc))
@@ -101,6 +105,7 @@ internal sealed partial class UiTest
             await CaptureDialogAsync(UnsavedChangesDialog.CreateForTest(OneChangedFile), dir, "13-ungespeichert");
             await CaptureDialogAsync(UnsavedChangesDialog.CreateForTest(ThreeChangedFiles), dir, "14-ungespeichert-mehrere");
             await CaptureDialogAsync(ConfirmDialog.CreateForTest("Passwortschutz geht verloren", "„geschuetzt.pdf“ ist passwortgeschützt. Gespeichert wird ohne Passwortschutz." + "\n\nOhne Passwortschutz speichern?"), dir, "15-rueckfrage");
+            await CaptureDialogAsync(MessageDialog.CreateForTest("Speichern fehlgeschlagen", "bericht.pdf\n\nDie Datei wird von einem anderen Programm verwendet.\n\nDie Datei wurde nicht verändert.", MessageKind.Error), dir, "15-meldung");
             await CaptureDialogAsync(Updates.UpdateDialog.CreateForTest("1.2.0", filesReturn: false), dir, "15b-update");
             await CaptureDialogAsync(AboutDialog.CreateForTest(), dir, "16-ueber", d =>
             {
@@ -164,11 +169,53 @@ internal sealed partial class UiTest
             {
                 print.Close();
             }
+            ReportReadable(folder);
         }
         finally
         {
             settings.SidebarView = sidebarBefore;
+            SetAppearance(AppearanceMode.Light);
         }
+    }
+
+    /// <summary>Popups, menus, tooltip, form banner, format bar, empty window (decision 162).</summary>
+    private async Task CaptureSmallAreasAsync(string dir)
+    {
+        async Task CapturePopupAsync(FrameworkElement content, string name)
+        {
+            await Task.Delay(120); // fade-in
+            await RenderFrameAsync();
+            CaptureScaled(content, dir, name, 1.0);
+        }
+
+        await CapturePopupAsync(_window.OpenPenPopupForTest(), "40-stift");
+        _window.ClosePenPopupForTest();
+        foreach (var (open, name) in new (Func<ContextMenu>, string)[] { (_window.OpenHighlighterMenuForTest, "41-textmarker"), (_window.TabBarForTest.OpenAllTabsMenuForTest, "42-alle-tabs") })
+        {
+            var menu = open();
+            await CapturePopupAsync(menu, name);
+            menu.IsOpen = false;
+        }
+
+        var tip = new ToolTip { Content = "Öffnet eine Datei (Strg+O)", PlacementTarget = Canvas, IsOpen = true };
+        await CapturePopupAsync(tip, "43-tooltip");
+        tip.IsOpen = false;
+
+        var progress = new Printing.PrintProgressWindow("bericht.pdf");
+        await CaptureDialogAsync(progress, dir, "44-druckfortschritt");
+        progress.Finish();
+        await CaptureDialogAsync(new ProtectionDialog(new ProtectionPrompt("besitzer.pdf", Core.Security.ProtectionOperation.Save, new Core.Security.ProtectionState(true, false, true), OverwritesOriginal: true)), dir, "45-schutz");
+
+        var form = Path.Combine(Path.GetDirectoryName(_firstPdf!)!, "form.pdf");
+        await _window.OpenFileForTestAsync(form);
+        await WaitIdleAsync();
+        Canvas.Tools.Set(Core.Annotations.ToolMode.TextBox);
+        await WaitIdleAsync();
+        CaptureScaled(Root(_window), dir, "46-formular", 1.0);
+        Canvas.Tools.Escape();
+        _window.DiscardAllTabsForTest();
+        await RenderFrameAsync();
+        CaptureScaled(Root(_window), dir, "47-leer", 1.0);
     }
 
     private async Task CaptureDialogAsync(Window dialog, string dir, string name, Action<Window>? prepare = null)
@@ -207,6 +254,7 @@ internal sealed partial class UiTest
             return;
         }
 
+        CheckReadable(element, name);
         foreach (var scale in scales)
         {
             var w = (int)Math.Ceiling(element.ActualWidth * scale);

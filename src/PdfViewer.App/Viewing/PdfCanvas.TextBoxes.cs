@@ -32,7 +32,7 @@ public sealed partial class PdfCanvas
     private const double DragThreshold = 3;
 
     private static readonly Brush TextSelectionBrush = Theme.DesignTokens.TextBoxSelectionBrush;
-    private static readonly Brush GripFill = Theme.DesignTokens.SurfaceBrush;
+    private static readonly Brush GripFill = Theme.DesignTokens.PaperBrush;
     private static readonly Pen GripPen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.EditChrome, 1);
 
     private readonly DrawingVisual _textBoxOverlay = new();

@@ -1,6 +1,7 @@
 using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Printing;
 using PdfViewer.Core.Scrolling;
+using PdfViewer.Core.Theming;
 
 namespace PdfViewer.Core.Settings;
 
@@ -43,6 +44,9 @@ public sealed class AppSettings
     public int SettingsVersion { get; set; } = CurrentVersion;
 
     // ---------------------------------------------------------------- display ("Anzeige")
+
+    /// <summary>"Erscheinungsbild": like Windows, light or dark (decision 160).</summary>
+    public AppearanceMode Appearance { get; set; } = AppearanceMode.System;
 
     /// <summary>"Wenn bereits eine PDF geöffnet ist, neue PDF öffnen in": new tab or new window.</summary>
     public OpenTarget OpenNewDocumentsIn { get; set; } = OpenTarget.NewTab;
@@ -213,6 +217,7 @@ public sealed class AppSettings
 
         static bool Bad(double v, double min, double max) => double.IsNaN(v) || v < min || v > max;
 
+        Fix(nameof(Appearance), !Enum.IsDefined(Appearance), () => Appearance = d.Appearance);
         Fix(nameof(OpenNewDocumentsIn), !Enum.IsDefined(OpenNewDocumentsIn), () => OpenNewDocumentsIn = d.OpenNewDocumentsIn);
         Fix(nameof(MainScrollSpeedPercent), Bad(MainScrollSpeedPercent, ScrollSpeedCalculator.MinPercent, ScrollSpeedCalculator.MaxPercent),
             () => MainScrollSpeedPercent = double.IsNaN(MainScrollSpeedPercent) ? d.MainScrollSpeedPercent : ScrollSpeedCalculator.ClampPercent(MainScrollSpeedPercent));
@@ -353,6 +358,7 @@ public sealed class AppSettings
         switch (page)
         {
             case SettingsPages.Display:
+                Appearance = d.Appearance;
                 OpenNewDocumentsIn = d.OpenNewDocumentsIn;
                 MainScrollSpeedPercent = d.MainScrollSpeedPercent;
                 SidebarScrollSpeedPercent = d.SidebarScrollSpeedPercent;

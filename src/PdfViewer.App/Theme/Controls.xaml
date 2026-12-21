@@ -42,6 +42,7 @@
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Divider}" />
                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Divider}" />
                 <Setter TargetName="Bd" Property="TextElement.Foreground" Value="{DynamicResource Brush.TextDisabled}" />
+                <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}" />
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -92,6 +93,8 @@
     </Style>
 
     <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <!-- Icon and text inside a panel inherit from the button, not from its template. -->
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
         <Setter Property="Template" Value="{StaticResource AccentButtonTemplate}" />
     </Style>
 
@@ -239,7 +242,17 @@
 
     <!-- ================================================================ text fields -->
 
-    <!-- Text field: white, thin border, a darker bottom line that turns into a 2 px accent line with keyboard focus. -->
+    <!-- WPF gives labels a system color of their own instead of the color of the window. -->
+    <Style TargetType="Label">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Text field: thin border, a darker bottom line. With keyboard focus only the caret shows (decision 163). -->
     <ControlTemplate x:Key="TextFieldTemplate" TargetType="Control">
         <Grid>
             <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
@@ -258,8 +271,6 @@
             </Trigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Surface}" />
-                <Setter TargetName="Underline" Property="Height" Value="2" />
-                <Setter TargetName="Underline" Property="Background" Value="{DynamicResource Brush.Accent}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Layer}" />
@@ -283,18 +294,18 @@
     </Style>
 
     <Style TargetType="TextBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
         <Setter Property="CaretBrush" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
     <Style x:Key="{x:Static ToolBar.TextBoxStyleKey}" TargetType="TextBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
         <Setter Property="Margin" Value="2,0" />
     </Style>
     <Style TargetType="PasswordBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
     </Style>
     <Style TargetType="RichTextBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
         <Setter Property="Padding" Value="4" />
     </Style>
 
@@ -536,14 +547,6 @@
                             <Setter TargetName="Underline" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Surface}" />
                         </Trigger>
-                        <MultiTrigger>
-                            <MultiTrigger.Conditions>
-                                <Condition Property="IsEditable" Value="True" />
-                                <Condition Property="IsKeyboardFocusWithin" Value="True" />
-                            </MultiTrigger.Conditions>
-                            <Setter TargetName="Underline" Property="Height" Value="2" />
-                            <Setter TargetName="Underline" Property="Background" Value="{DynamicResource Brush.Accent}" />
-                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Layer}" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Divider}" />
@@ -620,6 +623,13 @@
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
         <Setter Property="Template" Value="{StaticResource ListEntryTemplate}" />
+    </Style>
+
+    <!-- WPF paints the corner between two scroll bars in a system color that knows no dark theme. -->
+    <Style TargetType="ScrollViewer">
+        <Style.Resources>
+            <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent" />
+        </Style.Resources>
     </Style>
 
     <!-- ================================================================ tree (table of contents) -->

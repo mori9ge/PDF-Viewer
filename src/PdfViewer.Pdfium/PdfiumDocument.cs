@@ -529,8 +529,15 @@ public sealed partial class PdfiumDocument : IPdfDocument
     /// cache (<see cref="MaxOpenPages"/>). Such a temporary page is not seen by the form environment and does not take
     /// over the page's annotations; neither changes the extracted text.
     /// </para>
+    /// <para>Misread section signs in the text layer of a scan are corrected (<see cref="SectionSignCorrector"/>).</para>
     /// </summary>
     public RawPageText GetRawPageText(int pageIndex, int rotation, CancellationToken cancellationToken, bool keepPageOpen = true)
+    {
+        // Outside the lock: pure logic on the characters of a scan (decision 159).
+        return SectionSignCorrector.Correct(ReadRawPageText(pageIndex, rotation, keepPageOpen, cancellationToken));
+    }
+
+    private RawPageText ReadRawPageText(int pageIndex, int rotation, bool keepPageOpen, CancellationToken cancellationToken)
     {
         lock (PdfiumLibrary.Sync)
         {

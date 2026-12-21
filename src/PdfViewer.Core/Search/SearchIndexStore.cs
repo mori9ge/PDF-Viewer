@@ -27,7 +27,7 @@ public sealed class SearchIndexStore
     public const int FormatVersion = 1;
 
     /// <summary>Changes whenever the search text of a page could change (normalization, layout); old files are ignored.</summary>
-    public const int TextVersion = 2;
+    public const int TextVersion = 3;
 
     public const int MaxFiles = 50;
 

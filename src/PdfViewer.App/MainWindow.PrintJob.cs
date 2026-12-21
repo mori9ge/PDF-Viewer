@@ -76,7 +76,7 @@ public partial class MainWindow
             SetStatus("Drucken fehlgeschlagen");
             if (PersistSettings)
             {
-                MessageBox.Show(this, PrintErrors.Describe(ex, settings.PrinterName), "Drucken fehlgeschlagen", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageDialog.Show(this, "Drucken fehlgeschlagen", PrintErrors.Describe(ex, settings.PrinterName), MessageKind.Error);
             }
             else
             {

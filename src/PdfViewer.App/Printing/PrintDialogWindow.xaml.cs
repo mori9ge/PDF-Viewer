@@ -54,6 +54,7 @@ internal sealed partial class PrintDialogWindow : Window
     public PrintDialogWindow(DocumentSession session, AppSettings settings, int currentPage, IReadOnlyList<int> selectedPages)
     {
         InitializeComponent();
+        Theme.ThemeResources.FollowTitleBar(this);
         _session = session;
         _settings = settings;
         _pages = session.Model.Pages;
@@ -721,7 +722,7 @@ internal sealed partial class PrintDialogWindow : Window
         catch (Exception ex) when (ex is Win32Exception or InvalidPrinterException or InsufficientMemoryException)
         {
             AppLog.Warning(LogCategory.Exception, $"print: driver dialog of {printer}: {ex.Message}");
-            MessageBox.Show(this, $"Die Druckereinstellungen von „{printer}“ können nicht geöffnet werden.\n\n{ex.Message}", "Drucken", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageDialog.Show(this, "Drucken", $"Die Druckereinstellungen von „{printer}“ können nicht geöffnet werden.\n\n{ex.Message}", MessageKind.Warning);
         }
     }
 
@@ -779,13 +780,11 @@ internal sealed partial class PrintDialogWindow : Window
 
         if (_status.TryGetValue(printer, out var status) && status.IsProblem)
         {
-            var answer = MessageBox.Show(
+            if (!ConfirmDialog.Ask(
                 this,
-                $"Der Drucker „{printer}“ meldet „{status.Text}“.\n\nDer Auftrag wird in die Warteschlange gestellt und gedruckt, sobald der Drucker bereit ist. Trotzdem drucken?",
                 "Drucken",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (answer != MessageBoxResult.Yes)
+                $"Der Drucker „{printer}“ meldet „{status.Text}“.\n\nDer Auftrag wird in die Warteschlange gestellt und gedruckt, sobald der Drucker bereit ist. Trotzdem drucken?",
+                yesIsDefault: true))
             {
                 return;
             }
@@ -794,7 +793,7 @@ internal sealed partial class PrintDialogWindow : Window
         var result = CurrentSettings(caps);
         if (caps.Papers.Count > 0 && result.Paper is null)
         {
-            MessageBox.Show(this, "Bitte ein Papierformat wählen, das der Drucker unterstützt.", "Drucken", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageDialog.Show(this, "Drucken", "Bitte ein Papierformat wählen, das der Drucker unterstützt.", MessageKind.Information);
             return;
         }
 

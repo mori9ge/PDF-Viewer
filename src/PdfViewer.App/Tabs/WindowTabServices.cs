@@ -132,8 +132,7 @@ internal sealed class TabDialogService(Window owner) : IDialogService
         var what = kinds.Contains(SessionTaskKind.Print) ? "wird gerade gedruckt"
             : kinds.Contains(SessionTaskKind.Export) ? "wird gerade exportiert"
             : "wird gerade gespeichert";
-        return MessageBox.Show(owner, $"„{session.DisplayName}“ {what}.\n\nVorgang abbrechen und schließen?", "Vorgang läuft",
-            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        return ConfirmDialog.Ask(owner, "Vorgang läuft", $"„{session.DisplayName}“ {what}.\n\nVorgang abbrechen und schließen?");
     }
 
     public void ShowOpenError(string path, string message)
@@ -148,7 +147,7 @@ internal sealed class TabDialogService(Window owner) : IDialogService
             }
         }
 
-        MessageBox.Show(owner, $"{Path.GetFileName(path)}\n\n{message}", "PDF kann nicht geöffnet werden", MessageBoxButton.OK, MessageBoxImage.Warning);
+        MessageDialog.Show(owner, "PDF kann nicht geöffnet werden", $"{Path.GetFileName(path)}\n\n{message}", MessageKind.Warning);
     }
 
     private static SaveChoice Map(UnsavedChangesChoice choice) => choice switch

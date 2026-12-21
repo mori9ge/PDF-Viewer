@@ -8,6 +8,25 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Dunkles Design:** Einstellungen → Anzeige → „Erscheinungsbild“ mit „Wie Windows“ (Standard), „Hell“ und „Dunkel“. Der Wechsel wirkt sofort in
+  allen Fenstern und Tabs, auch wenn sich der App-Modus von Windows ändert. PDF-Seiten, Miniaturen, Druck und gespeicherte Dateien
+  bleiben unverändert. Steht Windows auf „Dunkel“, startet das Programm nach dem Update dunkel.
+- **Kontrastdesigns:** Ist in Windows ein Kontrastdesign eingeschaltet, nimmt das Programm dessen Farben an.
+
+### Geändert
+
+- Meldungen und Rückfragen erscheinen im Aussehen des Programms statt als Meldungsfenster von Windows.
+- Ausgewählte Eingabefelder haben keinen blauen Balken mehr, die Seitenvorschau in der Seitenleiste keinen gestrichelten Rahmen.
+
+### Behoben
+
+- **Paragrafenzeichen in Scans:** „§“ und „§§“ erscheinen in gescannten Seiten mit Textebene nicht mehr als „S“, „SS“, „5“ oder
+  Lücke. Markieren, Kopieren und Suchen liefern das richtige Zeichen, die Suche nach „§ 433“ findet die Stelle. Angaben wie
+  „SS 2026“ und „S. 12“ bleiben, wie sie sind; im Zweifel ändert das Programm nichts. Die PDF-Datei wird nicht verändert.
+- „Datei öffnen“ im leeren Fenster ist auf der blauen Schaltfläche besser lesbar.
+
 ## [1.1.3] - 2026-12-21
 
 ### Hinzugefügt

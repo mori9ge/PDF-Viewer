@@ -179,21 +179,15 @@ public partial class MainWindow
     {
         _textBoxColorPopup ??= new Popup { PlacementTarget = TextBoxColorButton, Placement = PlacementMode.Bottom, StaysOpen = false };
         var current = Canvas.CurrentTextStyle.Color;
-        _textBoxColorPopup.Child = new Border
-        {
-            Background = Theme.DesignTokens.SurfaceBrush,
-            BorderBrush = Theme.DesignTokens.DividerBrush,
-            CornerRadius = new CornerRadius(Theme.DesignTokens.RadiusOverlay),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(6),
-            Child = ColorSwatches.Create(AnnotationPalette.Pen, current, color =>
+        _textBoxColorPopup.Child = Theme.ThemeResources.PopupFrame(
+            ColorSwatches.Create(AnnotationPalette.Pen, current, color =>
             {
                 _textBoxColorPopup.IsOpen = false;
                 Canvas.ApplyTextBoxFormat(color: color);
                 UpdateTextBoxFormatPanel();
                 Canvas.ResumeTextBoxEditing();
             }, maxWidth: 250),
-        };
+            padding: 6);
         _textBoxColorPopup.IsOpen = true;
     }
 

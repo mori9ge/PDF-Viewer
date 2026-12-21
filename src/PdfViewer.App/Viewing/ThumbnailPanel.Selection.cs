@@ -13,8 +13,7 @@ namespace PdfViewer.App.Viewing;
 /// </summary>
 public sealed partial class ThumbnailPanel
 {
-    private static readonly Brush SelectedBrush = Theme.DesignTokens.ThumbnailSelectionBrush;
-    private static readonly Pen FocusPen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.TextPrimary, 1, DashStyles.Dash);
+    private static Brush SelectedBrush => Theme.DesignTokens.ThumbnailSelectionBrush;
 
     private int _pendingCollapseTo = -1;
     private bool _selectionHooked;
@@ -100,24 +99,6 @@ public sealed partial class ThumbnailPanel
         {
             dc.DrawRoundedRectangle(SelectedBrush, null, Inset(cell), Theme.DesignTokens.RadiusControl, Theme.DesignTokens.RadiusControl);
         }
-
-        if (IsKeyboardFocused && page == Selection.Focus)
-        {
-            var ring = Inset(cell);
-            dc.DrawRoundedRectangle(null, FocusPen, new Rect(ring.X + 0.5, ring.Y + 0.5, Math.Max(0, ring.Width - 1), Math.Max(0, ring.Height - 1)), Theme.DesignTokens.RadiusControl, Theme.DesignTokens.RadiusControl);
-        }
-    }
-
-    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
-    {
-        base.OnGotKeyboardFocus(e);
-        InvalidateVisual();
-    }
-
-    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
-    {
-        base.OnLostKeyboardFocus(e);
-        InvalidateVisual();
     }
 
     partial void EndPotentialDrag();

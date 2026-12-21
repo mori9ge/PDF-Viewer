@@ -137,7 +137,7 @@ public partial class MainWindow
             SetStatus("Speichern fehlgeschlagen");
             if (PersistSettings)
             {
-                MessageBox.Show(this, $"{Path.GetFileName(target)}\n\n{ex.Message}\n\nDie Datei wurde nicht verändert.", "Speichern fehlgeschlagen", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageDialog.Show(this, "Speichern fehlgeschlagen", $"{Path.GetFileName(target)}\n\n{ex.Message}\n\nDie Datei wurde nicht verändert.", MessageKind.Error);
             }
             return false;
         }

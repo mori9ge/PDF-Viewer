@@ -38,6 +38,8 @@ internal sealed partial class UiTest
         await TocScenarioAsync();
         await ColumnsScenarioAsync();
         await DesignScenarioAsync();
+        await DesignScenarioAsync(System.IO.Path.Combine("design", "dark"), PdfViewer.Core.Theming.AppearanceMode.Dark);
+        await ThemeScenarioAsync();
         await SavingScenariosAsync(secondPdf);
         await DragDropScenariosAsync();
         await SidebarDropScenarioAsync();

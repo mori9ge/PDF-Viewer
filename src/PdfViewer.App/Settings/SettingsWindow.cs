@@ -9,6 +9,7 @@ using PdfViewer.Core.Diagnostics;
 using PdfViewer.Core.Scrolling;
 using PdfViewer.Core.Search;
 using PdfViewer.Core.Settings;
+using PdfViewer.Core.Theming;
 using PdfViewer.Core.Updates;
 using T = PdfViewer.App.Theme.DesignTokens;
 
@@ -32,6 +33,9 @@ internal sealed class SettingsWindow : Window
         new(SettingsPages.Search, "\uE721", w => w.BuildSearchPage()),
         new(SettingsPages.Links, "\uE71B", w => w.BuildLinksPage()),
     };
+
+    /// <summary>In the order of <see cref="AppearanceMode"/>.</summary>
+    private static readonly string[] AppearanceNames = { "Wie Windows", "Hell", "Dunkel" };
 
     private static readonly string[] OpenTargetNames = { "Neuem Tab", "Neuem Fenster" };
 
@@ -251,6 +255,11 @@ internal sealed class SettingsWindow : Window
         var panel = new StackPanel();
         var docking = Description("Tabs und Fenster: Einen Tab aus der Leiste ziehen öffnet ihn in einem eigenen Fenster. Ein ganzes Fenster an der Titelleiste auf die Tab-Leiste eines anderen Fensters ziehen und dort loslassen übernimmt alle seine Tabs; Strg beim Loslassen verhindert das, Esc bricht ab.");
         docking.ToolTip = "Andocken: Maßgeblich ist der Mauszeiger über der Tab-Leiste (Einfügemarke mit Platzhalter, das Fenster wird halbtransparent). Strg gedrückt halten beim Loslassen verhindert das Zusammenführen. Während ein Dokument des Fensters gespeichert, exportiert oder gedruckt wird, ist Andocken gesperrt.";
+        panel.Children.Add(Card(
+            "Erscheinungsbild",
+            Choice("_Farben der Oberfläche", AppearanceNames, (int)_settings.Appearance, i => _settings.Appearance = (AppearanceMode)i),
+            Description("Gilt sofort in allen Fenstern. „Wie Windows“ folgt dem App-Modus von Windows, auch wenn er sich ändert. PDF-Seiten, Miniaturen und Ausdrucke bleiben unverändert. Ein Kontrastdesign von Windows hat immer Vorrang.")));
+
         panel.Children.Add(Card(
             "Öffnen",
             Choice("_Wenn bereits eine PDF geöffnet ist, neue PDF öffnen in", OpenTargetNames, (int)_settings.OpenNewDocumentsIn, i => _settings.OpenNewDocumentsIn = (OpenTarget)i),

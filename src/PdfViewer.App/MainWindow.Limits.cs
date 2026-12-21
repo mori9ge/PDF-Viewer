@@ -23,7 +23,7 @@ public partial class MainWindow
     private void InitializeLimits()
     {
         AskOversized = (fileName, verdict) => ConfirmDialog.Ask(this, "Große Datei öffnen?", $"„{fileName}“\n\n{verdict.Reason}\n\nTrotzdem öffnen?");
-        ShowWarning = (title, text) => MessageBox.Show(this, text, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        ShowWarning = (title, text) => MessageDialog.Show(this, title, text, MessageKind.Warning);
     }
 
     /// <summary>One question at a time per window: files opened together (several dropped PDFs) ask one after another.</summary>
