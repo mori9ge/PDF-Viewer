@@ -6736,6 +6736,28 @@ vorhanden ein eigener Scan mit Textebene.
        Nachrichten. Dabei gefunden und behoben: `LinkPolicy` warf bei Hostnamen mit unzulässigen Unicode-Zeichen eine Ausnahme; eine solche
        Adresse in einer PDF ließ bisher alle Links ihrer Seite ausfallen.
 
+166. **Rechte des Workers (Phase W3).** Alles gilt, bevor seine erste Anweisung läuft (`SandboxedProcess`): LPAC ohne Fähigkeiten, Job Object,
+     Verbot von Kindprozessen, eigener Desktop, Mitigations, genau zwei geerbte Handles, eine eigene kleine Umgebung und eine Zugriffsliste,
+     mit der auch andere Worker den Prozess nicht öffnen können.
+     - **Speicher:** halber Arbeitsspeicher des Rechners, mindestens 1 GB, höchstens 4 GB je Worker. Datei und Kacheln zählen nicht mit.
+     - **Leserecht auf die Programmdateien:** Ein App-Container liest nur, was ihn nennt. Liegt das Programm im Benutzerprofil (Setup,
+       entpacktes ZIP), trägt es dort beim ersten Start einen vererbten Eintrag „Lesen und Ausführen“ für genau diesen Container ein. Darf es
+       das nicht (Ordner eines Administrators, Netzlaufwerk), kopiert es die acht Dateien des Workers nach
+       `%LOCALAPPDATA%\PdfViewer\Worker`. Unter „Programme“ ist nichts nötig. Verworfen: immer kopieren (doppelte Dateien, zweiter
+       Stand nach Updates).
+     - **Profil:** Windows verlangt einmal je Benutzer ein registriertes Container-Profil (leerer Ordner in `%LOCALAPPDATA%\Packages`). Die
+       Deinstallation entfernt Profil und Kopien.
+     - **Passwörter** gehen nur durch die Pipe, nie über Befehlszeile oder Umgebung. Beide Seiten überschreiben ihre Puffer nach
+       Gebrauch; der Worker bekommt nur die Byte-Formen und behält keine. Nicht überschreibbar bleiben der Puffer der Pipe im Kernel und
+       der .NET-String im Programm (Entscheidung 133).
+     - **Kein stiller Rückfall:** Startet der Worker nicht, erscheint eine Meldung mit Ursache und Abhilfe, und die Datei wird nicht geöffnet.
+       Der einzige Ersatz ist der normale App-Container statt LPAC, auch er ohne Netz und Benutzerdateien; das steht als Warnung im Log.
+     - **LPAC und Abstürze:** Nach einem Absturz wartete der Prozess über eine Minute auf Dienste von Windows, die er nicht erreicht
+       (Ereignisprotokoll, Fehlerberichterstattung). Das Protokoll ist abgeschaltet, und die Fehlerausgabe liegt auf der Antwort-Pipe: Der erste
+       Text der Laufzeit („Fatal error“) meldet den Absturz sofort. Fehlerberichte mit Teilen des Dokuments entstehen so auch nicht.
+     - **Tests** (`SandboxRightsTests`): `cmd`, `curl` und `reg` von Windows laufen in derselben Sandbox und scheitern an Benutzerdateien,
+       Schreiben, Registry, Netz und Kindprozessen, jeweils mit Gegenprobe. Der ausgelieferte Worker braucht dafür keinen Prüfcode.
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten

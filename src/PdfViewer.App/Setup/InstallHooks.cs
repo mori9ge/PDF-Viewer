@@ -36,8 +36,11 @@ internal static class InstallHooks
         Apply(FileAssociationPlan.Register(FileAssociation.ForPdf(exe!)), Registry.CurrentUser, ShellAssociations.NotifyChanged);
     }
 
-    private static void Unregister() =>
+    private static void Unregister()
+    {
         Apply(FileAssociationPlan.Unregister(FileAssociation.ForPdf(Environment.ProcessPath ?? string.Empty)), Registry.CurrentUser, ShellAssociations.NotifyChanged);
+        PdfViewer.Pdfium.Sandbox.SandboxSetup.Remove(); // what the PDF worker left outside the program folder (decision 166)
+    }
 
     /// <summary>
     /// Carries a plan out and tells the shell, also when no entry changed: after an update the same path can have a new icon.
