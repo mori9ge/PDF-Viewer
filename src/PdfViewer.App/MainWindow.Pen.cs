@@ -109,14 +109,7 @@ public partial class MainWindow
             PlacementTarget = PenSplitButton,
             Placement = PlacementMode.Bottom,
             StaysOpen = false,
-            Child = new Border
-            {
-                Background = Theme.DesignTokens.SurfaceBrush,
-                BorderBrush = Theme.DesignTokens.DividerBrush,
-                CornerRadius = new CornerRadius(Theme.DesignTokens.RadiusOverlay),
-                BorderThickness = new Thickness(1),
-                Child = panel,
-            },
+            Child = Theme.ThemeResources.PopupFrame(panel),
         };
         popup.Closed += (_, _) => SaveSettingsIfAllowed();
         return popup;

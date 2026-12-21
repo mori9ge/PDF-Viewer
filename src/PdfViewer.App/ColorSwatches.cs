@@ -24,10 +24,10 @@ internal static class ColorSwatches
                 Padding = new Thickness(0),
                 ToolTip = name,
                 Background = Brushes.Transparent,
-                BorderBrush = selected ? Theme.DesignTokens.TextPrimaryBrush : Theme.DesignTokens.ControlStrokeBrush,
                 BorderThickness = new Thickness(selected ? 2 : 1),
                 Content = new Border { Background = new SolidColorBrush(AnnotationVisuals.ToColor(color)), Width = 16, Height = 16, CornerRadius = new CornerRadius(3) },
             };
+            button.SetResourceReference(Control.BorderBrushProperty, selected ? Theme.ThemeKeys.TextPrimary : Theme.ThemeKeys.ControlStroke);
             AutomationProperties.SetName(button, name);
             button.Click += (_, _) => pick(color);
             panel.Children.Add(button);

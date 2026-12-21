@@ -11,8 +11,8 @@ namespace PdfViewer.App.Viewing;
 /// </summary>
 public sealed partial class ThumbnailPanel
 {
-    private static readonly Brush CurrentPageBrush = Theme.DesignTokens.AccentSubtleBrush;
-    private static readonly Pen CurrentPagePen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Accent, 2);
+    private static Brush CurrentPageBrush => Theme.DesignTokens.AccentSubtleBrush;
+    private static Pen CurrentPagePen => Theme.DesignTokens.CurrentPagePen;
 
     private int _currentPage = -1;
     private int _keyboardPage = -1;

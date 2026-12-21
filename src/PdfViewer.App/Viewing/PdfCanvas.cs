@@ -20,7 +20,7 @@ namespace PdfViewer.App.Viewing;
 /// element per page. Implements <see cref="IScrollInfo"/> so a ScrollViewer provides scroll bars and
 /// keyboard scrolling while the canvas owns the (layout-unit) scroll offsets.
 /// </summary>
-public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo
+public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.IThemedDrawing
 {
     private const double LineScrollAmount = 48;
     private static readonly TimeSpan ViewportUpdateInterval = TimeSpan.FromMilliseconds(30);
@@ -31,9 +31,9 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo
     // Tile requests: previews first, then visible tiles, then prefetch (ViewportCalculator priorities >= 0).
     private const double PreviewPriority = -1e6;
 
-    private static readonly Brush BackgroundBrush = Theme.DesignTokens.DocumentBackgroundBrush;
+    private static Brush BackgroundBrush => Theme.DesignTokens.DocumentBackgroundBrush;
     private static readonly Brush PlaceholderBrush = Theme.DesignTokens.PagePlaceholderBrush;
-    private static readonly Brush ShadowBrush = Theme.DesignTokens.PageShadowBrush;
+    private static Brush ShadowBrush => Theme.DesignTokens.PageShadowBrush;
 
     private readonly DispatcherTimer _updateTimer;
     private readonly Dictionary<int, TileGrid> _grids = new();
@@ -51,8 +51,11 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo
     /// <summary>Horizontal wheel scrolling (WM_MOUSEHWHEEL, Shift+wheel), independent of the vertical one (diagonal gestures).</summary>
     private readonly WheelScroller _wheelX;
 
+    void Theme.IThemedDrawing.OnThemeChanged() => InvalidateVisual();
+
     public PdfCanvas()
     {
+        Theme.ThemeResources.Follow(this);
         Focusable = true;
         FocusVisualStyle = null;
         ClipToBounds = true;

@@ -6513,6 +6513,24 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      - **Tests:** `SectionSignTests` (Positiv- und Negativfälle, Form, Positionen, Index gleich Seitentext), `SectionSignScanTests`
        mit `section-scan.pdf` aus `New-SamplePdfs.ps1`.
 
+158. **Dunkles Design: eigene Paletten.** Einstellungen → Anzeige → „Erscheinungsbild“: Wie Windows (Standard), Hell, Dunkel.
+     - **Gewählt:** eigene Farbpaletten (`ThemePalette`: Hell, Dunkel, hoher Kontrast) unter den vorhandenen Schlüsseln der
+       Design-Tokens. Die Oberfläche nahm ihre Farben schon überall über dynamische Verweise (Entscheidung 99), ein zweiter Satz Werte
+       genügt also. Hell ist Wert für Wert das bisherige Aussehen.
+     - **Verworfen: WPF `ThemeMode`.** Die Schnittstelle ist noch als experimentell markiert (`WPF0001`), legt eigene Fluent-Stile über alle
+       Steuerelemente und nimmt die Windows-Akzentfarbe. Die Stile aus `Theme/Controls.xaml` und die getesteten Maße und
+       Kontraste gälten dann nicht mehr, und selbst gezeichnete Bereiche (Hauptansicht, Miniaturen, Druckvorschau) brauchten
+       trotzdem eigene Farben.
+     - **Auflösung (`ThemeResolver`, Core):** Hoher Kontrast hat immer Vorrang, dann die Einstellung, dann der App-Modus von
+       Windows (`AppsUseLightTheme`; fehlt der Wert, gilt Hell). Ein unbekannter Wert in `settings.json` wird zu „Wie Windows“;
+       Dateien älterer Versionen haben den Schlüssel nicht und folgen damit Windows.
+     - **Hoher Kontrast:** Die Palette entsteht aus den Systemfarben des gewählten Kontrastdesigns: Fenster- und Textfarbe überall,
+       Linien statt Graustufen, die Auswahlfarbe als Akzent, keine Schatten. Bisher blieb die App dort hell.
+     - **Was zur Seite gehört,** ist in jedem Design gleich und steht getrennt in `DesignTokens`: Papier, Platzhalter, Textauswahl,
+       Suchmarker, Griffe und Rahmen auf der Seite.
+     - **Tests:** `ThemeResolverTests`, `DesignTokenTests` (WCAG AA für Hell und Dunkel, deaktivierter Text im dunklen Design ab 3:1,
+       die vier Kontrastdesigns von Windows 11).
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten

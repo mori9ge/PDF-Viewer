@@ -18,8 +18,6 @@ namespace PdfViewer.App;
 /// </summary>
 public partial class MainWindow
 {
-    private static readonly Brush NoMatchBackground = Theme.DesignTokens.CriticalBackgroundBrush;
-    private static readonly Brush NoMatchBorder = Theme.DesignTokens.CriticalBrush;
 
     private SearchController _search = null!;
     private bool _syncingSearchInput;
@@ -206,9 +204,9 @@ public partial class MainWindow
         SearchNextButton.IsEnabled = hasHits;
         if (_search.IsNoMatch)
         {
-            SearchInput.Background = NoMatchBackground;
-            SearchInput.BorderBrush = NoMatchBorder;
-            SearchCounter.Foreground = NoMatchBorder;
+            SearchInput.SetResourceReference(BackgroundProperty, Theme.ThemeKeys.CriticalBackground);
+            SearchInput.SetResourceReference(BorderBrushProperty, Theme.ThemeKeys.Critical);
+            SearchCounter.SetResourceReference(TextBlock.ForegroundProperty, Theme.ThemeKeys.Critical);
         }
         else
         {

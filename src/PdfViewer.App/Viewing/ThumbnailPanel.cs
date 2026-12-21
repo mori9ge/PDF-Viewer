@@ -16,17 +16,17 @@ namespace PdfViewer.App.Viewing;
 /// element per page, only the visible cells are drawn with a DrawingContext; layout queries are O(log n).
 /// Implements <see cref="IScrollInfo"/> so the hosting ScrollViewer provides the scroll bar.
 /// </summary>
-public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo
+public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo, Theme.IThemedDrawing
 {
     /// <summary>Thumbnail widths (DIPs) of the three size steps.</summary>
     public static readonly IReadOnlyList<double> SizeSteps = new[] { 96.0, 144.0, 200.0 };
 
     private const double LineScrollAmount = 40;
 
-    private static readonly Brush BackgroundBrush = Theme.DesignTokens.LayerBackgroundBrush;
+    private static Brush BackgroundBrush => Theme.DesignTokens.LayerBackgroundBrush;
     private static readonly Brush PlaceholderBrush = Theme.DesignTokens.PagePlaceholderBrush;
-    private static readonly Brush ShadowBrush = Theme.DesignTokens.PageShadowBrush;
-    private static readonly Brush LabelBrush = Theme.DesignTokens.TextSecondaryBrush;
+    private static Brush ShadowBrush => Theme.DesignTokens.PageShadowBrush;
+    private static Brush LabelBrush => Theme.DesignTokens.TextSecondaryBrush;
     private static readonly Typeface LabelTypeface = Theme.DesignTokens.LabelTypeface;
     private static readonly Typeface CurrentLabelTypeface = new(Theme.DesignTokens.Font, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
@@ -38,8 +38,11 @@ public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo
     private double _dpiScale = 1;
     private readonly WheelScroller _wheel;
 
+    void Theme.IThemedDrawing.OnThemeChanged() => InvalidateVisual();
+
     public ThumbnailPanel()
     {
+        Theme.ThemeResources.Follow(this);
         Focusable = true;
         AllowDrop = true;
         FocusVisualStyle = null;

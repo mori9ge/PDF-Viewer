@@ -283,18 +283,18 @@
     </Style>
 
     <Style TargetType="TextBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
         <Setter Property="CaretBrush" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
     <Style x:Key="{x:Static ToolBar.TextBoxStyleKey}" TargetType="TextBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
         <Setter Property="Margin" Value="2,0" />
     </Style>
     <Style TargetType="PasswordBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
     </Style>
     <Style TargetType="RichTextBox" BasedOn="{StaticResource TextField}">
-        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.FieldSelection}" />
         <Setter Property="Padding" Value="4" />
     </Style>
 

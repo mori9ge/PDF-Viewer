@@ -42,8 +42,8 @@ public sealed partial class ThumbnailPanel
 {
     private const double AutoScrollZone = 36;
 
-    private static readonly Pen MarkerPen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Accent, 3);
-    private static readonly Brush MarkerBrush = Theme.DesignTokens.AccentBrush;
+    private static Pen MarkerPen => Theme.DesignTokens.InsertionPen;
+    private static Brush MarkerBrush => Theme.DesignTokens.AccentBrush;
 
     private int _dragCandidatePage = -1;
     private Point _dragStartPoint;

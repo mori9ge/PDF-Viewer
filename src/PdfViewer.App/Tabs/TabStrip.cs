@@ -541,8 +541,7 @@ internal sealed partial class TabStrip : Grid
             if (IsKeyboardFocused)
             {
                 // Own focus rectangle (system color, visible in high contrast).
-                var pen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.TextPrimary, 1, DashStyles.Dot);
-                drawingContext.DrawRectangle(null, pen, new Rect(2.5, 1.5, Math.Max(0, ActualWidth - 5), Math.Max(0, ActualHeight - 4)));
+                drawingContext.DrawRectangle(null, Theme.DesignTokens.TabFocusPen, new Rect(2.5, 1.5, Math.Max(0, ActualWidth - 5), Math.Max(0, ActualHeight - 4)));
             }
         }
 

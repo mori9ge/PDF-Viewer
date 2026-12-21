@@ -54,6 +54,7 @@ internal sealed partial class PrintDialogWindow : Window
     public PrintDialogWindow(DocumentSession session, AppSettings settings, int currentPage, IReadOnlyList<int> selectedPages)
     {
         InitializeComponent();
+        Theme.ThemeResources.FollowTitleBar(this);
         _session = session;
         _settings = settings;
         _pages = session.Model.Pages;

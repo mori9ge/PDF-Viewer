@@ -25,20 +25,20 @@ internal readonly record struct PreviewKey(PageRef Page, int PixelWidth, int Pix
 /// another size is stretched, otherwise a gray placeholder is drawn; ink and text boxes are vectors on top.
 /// The UI thread only draws finished, frozen bitmaps.
 /// </summary>
-internal sealed class PrintPreviewControl : FrameworkElement, IDisposable
+internal sealed class PrintPreviewControl : FrameworkElement, IDisposable, Theme.IThemedDrawing
 {
     private const long CacheBytes = 64L * 1024 * 1024;
     private const int PixelStep = 48;
     private const int MaxPixels = 2400;
     private const double Padding = 18;
 
-    private static readonly Brush Background = Theme.DesignTokens.DocumentBackgroundBrush;
-    private static readonly Brush Shadow = Theme.DesignTokens.PageShadowBrush;
+    private static Brush Background => Theme.DesignTokens.DocumentBackgroundBrush;
+    private static Brush Shadow => Theme.DesignTokens.PageShadowBrush;
     private static readonly Brush Placeholder = Theme.DesignTokens.PagePlaceholderBrush;
-    private static readonly Pen PaperPen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.ControlStroke, 1);
+    private static Pen PaperPen => Theme.DesignTokens.PaperEdgePen;
     private static readonly Pen ImageablePen = Frozen(new Pen(Theme.DesignTokens.EditChromeBrush, 1) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) });
-    private static readonly Pen FramePen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.TextPrimary, 0.75); // the printed frame line
-    private static readonly Brush HintBrush = Theme.DesignTokens.TextSecondaryBrush;
+    private static readonly Pen FramePen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.PrintedLine, 0.75); // the printed frame line
+    private static Brush HintBrush => Theme.DesignTokens.TextSecondaryBrush;
 
     private readonly LruCache<PreviewKey, BitmapSource> _cache = new(CacheBytes);
     private readonly HashSet<PreviewKey> _failed = new();
@@ -52,8 +52,11 @@ internal sealed class PrintPreviewControl : FrameworkElement, IDisposable
     private int _missing;
     private bool _disposed;
 
+    void Theme.IThemedDrawing.OnThemeChanged() => InvalidateVisual();
+
     public PrintPreviewControl()
     {
+        Theme.ThemeResources.Follow(this);
         TextBoxVisuals.OutlinesLoaded += OnOutlinesLoaded;
         Unloaded += (_, _) => Dispose();
     }
@@ -125,7 +128,7 @@ internal sealed class PrintPreviewControl : FrameworkElement, IDisposable
         Rect ToView(RectD r) => new(origin.X + (r.X * scale), origin.Y + (r.Y * scale), Math.Max(0, r.Width * scale), Math.Max(0, r.Height * scale));
         var paperRect = ToView(new RectD(0, 0, paper.Width, paper.Height));
         dc.DrawRectangle(Shadow, null, new Rect(paperRect.X + 3, paperRect.Y + 3, paperRect.Width, paperRect.Height));
-        dc.DrawRectangle(Brushes.White, PaperPen, paperRect);
+        dc.DrawRectangle(Theme.DesignTokens.PaperBrush, PaperPen, paperRect);
 
         var dpi = VisualTreeHelper.GetDpi(this);
         var wanted = new List<(PreviewKey, PreviewKey, double)>();

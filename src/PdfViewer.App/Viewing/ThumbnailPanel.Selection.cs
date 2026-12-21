@@ -13,8 +13,8 @@ namespace PdfViewer.App.Viewing;
 /// </summary>
 public sealed partial class ThumbnailPanel
 {
-    private static readonly Brush SelectedBrush = Theme.DesignTokens.ThumbnailSelectionBrush;
-    private static readonly Pen FocusPen = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.TextPrimary, 1, DashStyles.Dash);
+    private static Brush SelectedBrush => Theme.DesignTokens.ThumbnailSelectionBrush;
+    private static Pen FocusPen => Theme.DesignTokens.ThumbnailFocusPen;
 
     private int _pendingCollapseTo = -1;
     private bool _selectionHooked;
