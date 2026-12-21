@@ -92,7 +92,7 @@ public partial class DesignTokenTests
     [Fact]
     public void Disabled_text_and_icons_stay_recognizable_in_the_dark_theme()
     {
-        foreach (var background in new[] { P.Dark.SurfaceBackground, P.Dark.LayerBackground, P.Dark.ChromeBackground })
+        foreach (var background in new[] { P.Dark.SurfaceBackground, P.Dark.LayerBackground, P.Dark.ChromeBackground, P.Dark.Divider })
         {
             Assert.True(ColorContrast.Ratio(Rgb(P.Dark.TextDisabled), Rgb(background)) >= ColorContrast.NonTextMinimum);
         }
@@ -169,7 +169,6 @@ public partial class DesignTokenTests
             ["Viewing/AnnotationVisuals.cs"] = 4, // annotation colors of the document, eraser cursor
             ["Viewing/PdfCanvas.Forms.cs"] = 2, // the field's own background and text color
             ["Printing/PrintPreviewRenderer.cs"] = 1, // the paper
-            ["MainWindow.Pen.cs"] = 1, // ink sample of a pen width
             ["MainWindow.xaml"] = 3, // initial user colors of the highlighter, pen and text color bars
         };
         var found = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -198,6 +197,31 @@ public partial class DesignTokenTests
         foreach (var (file, count) in found)
         {
             Assert.True(allowed.TryGetValue(file, out var limit) && count <= limit, $"{file}: {count} color literal(s); take the color from DesignTokens");
+        }
+    }
+
+    /// <summary>
+    /// A brush of the current theme kept in a field stays in the old theme after a switch, and a message box of Windows knows no
+    /// dark theme (decisions 159, 160).
+    /// </summary>
+    [Fact]
+    public void Theme_brushes_are_not_kept_and_messages_use_the_own_dialog()
+    {
+        var themed = typeof(DesignTokens).GetProperties().Where(p => typeof(Brush).IsAssignableFrom(p.PropertyType) || p.PropertyType == typeof(Pen)).Select(p => p.Name).ToList();
+        Assert.Contains(nameof(DesignTokens.AccentBrush), themed);
+        var kept = new Regex(@"\breadonly\b[^;=]*=[^;>]*DesignTokens\.(" + string.Join('|', themed) + @")\b");
+        var app = Path.Combine(RepositoryRoot(), "src", "PdfViewer.App");
+        foreach (var file in Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(app, file).Replace('\\', '/');
+            if (relative.StartsWith("obj/", StringComparison.Ordinal) || relative.StartsWith("bin/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var code = File.ReadAllText(file);
+            Assert.False(kept.IsMatch(code), $"{relative}: a brush or pen of the current theme is kept in a field ({kept.Match(code).Value})");
+            Assert.True(relative == "App.xaml.cs" || !code.Contains("MessageBox.Show(", StringComparison.Ordinal), $"{relative}: use MessageDialog or ConfirmDialog");
         }
     }
 

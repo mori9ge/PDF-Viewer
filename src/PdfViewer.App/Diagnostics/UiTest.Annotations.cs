@@ -119,6 +119,8 @@ internal sealed partial class UiTest
                 "toc" => TocScenarioAsync(),
                 "columns" => ColumnsScenarioAsync(),
                 "design" => DesignScenarioAsync(),
+                "designdark" => DesignScenarioAsync(Path.Combine("design", "dark"), PdfViewer.Core.Theming.AppearanceMode.Dark),
+                "theme" => ThemeScenarioAsync(),
                 "sidebardrop" => SidebarDropScenarioAsync(),
                 "limits" => LimitsScenarioAsync(),
                 "toolbar" => ToolbarScenarioAsync(),
