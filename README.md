@@ -1084,8 +1084,8 @@ Windows hat immer Vorrang. Die Werte unten gelten für das helle Design.
 - **Schrift:** Segoe UI Variable, Rückfall Segoe UI; 14 pt Text, 12 pt Beschriftungen, 20/28 pt Titel. Symbole aus
   Segoe Fluent Icons (Windows 11), Rückfall Segoe MDL2 Assets (Windows 10); Systemschriften werden nicht mitgeliefert.
 - **Kontrast:** Jede Text/Hintergrund-Kombination der Tokens erreicht WCAG AA (4,5:1), Rahmen von Kontrollkästchen,
-  Umschaltern und Feldern sowie der Fokusring 3:1 (`DesignTokenTests`). Tastaturfokus ist überall sichtbar (2-px-Ring,
-  in Feldern eine Akzentlinie).
+  Umschaltern und Feldern sowie der Fokusring 3:1 (`DesignTokenTests`). Tastaturfokus zeigt ein 2-px-Ring,
+  in Eingabefeldern die Schreibmarke, in den Miniaturen die Auswahl (Entscheidung 163).
 - **Werkzeugleiste:** nur Symbole (Phase O2, Abschnitt „Oberfläche“), Gruppen mit feinen Trennlinien, Zoom- und
   Seitenfeld so hoch wie die Schaltflächen (32 DIP), Seitenfeld mit „von N“; „…“ erscheint nur, wenn Gruppen nicht passen.
 - **Seitenleiste:** Umschalter Miniaturen/Inhaltsverzeichnis oben in der Leiste (zusätzlich zu Menü → „Anzeige“),
@@ -6662,6 +6662,12 @@ vorhanden ein eigener Scan mit Textebene.
        wirklich dahinter liegt (4,5:1, Symbole 3:1), in Fenstern, Dialogen, Menüs, Popups und Druckdialog.
      - **Helles Design unverändert:** 18 Aufnahmen des Szenarios „design“ gegen den Stand davor: 13 pixelgleich, fünf weichen nur an der
        Ecke der Bildlaufleisten, in der Farbe von zwei Beschriftungen und durch die neue Karte „Erscheinungsbild“ ab.
+
+163. **Ruhigere Felder und Miniaturen (Vorgabe des Nutzers).** Der blaue Balken unter einem Feld mit Tastaturfokus und der gestrichelte
+     Rahmen um die Miniatur mit Fokus entfallen, in jedem Design. Den Fokus eines Eingabefelds zeigt die Schreibmarke. In der Seitenleiste
+     bleiben die Auswahlfläche und der Akzentrand der aktuellen Seite; mit den Pfeiltasten wandern beide mit. Einschränkung:
+     Hebt Strg+Klick die Auswahl einer Seite auf, ist nicht mehr zu sehen, dass die Tastatur dort weitermacht. Schaltflächen,
+     Listen und Tabs behalten ihren Fokusrahmen.
 
 ## Bekannte Einschränkungen
 

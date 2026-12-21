@@ -18,6 +18,7 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 ### Geändert
 
 - Meldungen und Rückfragen erscheinen im Aussehen des Programms statt als Meldungsfenster von Windows.
+- Ausgewählte Eingabefelder haben keinen blauen Balken mehr, die Seitenvorschau in der Seitenleiste keinen gestrichelten Rahmen.
 
 ### Behoben
 

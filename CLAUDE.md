@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–162), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–163), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 

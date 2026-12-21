@@ -252,7 +252,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- Text field: white, thin border, a darker bottom line that turns into a 2 px accent line with keyboard focus. -->
+    <!-- Text field: thin border, a darker bottom line. With keyboard focus only the caret shows (decision 163). -->
     <ControlTemplate x:Key="TextFieldTemplate" TargetType="Control">
         <Grid>
             <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
@@ -271,8 +271,6 @@
             </Trigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Surface}" />
-                <Setter TargetName="Underline" Property="Height" Value="2" />
-                <Setter TargetName="Underline" Property="Background" Value="{DynamicResource Brush.Accent}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Layer}" />
@@ -549,14 +547,6 @@
                             <Setter TargetName="Underline" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Surface}" />
                         </Trigger>
-                        <MultiTrigger>
-                            <MultiTrigger.Conditions>
-                                <Condition Property="IsEditable" Value="True" />
-                                <Condition Property="IsKeyboardFocusWithin" Value="True" />
-                            </MultiTrigger.Conditions>
-                            <Setter TargetName="Underline" Property="Height" Value="2" />
-                            <Setter TargetName="Underline" Property="Background" Value="{DynamicResource Brush.Accent}" />
-                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Layer}" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Divider}" />

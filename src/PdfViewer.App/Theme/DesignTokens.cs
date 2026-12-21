@@ -116,9 +116,6 @@ internal static class DesignTokens
     /// <summary>Frame of the current page in the sidebar.</summary>
     public static Pen CurrentPagePen => _brushes.CurrentPagePen;
 
-    /// <summary>Keyboard focus in the thumbnails.</summary>
-    public static Pen ThumbnailFocusPen => _brushes.ThumbnailFocusPen;
-
     /// <summary>Keyboard focus of a tab.</summary>
     public static Pen TabFocusPen => _brushes.TabFocusPen;
 
@@ -180,8 +177,6 @@ internal static class DesignTokens
         public Pen InsertionPen { get; } = FrozenPen(p.Accent, 3);
 
         public Pen CurrentPagePen { get; } = FrozenPen(p.Accent, 2);
-
-        public Pen ThumbnailFocusPen { get; } = FrozenPen(p.TextPrimary, 1, DashStyles.Dash);
 
         public Pen TabFocusPen { get; } = FrozenPen(p.TextPrimary, 1, DashStyles.Dot);
 
