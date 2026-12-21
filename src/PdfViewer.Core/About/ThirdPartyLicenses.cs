@@ -78,7 +78,7 @@ public static class ThirdPartyLicenses
         new("PDFiumCore", "157.0.8100", "Apache-2.0", "pdfiumcore/LICENSE.txt", LibrariesGroup),
         new("CppSharp (Teile in PDFiumCore.dll)", "Revision 87dd4352d11c", "MIT", "cppsharp/LICENSE.txt", LibrariesGroup),
         new("C#/WinRT (WinRT.Runtime.dll)", "2.2.0", "MIT", "cswinrt/LICENSE.txt", LibrariesGroup),
-        new(".NET (Startprogramm in PdfViewer.exe)", "10.0", "MIT", "dotnet/LICENSE.txt", LibrariesGroup),
+        new(".NET (Startprogramm in PdfViewer.exe und PdfViewer.Worker.exe)", "10.0", "MIT", "dotnet/LICENSE.txt", LibrariesGroup),
         new(".NET: Hinweise zu Drittanbietern", "10.0", "verschiedene, siehe Text", "dotnet/THIRD-PARTY-NOTICES.txt", LibrariesGroup),
         new("Velopack", "1.2.161", "MIT", "velopack/LICENSE.txt", VelopackGroup),
         new("Rust-Bibliotheken in Velopack", "Velopack 1.2.161", "MIT, Apache-2.0, BSD, ISC und weitere", "velopack/rust-libraries.txt", VelopackGroup),

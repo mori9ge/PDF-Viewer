@@ -350,17 +350,8 @@ public partial class MainWindow
         }
     }
 
-    private static bool ClipboardHasInsertable()
-    {
-        try
-        {
-            return Clipboard.ContainsFileDropList() || Clipboard.ContainsImage();
-        }
-        catch (COMException)
-        {
-            return false; // clipboard busy
-        }
-    }
+    /// <summary>Never opens the clipboard: CanExecute runs on every requery (<see cref="ClipboardProbe"/>).</summary>
+    private static bool ClipboardHasInsertable() => ClipboardProbe.HasInsertable();
 
     /// <summary>Ctrl+V: files from the clipboard, or an image (saved as PNG in the app's temp folder).</summary>
     private async Task PasteAsync()

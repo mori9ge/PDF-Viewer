@@ -8,8 +8,9 @@ namespace PdfViewer.Pdfium.Sandbox;
 
 /// <summary>
 /// Makes the program files readable for the worker (decision 166). An app container reads only files whose access list names it;
-/// folders in the user's profile (setup, unpacked ZIP) do not. The app adds one inheritable entry "read and execute" for exactly
-/// this container to its own program folder. Where it may not change the access list (folder of an administrator, network
+/// folders in the user's profile (setup, unpacked ZIP) do not. The app adds an entry "read and execute" for exactly this container to
+/// the eight files of the worker, never to the folder: a ZIP may have been unpacked right into "Downloads", and nothing else there is
+/// the worker's business. Where it may not change the access list (folder of an administrator, network
 /// drive), the worker's few files are copied into <c>%LOCALAPPDATA%\PdfViewer\Worker</c> and started from there.
 /// </summary>
 internal static class WorkerFiles
@@ -59,7 +60,7 @@ internal static class WorkerFiles
         var files = Names.Select(n => Path.Combine(programFolder, n)).Append(native).ToList();
         try
         {
-            if (Grant(programFolder, files, container))
+            if (Grant(files, container))
             {
                 return programFolder;
             }
@@ -90,19 +91,17 @@ internal static class WorkerFiles
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>True if every file is readable for the container; adds the entry to the folder if not.</summary>
-    private static bool Grant(string folder, IReadOnlyList<string> files, SecurityIdentifier container)
+    /// <summary>True if every file is readable for the container; adds the entry to those that are not.</summary>
+    private static bool Grant(List<string> files, SecurityIdentifier container)
     {
-        if (files.All(f => IsReadable(f, container)))
+        foreach (var file in files.Where(f => !IsReadable(f, container)).Select(f => new FileInfo(f)))
         {
-            return true;
+            var security = file.GetAccessControl(AccessControlSections.Access);
+            security.AddAccessRule(new FileSystemAccessRule(container, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+            file.SetAccessControl(security);
         }
 
-        var directory = new DirectoryInfo(folder);
-        var security = directory.GetAccessControl(AccessControlSections.Access);
-        security.AddAccessRule(new FileSystemAccessRule(container, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        directory.SetAccessControl(security);
-        return files.All(f => IsReadable(f, container));
+        return files.TrueForAll(f => IsReadable(f, container));
     }
 
     /// <summary>The access list lets the container (or every restricted container) read and execute the file.</summary>
@@ -143,7 +142,7 @@ internal static class WorkerFiles
         }
 
         var copies = files.Select(f => Path.Combine(target, Path.GetFileName(f))).ToList();
-        if (!Grant(target, copies, container))
+        if (!Grant(copies, container))
         {
             throw new IOException("The copied worker files are not readable for the worker.");
         }
@@ -168,17 +167,20 @@ internal static class WorkerFiles
     }
 
     /// <summary>
-    /// The .NET runtime the app itself runs on. "Program Files" is readable for every container; a runtime in the user's own folder
-    /// gets the same entry. A failure shows when the worker starts.
+    /// The .NET runtime the app itself runs on. "Program Files" is readable for every container; a runtime installed in the user's own
+    /// folder gets an inheritable entry on its dotnet folder, which holds nothing else. A failure shows when the worker starts.
     /// </summary>
     private static void GrantRuntime(SecurityIdentifier container)
     {
         try
         {
             var library = Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "System.Private.CoreLib.dll");
-            if (File.Exists(library) && !IsReadable(library, container))
+            if (File.Exists(library) && !IsReadable(library, container) && File.Exists(Path.Combine(RuntimeRoot, "dotnet.exe")))
             {
-                Grant(RuntimeRoot, new[] { library }, container);
+                var root = new DirectoryInfo(RuntimeRoot);
+                var security = root.GetAccessControl(AccessControlSections.Access);
+                security.AddAccessRule(new FileSystemAccessRule(container, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                root.SetAccessControl(security);
             }
         }
         catch (SystemException ex)
@@ -190,7 +192,7 @@ internal static class WorkerFiles
     /// <summary>The dotnet folder: …\dotnet\shared\Microsoft.NETCore.App\10.0.x\ of the running runtime.</summary>
     public static string RuntimeRoot => Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
 
-    /// <summary>Uninstalling: the copies go (the entry in the program folder goes with the folder).</summary>
+    /// <summary>Uninstalling: the copies go (the entries of the program files go with the files).</summary>
     public static void RemoveCopies()
     {
         if (Directory.Exists(CopyFolder))

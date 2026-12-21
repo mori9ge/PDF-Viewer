@@ -23,6 +23,12 @@ internal sealed class SharedMemory : IDisposable
         Interlocked.Increment(ref _liveCount);
     }
 
+    /// <summary>
+    /// An empty access list. Without one, Windows checks nothing when a process asks for more rights on a handle it already has: a
+    /// worker could turn its read-only handle into a writable one. The handle of this process keeps its rights from creating.
+    /// </summary>
+    private const string NobodyMayOpen = "D:P";
+
     private static int _liveCount;
 
     /// <summary>Sections not yet closed (tests: none stay behind).</summary>
@@ -34,10 +40,21 @@ internal sealed class SharedMemory : IDisposable
     public long Length { get; }
 
     /// <exception cref="OutOfMemoryException">Windows cannot provide that much memory.</exception>
-    public static SharedMemory Create(long length)
+    public static unsafe SharedMemory Create(long length)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
-        var section = SandboxNative.CreateFileMappingW(-1, IntPtr.Zero, SandboxNative.PageReadWrite, (uint)(length >> 32), (uint)length, IntPtr.Zero);
+        SafeFileHandle section;
+        SandboxNative.ConvertStringSecurityDescriptorToSecurityDescriptorW(NobodyMayOpen, 1, out var descriptor, IntPtr.Zero);
+        try
+        {
+            var access = new SandboxNative.SecurityAttributes { Length = sizeof(SandboxNative.SecurityAttributes), SecurityDescriptor = descriptor };
+            section = SandboxNative.CreateFileMappingW(-1, &access, SandboxNative.PageReadWrite, (uint)(length >> 32), (uint)length, IntPtr.Zero);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(descriptor);
+        }
+
         if (section.IsInvalid)
         {
             section.Dispose();

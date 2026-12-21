@@ -138,6 +138,50 @@ public sealed partial class SandboxRightsTests
         Assert.Equal(new[] { WindowsIdentity.GetCurrent().User!.Value, "S-1-5-18" }.Order(), names.Select(n => n.Value).Order());
     }
 
+    [Fact]
+    public void The_file_stays_read_only_even_if_a_worker_asks_for_more()
+    {
+        using var file = SharedMemory.Create(4096);
+        using var self = Process.GetCurrentProcess();
+        var handle = checked((IntPtr)file.GrantTo(self.SafeHandle, writable: false)); // what a worker gets
+        using var received = new SafeFileHandle(handle, ownsHandle: true);
+        var read = SandboxNative.MapViewOfFile(handle, SandboxNative.FileMapRead, 0, 0, 4096);
+        Assert.NotEqual(IntPtr.Zero, read);
+        SandboxNative.UnmapViewOfFile(read);
+        Assert.Equal(IntPtr.Zero, SandboxNative.MapViewOfFile(handle, SandboxNative.FileMapWrite, 0, 0, 4096));
+        Assert.False(SandboxNative.DuplicateHandle(SandboxNative.GetCurrentProcess(), received, self.SafeHandle, out _, SandboxNative.FileMapWrite, false, 0), "the handle could be upgraded");
+        Assert.Equal(5, Marshal.GetLastPInvokeError()); // ERROR_ACCESS_DENIED
+    }
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public void Only_the_files_of_the_worker_are_opened_for_it()
+    {
+        // As if the ZIP had been unpacked into "Downloads": the user's other files there stay out of reach.
+        var folder = Directory.CreateTempSubdirectory("PdfViewer-downloads-");
+        try
+        {
+            foreach (var name in WorkerFiles.Names)
+            {
+                File.Copy(Path.Combine(AppContext.BaseDirectory, name), Path.Combine(folder.FullName, name));
+            }
+
+            File.Copy(WorkerFiles.NativeLibrary(AppContext.BaseDirectory)!, Path.Combine(folder.FullName, "pdfium.dll"));
+            var other = Path.Combine(folder.FullName, "Steuer.txt");
+            File.WriteAllText(other, "geheim");
+            Assert.Equal(folder.FullName, WorkerFiles.PrepareCore(folder.FullName, AppContainer.Sid, folder.FullName + "-copy"));
+            Assert.All(WorkerFiles.Names, n => Assert.True(WorkerFiles.IsReadable(Path.Combine(folder.FullName, n), AppContainer.Sid), n));
+            Assert.False(WorkerFiles.IsReadable(other, AppContainer.Sid));
+            Assert.NotEqual(Ok, Cmd($"set /p x=<\"{other}\""));
+
+            using var process = SandboxedProcess.Start(new SandboxStartInfo(Path.Combine(folder.FullName, WorkerFiles.ExeName), "wrong", 1L << 30) { Environment = new Dictionary<string, string> { ["DOTNET_ROOT"] = WorkerFiles.RuntimeRoot } });
+            Assert.Equal(WorkerExit.BadRequest, process.ExitCode(TimeSpan.FromSeconds(30)));
+        }
+        finally
+        {
+            TryIgnore(() => folder.Delete(recursive: true));
+        }
+    }
+
     [RequiresFact(TestRequirement.Sandbox)]
     public void The_memory_limit_ends_what_needs_too_much()
     {
@@ -199,11 +243,13 @@ public sealed partial class SandboxRightsTests
 
             File.Copy(WorkerFiles.NativeLibrary(AppContext.BaseDirectory)!, Path.Combine(program.FullName, "pdfium.dll"));
 
+            const InheritanceFlags Below = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+
             // Like a folder an administrator set up: readable, but its access list cannot be changed by this user.
             var user = WindowsIdentity.GetCurrent().User!;
             var access = program.GetAccessControl();
-            access.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.ChangePermissions, AccessControlType.Deny));
-            access.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier("S-1-3-4"), FileSystemRights.ReadAndExecute, AccessControlType.Allow)); // owner rights
+            access.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.ChangePermissions, Below, PropagationFlags.None, AccessControlType.Deny));
+            access.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier("S-1-3-4"), FileSystemRights.ReadAndExecute, Below, PropagationFlags.None, AccessControlType.Allow)); // owner rights
             program.SetAccessControl(access);
 
             var folder = WorkerFiles.PrepareCore(program.FullName, AppContainer.Sid, copies.FullName);
@@ -219,7 +265,7 @@ public sealed partial class SandboxRightsTests
         finally
         {
             var access = program.GetAccessControl();
-            access.RemoveAccessRuleAll(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ChangePermissions, AccessControlType.Deny));
+            access.RemoveAccessRuleAll(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ChangePermissions, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
             TryIgnore(() => program.SetAccessControl(access));
             TryIgnore(() => program.Delete(recursive: true));
             TryIgnore(() => copies.Delete(recursive: true));

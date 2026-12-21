@@ -13,14 +13,14 @@ public sealed partial class SandboxCrashTests
     private const uint Reserve = 0x4000000; // SEC_RESERVE: address space without memory behind it
 
     [RequiresFact(TestRequirement.Sandbox)]
-    public void An_access_violation_inside_PDFium_ends_the_worker_at_once()
+    public unsafe void An_access_violation_inside_PDFium_ends_the_worker_at_once()
     {
         using var worker = WorkerConnection.Start();
         WorkerFailure? lost = null;
         worker.Lost += (_, failure) => lost = failure;
 
         // A "file" whose memory cannot be read: PDFium itself runs into it while it parses.
-        using var section = SandboxNative.CreateFileMappingW(-1, IntPtr.Zero, SandboxNative.PageReadWrite | Reserve, 0, 1 << 20, IntPtr.Zero);
+        using var section = SandboxNative.CreateFileMappingW(-1, null, SandboxNative.PageReadWrite | Reserve, 0, 1 << 20, IntPtr.Zero);
         Assert.True(SandboxNative.DuplicateHandle(SandboxNative.GetCurrentProcess(), section, worker.Process.Handle, out var handle, SandboxNative.FileMapRead, false, 0));
         var sw = Stopwatch.StartNew();
         var error = Assert.Throws<WorkerLostException>(() => worker.Request(new OpenRequest(handle, 1 << 20, Array.Empty<byte[]>()), WorkerResponse.ReadOpened, CancellationToken.None));

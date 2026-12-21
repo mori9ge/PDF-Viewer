@@ -208,7 +208,7 @@ internal static partial class SandboxNative
 
     [LibraryImport(Kernel32, SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    public static partial SafeFileHandle CreateFileMappingW(IntPtr file, IntPtr attributes, uint protection, uint sizeHigh, uint sizeLow, IntPtr name);
+    public static unsafe partial SafeFileHandle CreateFileMappingW(IntPtr file, SecurityAttributes* attributes, uint protection, uint sizeHigh, uint sizeLow, IntPtr name);
 
     [LibraryImport(Kernel32, SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

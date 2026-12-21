@@ -112,7 +112,7 @@ Velopack**, und ein Werkzeug für den Release-Workflow.
 
 Nachprüfung 2026-12-19 (alle Dateien eines Release, README Entscheidung 154): **keine neue Abhängigkeit, aber fehlende
 Hinweise ergänzt.** Geprüft wurde jede Datei im ZIP, im Vollpaket und im Setup, auch Fremdcode *innerhalb* der Dateien.
-- **.NET in `PdfViewer.exe`:** Das .NET SDK erzeugt die EXE aus seinem Startprogramm (apphost, MIT). Auch ohne
+- **.NET in `PdfViewer.exe` und `PdfViewer.Worker.exe`:** Das .NET SDK erzeugt beide EXE aus seinem Startprogramm (apphost, MIT). Auch ohne
   mitgelieferte Laufzeit wird damit .NET-Code weitergegeben. Neu: `licenses/dotnet/`.
 - **CppSharp in `PDFiumCore.dll`** (MIT): sieben Quelldateien der CppSharp-Laufzeit sind einkompiliert. Neu: `licenses/cppsharp/`.
 - **Rust-Bibliotheken in Velopacks `Update.exe`, Setup und Stub:** 222 Bibliotheken samt Standardbibliothek, alle permissiv.
@@ -140,7 +140,7 @@ Hinweise ergänzt.** Geprüft wurde jede Datei im ZIP, im Vollpaket und im Setup
 | bblanchon.PDFium.macOS | 157.0.8100 | Apache-2.0 | https://github.com/bblanchon/pdfium-binaries | transitiv über PDFiumCore; Dateien werden nicht mitgeliefert (`Directory.Build.targets`, Entscheidung 106) |
 | PDFium (in `pdfium.dll`) | 157.0.8100.0 (`chromium/8100`) | BSD-3-Clause (Teile Apache-2.0) | https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8100/LICENSE | nativ |
 | Velopack | 1.2.161 | MIT | https://github.com/velopack/velopack | direkt, nur App-Projekt (`Velopack.dll`, Installer und Updates); für `net10.0` ohne weitere Pakete; enthält Code von vbAccelerator und aus den Reactive Extensions (Apache-2.0) |
-| .NET-Startprogramm (apphost in `PdfViewer.exe`) | 10.0 | MIT | https://github.com/dotnet/runtime | kommt mit dem .NET SDK; die Laufzeit selbst wird nicht mitgeliefert |
+| .NET-Startprogramm (apphost in `PdfViewer.exe` und `PdfViewer.Worker.exe`) | 10.0 | MIT | https://github.com/dotnet/runtime | kommt mit dem .NET SDK; die Laufzeit selbst wird nicht mitgeliefert |
 | CppSharp-Laufzeit (Teile in `PDFiumCore.dll`) | Commit `87dd4352d11c` | MIT | https://github.com/mono/CppSharp | einkompiliert |
 | Velopack `Update.exe`, Setup, Stub (aus vpk 1.2.161) | 1.2.161 | MIT (Rust-Bibliotheken: `licenses/velopack/rust-libraries.txt`; WebView2 Loader: BSD-3-Clause) | https://github.com/velopack/velopack | nativ, nur in der Installation und im Setup, nicht im ZIP |
 

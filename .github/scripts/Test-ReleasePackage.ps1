@@ -5,7 +5,7 @@
 .DESCRIPTION
   Läuft im Workflow release.yml direkt nach Pack-Release.ps1 und lokal über samples/Test-Package.ps1. Erwartet:
   Setup, Vollpaket und Release-Index des Kanals "win", kein portables ZIP von Velopack. Das Vollpaket enthält genau die
-  Dateien aus "dotnet publish" (ohne .pdb), darunter PdfViewer.exe, pdfium.dll, Velopack.dll, LICENSE,
+  Dateien aus "dotnet publish" (ohne .pdb), darunter PdfViewer.exe, den Leseprozess PdfViewer.Worker.exe (er muss starten), pdfium.dll, Velopack.dll, LICENSE,
   THIRD-PARTY-LICENSES.md und den Ordner licenses mit denselben Dateien wie im Repository; keine PDFs, keine Beispiele,
   keine PDFium-Dateien für Linux oder macOS. Bricht beim ersten Fehler mit Meldung und Exit-Code 1 ab.
 
@@ -78,8 +78,20 @@ $vpkFiles = @('sq.version', 'Squirrel.exe', "$packId`_ExecutionStub.exe")
 $added = @($packaged | Where-Object { $published -notcontains $_ -and $vpkFiles -notcontains $_ })
 if ($added.Count -gt 0) { $failures.Add("Unerwartete Dateien im Vollpaket: $($added -join ', ')") }
 
-foreach ($required in @('PdfViewer.exe', 'PdfViewer.dll', 'pdfium.dll', 'Velopack.dll', 'LICENSE', 'THIRD-PARTY-LICENSES.md', 'licenses/README.md', 'sq.version')) {
+# PdfViewer.Worker: without it the program opens no file at all (decision 169); the list is WorkerFiles.Names, compared by
+# SandboxPackageTests.
+$worker = @('PdfViewer.Worker.exe', 'PdfViewer.Worker.dll', 'PdfViewer.Worker.deps.json', 'PdfViewer.Worker.runtimeconfig.json', 'PdfViewer.Core.dll', 'PdfViewer.Pdfium.dll', 'PDFiumCore.dll')
+foreach ($required in @('PdfViewer.exe', 'PdfViewer.dll', 'pdfium.dll', 'Velopack.dll', 'LICENSE', 'THIRD-PARTY-LICENSES.md', 'licenses/README.md', 'sq.version') + $worker) {
     if ($packaged -notcontains $required) { $failures.Add("$required fehlt im Vollpaket.") }
+}
+
+# The worker has the version of the program and starts: without its two pipes it ends at once with its own exit code 20.
+$workerExe = Join-Path $PublishDir 'PdfViewer.Worker.exe'
+if (Test-Path $workerExe) {
+    $workerVersion = (Get-Item $workerExe).VersionInfo.ProductVersion
+    if ($workerVersion -ne $Version) { $failures.Add("PdfViewer.Worker.exe hat Version $workerVersion statt $Version.") }
+    $started = Start-Process $workerExe -PassThru -Wait
+    if ($started.ExitCode -ne 20) { $failures.Add("PdfViewer.Worker.exe startet nicht (Exit-Code $($started.ExitCode) statt 20).") }
 }
 
 $licenses = @(Get-RelativeFiles (Join-Path $root 'licenses') | ForEach-Object { "licenses/$_" })

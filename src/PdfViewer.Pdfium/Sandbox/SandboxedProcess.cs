@@ -81,23 +81,37 @@ internal sealed class SandboxedProcess : IDisposable
     /// <summary>What the other process writes.</summary>
     public AnonymousPipeServerStream Output { get; }
 
-    /// <summary>Most private memory it used so far, in bytes.</summary>
-    public unsafe long PeakMemory
+    // The members below may run while another thread closes the document and disposes the process: then they do nothing. An
+    // exception there would hit a thread of its own (reader, timer) and end the app.
+
+    /// <summary>Most private memory it used so far, in bytes; 0 if that is no longer known.</summary>
+    public long PeakMemory => WhileOpen(ReadPeakMemory, 0);
+
+    private unsafe long ReadPeakMemory()
     {
-        get
-        {
-            SandboxNative.ExtendedLimitInformation info;
-            return !_job.IsClosed && SandboxNative.QueryInformationJobObject(_job, SandboxNative.JobExtendedLimitInformation, &info, sizeof(SandboxNative.ExtendedLimitInformation), IntPtr.Zero)
-                ? (long)info.PeakProcessMemoryUsed
-                : 0;
-        }
+        SandboxNative.ExtendedLimitInformation info;
+        return SandboxNative.QueryInformationJobObject(_job, SandboxNative.JobExtendedLimitInformation, &info, sizeof(SandboxNative.ExtendedLimitInformation), IntPtr.Zero)
+            ? (long)info.PeakProcessMemoryUsed
+            : 0;
     }
 
     public long MemoryLimit => _memoryLimit;
 
     /// <summary>The exit code, or null while it runs after waiting up to <paramref name="wait"/>.</summary>
-    public int? ExitCode(TimeSpan wait) =>
-        !Handle.IsClosed && SandboxNative.WaitForSingleObject(Handle, (uint)wait.TotalMilliseconds) == SandboxNative.WaitObject0 && SandboxNative.GetExitCodeProcess(Handle, out var code) ? (int)code : null;
+    public int? ExitCode(TimeSpan wait) => WhileOpen<int?>(
+        () => SandboxNative.WaitForSingleObject(Handle, (uint)wait.TotalMilliseconds) == SandboxNative.WaitObject0 && SandboxNative.GetExitCodeProcess(Handle, out var code) ? (int)code : null, null);
+
+    private static T WhileOpen<T>(Func<T> read, T closed)
+    {
+        try
+        {
+            return read();
+        }
+        catch (ObjectDisposedException)
+        {
+            return closed;
+        }
+    }
 
     /// <exception cref="SandboxStartException">The process could not be started with all restrictions.</exception>
     public static SandboxedProcess Start(SandboxStartInfo info)
@@ -115,7 +129,8 @@ internal sealed class SandboxedProcess : IDisposable
 
     private static unsafe SandboxedProcess StartCore(SandboxStartInfo info, SecurityIdentifier container)
     {
-        var user = WindowsIdentity.GetCurrent().User?.Value ?? throw new SandboxStartException("current user", 0);
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User?.Value ?? throw new SandboxStartException("current user", 0);
         AnonymousPipeServerStream? input = null, output = null;
         SafeFileHandle? job = null;
         IntPtr attributes = IntPtr.Zero, processAccess = IntPtr.Zero;
@@ -291,13 +306,7 @@ internal sealed class SandboxedProcess : IDisposable
     }
 
     /// <summary>Ends the process at once. It holds nothing worth saving.</summary>
-    public void Kill()
-    {
-        if (!_job.IsClosed)
-        {
-            SandboxNative.TerminateJobObject(_job, WorkerExit.Killed);
-        }
-    }
+    public void Kill() => WhileOpen(() => SandboxNative.TerminateJobObject(_job, WorkerExit.Killed), false);
 
     public void Dispose()
     {

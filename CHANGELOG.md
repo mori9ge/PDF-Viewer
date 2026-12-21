@@ -14,12 +14,17 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   allen Fenstern und Tabs, auch wenn sich der App-Modus von Windows ändert. PDF-Seiten, Miniaturen, Druck und gespeicherte Dateien
   bleiben unverändert. Steht Windows auf „Dunkel“, startet das Programm nach dem Update dunkel.
 - **Kontrastdesigns:** Ist in Windows ein Kontrastdesign eingeschaltet, nimmt das Programm dessen Farben an.
+- **PDF-Dateien werden abgeschottet gelesen:** Jedes Dokument öffnet ein eigener Leseprozess (`PdfViewer.Worker.exe`), der weder ins Netz noch an
+  Ihre Dateien kommt. Nutzt eine präparierte PDF beim Ansehen eine Lücke aus, erreicht sie nur diesen Prozess. Speichern, Extrahieren und Drucken folgen in
+  einer späteren Version.
 - **„Neu laden“ statt Absturz:** Bringt eine beschädigte PDF den Leseprozess zum Absturz, läuft das Programm weiter. Der Tab zeigt die Ursache und
   „Neu laden“; Ihre Änderungen und alle anderen Tabs bleiben erhalten.
 
 ### Geändert
 
 - Meldungen und Rückfragen erscheinen im Aussehen des Programms statt als Meldungsfenster von Windows.
+- Im Task-Manager erscheint je offenem Dokument ein „PDF-Viewer Leseprozess“. Er endet mit dem Schließen des Tabs. Das Öffnen dauert dadurch
+  rund eine Zehntelsekunde länger.
 - Ausgewählte Eingabefelder haben keinen blauen Balken mehr, die Seitenvorschau in der Seitenleiste keinen gestrichelten Rahmen.
 
 ### Behoben
@@ -28,6 +33,9 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   Lücke. Markieren, Kopieren und Suchen liefern das richtige Zeichen, die Suche nach „§ 433“ findet die Stelle. Angaben wie
   „SS 2026“ und „S. 12“ bleiben, wie sie sind; im Zweifel ändert das Programm nichts. Die PDF-Datei wird nicht verändert.
 - „Datei öffnen“ im leeren Fenster ist auf der blauen Schaltfläche besser lesbar.
+- Eine ungültige Internetadresse in einer PDF macht nicht mehr alle Links ihrer Seite unbrauchbar.
+- Das Programm reagiert wieder, wenn ein anderes Programm die Zwischenablage gerade belegt oder Windows gesperrt ist. Vorher konnte
+  das Fenster so lange stehen bleiben.
 
 ## [1.1.3] - 2026-12-21
 
