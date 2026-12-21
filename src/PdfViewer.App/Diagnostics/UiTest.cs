@@ -37,6 +37,10 @@ internal sealed partial class UiTest
     public static async Task<int> RunAsync(string pdfPath, string outDir, string? secondPdf)
     {
         Directory.CreateDirectory(outDir);
+
+        // Always the same look, whatever mode Windows is in (in memory only, never written).
+        Settings.SettingsService.Current.Appearance = PdfViewer.Core.Theming.AppearanceMode.Light;
+        Theme.ThemeService.Refresh();
         var window = new MainWindow
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
