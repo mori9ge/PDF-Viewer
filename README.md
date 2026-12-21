@@ -34,7 +34,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   (Klassifikation pro Zeichen, eigene Textströme je Orientierung, Entscheidungen 23/24).
 - Gescannte Seiten mit OCR-Textebene: Die eingebaute Windows-OCR liest die Seite neu und ersetzt die meist
   lückenhafte und fehlerhafte Textebene der Datei. Die ganze Seite lässt sich ohne Lücken markieren und kopieren
-  (Entscheidung 33).
+  (Entscheidung 33). Paragrafenzeichen, die Texterkennungen als „S“, „SS“ oder „5“ lesen oder auslassen, stellt die App wieder her
+  (Entscheidungen 156, 157).
 - Mehrspaltiger Text (Zeitungsspalten, Tabellen mit Fließtext in schmalen Spalten): Auswahl und Kopieren folgen den
   Spalten, Spalte für Spalte von oben nach unten (Entscheidung 102).
 - Seitenleiste (F9) mit virtualisierten Miniaturen in drei Größen oder dem Inhaltsverzeichnis der PDF (Umschalter oben in
@@ -72,6 +73,7 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   zurück); Links bleiben beim Speichern, Umsortieren und Drehen erhalten.
 - Ruhige, einheitliche Oberfläche nach Windows 11 (Fluent): zentrale Design-Tokens für Farben, Schrift, Abstände und
   Radien, gleicher Aufbau aller Dialoge, Kontrast nach WCAG AA, scharf bei jeder Skalierung (Abschnitt „Gestaltung“).
+- Helles und dunkles Design, umschaltbar im Betrieb oder wie Windows; Kontrastdesigns von Windows haben Vorrang (Entscheidungen 158–160).
 - „Über PDF-Viewer“ mit Version, Copyright, den Pflichthinweisen (FreeType, IJG, vbAccelerator, Windows SDK) und den Originaltexten aller
   Lizenzen von Drittanbietern in der App (Entscheidung 106).
 - Installer ohne Administratorrechte (`PDF-Viewer-win-Setup.exe` an jedem Release, Velopack): Installation für den
@@ -141,6 +143,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
 │             TextLayoutOptions                                                               │
 │             ReadingFrame · PageTextCache · PageTextDiagnostics · OcrTextMerger · OcrWord     │
 │             OcrGapFinder (zweiter OCR-Durchgang) · ParagraphDetector (Absätze beim Kopieren) │
+│             SectionSignRules · SectionSignCorrector · UnreadSignFinder („§“ in Scans)        │
+│ Theming     AppearanceMode · ThemeResolver (Einstellung, Windows, hoher Kontrast)           │
 │ Selection   SelectionModel · SelectionText · TextPosition · PageSelection                   │
 │ Search      SearchController (Popup-Logik) · SearchService · ISearchTextSource              │
 │             PageTextSearchSource · SearchablePageText · SearchNormalizer · SearchResults    │
@@ -1060,13 +1064,18 @@ PNG-Datei behandelt. Diagnose: `PDFVIEWER_DROP_LOG=1`, Zeilen `drop:` im Log.
 
 ## Gestaltung
 
-Die Oberfläche rund um das Dokument folgt Windows 11 (Fluent), hell, ruhig und einheitlich (Phase M7, Entscheidung 99).
+Die Oberfläche rund um das Dokument folgt Windows 11 (Fluent), hell oder dunkel, ruhig und einheitlich (Phase M7, Entscheidung 99).
 Alle Farben, Schriften, Schriftgrößen, Abstände (4/8-px-Raster), Eckenradien und Rahmen stehen an **einer** Stelle:
 `src/PdfViewer.App/Theme/DesignTokens.cs`. `ThemeResources` legt sie unter festen Schlüsseln (`ThemeKeys`, z. B.
 `Brush.Accent`) als Ressourcen an, `Theme/Controls.xaml` gestaltet daraus Schaltflächen, Felder, Umschalter, Listen,
 Baum, Menüs, Tooltips und Scrollleisten. Selbst gezeichnete Bereiche (Hauptansicht, Miniaturen, Druckvorschau) nehmen
-die eingefrorenen Pinsel der Tokens. Ein Dunkelmodus ist ein zweiter Satz dieser Werte; die Steuerelemente beziehen
-alles dynamisch.
+die eingefrorenen Pinsel der Tokens. Die Farben der Oberfläche stehen je Design in `Theme/ThemePalette.cs` (Hell, Dunkel, hoher
+Kontrast); die Steuerelemente beziehen alles dynamisch.
+
+**Erscheinungsbild** (Einstellungen → Anzeige, Entscheidungen 158–160): „Wie Windows“ (Standard) folgt dem App-Modus von Windows, auch wenn
+er sich bei offener App ändert; „Hell“ und „Dunkel“ gelten fest. Die Änderung wirkt sofort in allen Fenstern und Tabs, ohne den
+Zustand der Dokumente zu berühren. PDF-Seiten, Miniaturen, Druck und Export bleiben unverändert. Ein Kontrastdesign von
+Windows hat immer Vorrang. Die Werte unten gelten für das helle Design.
 
 - **Farben:** neutrale Flächen (Kopfzeile `#F3F3F3`, Werkzeugleiste/Seitenleiste `#F9F9F9`, Karten und Dialoge weiß,
   hinter den Seiten `#E4E5E7`), eine Akzentfarbe (`#005FB8`) für Primärschaltflächen, Fokus, aktuelle Seite und Auswahl,
@@ -2084,6 +2093,31 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
 8. **Nach dem Beenden sofort wieder starten**, während das Update noch läuft: Die App startet spätestens beim zweiten
    Versuch, nichts ist beschädigt (Bekannte Einschränkungen).
 9. **ZIP und Debug-Build:** keine Suche, keine Meldung in der Statusleiste, die Schaltfläche ist gesperrt.
+
+## Manuelle Prüfung: Paragrafenzeichen und Erscheinungsbild
+
+Unter Windows zu prüfen (Entscheidungen 156–160). Beispiel: `samples/section-scan.pdf` aus `New-SamplePdfs.ps1`, dazu wenn
+vorhanden ein eigener Scan mit Textebene.
+
+**Paragrafenzeichen**
+
+1. Scan mit „§§“ öffnen, ein bis zwei Sekunden warten (Texterkennung), eine Zeile markieren, kopieren und in einen Editor einfügen:
+   „§“ und „§§“ stimmen.
+2. Strg+F, „§ 433“ suchen: Die Stelle wird gefunden, die Markierung liegt genau auf „§ 433“.
+3. „SS 2026“ und „S. 12“ markieren und kopieren: beide bleiben unverändert.
+
+**Erscheinungsbild**
+
+4. Einstellungen → Anzeige → „Erscheinungsbild“: Hell, Dunkel, Wie Windows nacheinander wählen, mit zwei Fenstern und mehreren Tabs. Alles
+   wechselt sofort, auch die Titelleisten; Seite, Zoom, Auswahl und ungespeicherte Änderungen bleiben.
+5. „Wie Windows“ wählen und bei offener App in Windows-Einstellungen → Personalisierung → Farben den App-Modus wechseln: Die App
+   folgt ohne Neustart.
+6. Dunkel: Menü, Werkzeugleiste mit „…“, Tabs, Suche, Inhaltsverzeichnis, Stift- und Textmarker-Auswahl, Tooltips, alle Dialoge, „Über“ und
+   die Druckvorschau ansehen: alles lesbar, Fokusrahmen beim Durchgehen mit Tab sichtbar. PDF-Seiten und Miniaturen sind hell.
+7. Dunkel: eine Seite drucken („Microsoft Print to PDF“) und ein Dokument speichern: Ergebnis wie im hellen Design.
+8. Windows-Einstellungen → Barrierefreiheit → Kontrastdesigns: ein Design einschalten. Die App nimmt dessen Farben an, bleibt
+   bedienbar, Seiten haben einen Rand; nach dem Ausschalten gilt wieder die Einstellung.
+9. Falls vorhanden, Windows 10 vor Version 2004: Das dunkle Design funktioniert, die Titelleiste ist dunkel oder bleibt hell.
 
 ## Entscheidungen
 
@@ -6531,6 +6565,38 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      - **Tests:** `ThemeResolverTests`, `DesignTokenTests` (WCAG AA für Hell und Dunkel, deaktivierter Text im dunklen Design ab 3:1,
        die vier Kontrastdesigns von Windows 11).
 
+159. **Umschalten zur Laufzeit.** Eine Änderung in den Einstellungen oder in Windows wirkt sofort in allen Fenstern und Tabs.
+     - **Weg:** Die Farben bilden ein eigenes Ressourcen-Wörterbuch der Anwendung, `ThemeResources.Apply` tauscht es in einem Schritt aus.
+       Jedes Element mit dynamischem Verweis folgt von selbst, auch in Fenstern, die später entstehen oder aus einem gezogenen
+       Tab. Selbst gezeichnete Bereiche haben einen Verweis auf die Palette (`ThemeResources.Follow`) und zeichnen sich dann neu;
+       Kacheln und Miniaturen bleiben im Cache.
+     - **„Wie Windows“ live:** `ThemeService` hört auf `SystemEvents.UserPreferenceChanged` und liest App-Modus und hohen Kontrast neu,
+       gebündelt und nachdem WPF die Systemfarben übernommen hat.
+     - **Kein Speicherleck:** Statische Ereignisse halten ihre Abonnenten am Leben. Deshalb abonniert nur der statische
+       `ThemeService`, einmal je Prozess, und meldet sich beim Beenden ab. Fenster und Steuerelemente abonnieren nichts.
+     - **Zustand:** Ausgetauscht werden nur Farben, kein Element entsteht neu. Zoom, Position, Auswahl, ungespeicherte
+       Änderungen und Undo bleiben.
+     - **Gemessen** (UI-Szenario „theme“, 2 Fenster, 500 Seiten): 28 bis 50 ms bis zum nächsten Bild, 240 ms mit zwei weiteren
+       Testläufen daneben; Zeichnen der Hauptansicht danach 0,1 ms.
+     - **Tests:** `ThemeSwitchTests` (echte Windows-Nachricht nur an den eigenen Prozess, Titelleiste, geschlossene Fenster werden
+       freigegeben), UI-Szenario „theme“ (zwei Tabs, zwei Fenster, neues und herausgezogenes Fenster, Zustand, Seitenpixel).
+160. **Dunkle Oberfläche vollständig.**
+     - **Titelleiste (`TitleBar`):** Attribut 20 des Desktop Window Manager, vor Windows 10 2004 Attribut 19. Kennt Windows beide nicht,
+       bleibt die Titelleiste hell, ohne Fehler. In hohem Kontrast zeichnet Windows sie selbst.
+     - **Meldungen im Aufbau der App:** Meldungsfenster von Windows kennen kein dunkles Design. `MessageDialog` und `ConfirmDialog` ersetzen
+       sie, mit gleichem Text, gleicher Vorgabe und dem Windows-Ton. Nur die Meldung über einen unerwarteten Fehler bleibt ein
+       Meldungsfenster: Sie muss auch erscheinen, wenn die Oberfläche selbst defekt ist.
+     - **Seiten bleiben hell:** Hauptansicht, Miniaturen, Druckvorschau, Druck und Export sind unverändert; nur der Hintergrund um
+       die Seiten wechselt. Editoren auf der Seite (Formularfelder, Text-Boxen) gehören zur Seite und bleiben hell.
+     - **Gefunden beim Prüfen der echten Elemente:** `Label` und die Ecke zwischen zwei Bildlaufleisten nahmen Systemfarben, die Stiftfarbe
+       Schwarz verschwand auf der dunklen Werkzeugleiste (jetzt mit Umriss). Im leeren Fenster stand „Datei öffnen“ auch im
+       hellen Design dunkel auf der Akzentfarbe (2,7:1), jetzt weiß.
+     - **Hoher Kontrast:** Seiten und Miniaturen bekommen einen Rand, weil Papier und Hintergrund dort gleich hell sein können.
+     - **Tests:** Das UI-Szenario „design“ läuft hell und dunkel. Es vergleicht bei jedem sichtbaren Text die Farbe mit dem, was
+       wirklich dahinter liegt (4,5:1, Symbole 3:1), in Fenstern, Dialogen, Menüs, Popups und Druckdialog.
+     - **Helles Design unverändert:** 18 Aufnahmen des Szenarios „design“ gegen den Stand davor: 13 pixelgleich, fünf weichen nur an der
+       Ecke der Bildlaufleisten, in der Farbe von zwei Beschriftungen und durch die neue Karte „Erscheinungsbild“ ab.
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten
@@ -6570,6 +6636,9 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
   eindeutig sind (Entscheidung 157), sonst bleibt „S“, „5“ oder eine Lücke. OCR-Wörter haben nur Wortboxen
   (Zeichen gleichmäßig verteilt), die Markierung innerhalb eines Worts ist daher nur ungefähr. Ohne installierte
   OCR-Sprache in Windows bleibt die Textebene der Datei.
+- Dunkles Design (Entscheidung 160): Dateiauswahl von Windows, Einstellungsdialoge der Druckertreiber und die Meldung über einen unerwarteten
+  Fehler zeichnet Windows; sie folgen dem Modus von Windows, nicht der Einstellung der App. Vor Windows 10 1809 bleibt die
+  Titelleiste hell. Seiten werden nicht invertiert.
 - Beim Speichern gehen Lesezeichen, Anhänge, benannte Ziele, XMP-Metadaten und eine Verschlüsselung verloren
   (Entscheidung 29); bei einem Formular, das ausfüllbar bleibt, und beim Speichern eines vollständigen Dokuments (alle
   Seiten genau einer Datei, beliebig umsortiert und gedreht) bleibt alles außer der Verschlüsselung erhalten
