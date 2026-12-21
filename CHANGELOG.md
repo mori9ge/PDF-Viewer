@@ -8,6 +8,17 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Fenster bei neuen Updates:** Ist ein Update heruntergeladen, fragt ein Fenster „Beenden und jetzt updaten“ oder
+  „Später erinnern“. Es wartet, bis nichts ungespeichert ist und gerade niemand tippt. „Beenden und jetzt updaten“ schließt
+  PDF-Viewer, installiert das Update und startet neu.
+
+### Geändert
+
+- Nach „Später erinnern“ wird das Update nicht mehr von selbst beim Beenden installiert. Es bleibt unten rechts in der
+  Statusleiste („Jetzt neu starten“), und beim nächsten Start erscheint das Fenster wieder.
+
 ## [1.1.2] - 2026-12-21
 
 ### Hinzugefügt

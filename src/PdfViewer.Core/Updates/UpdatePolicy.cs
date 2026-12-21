@@ -24,6 +24,9 @@ public sealed record UpdateSituation
     /// <summary>An update is downloaded and checked.</summary>
     public bool UpdateReady { get; init; }
 
+    /// <summary>What the user said to the ready update since the start of the program (decision 157).</summary>
+    public UpdateAnswer Answer { get; init; }
+
     /// <summary>The last window has closed, after its question about unsaved documents.</summary>
     public bool Exiting { get; init; }
 
@@ -35,6 +38,19 @@ public sealed record UpdateSituation
 
     /// <summary>Windows signs out or shuts down: no time to replace the program safely.</summary>
     public bool SessionEnding { get; init; }
+}
+
+/// <summary>The user's answer to the question about a ready update (decision 157); kept until the program ends, never saved.</summary>
+public enum UpdateAnswer
+{
+    /// <summary>Not asked yet.</summary>
+    None,
+
+    /// <summary>"Später erinnern": not installed at the end either, so the next start can ask again.</summary>
+    Later,
+
+    /// <summary>"Beenden und jetzt updaten", or the restart button in the status bar.</summary>
+    Now,
 }
 
 /// <summary>What may happen with a downloaded update.</summary>
@@ -49,12 +65,13 @@ public enum UpdateAction
     /// <summary>Install when the program ends (while it runs: wait; when it is ending: now).</summary>
     ApplyOnExit,
 
-    /// <summary>The program ends, but installing would be unsafe: keep the package for the next time.</summary>
+    /// <summary>Not at this end of the program, because it would be unsafe or the user said "Später erinnern": keep the package for the next start.</summary>
     Postpone,
 }
 
 /// <summary>The verdict of <see cref="UpdatePolicy"/>.</summary>
-public readonly record struct UpdateDecision(bool MayCheck, UpdateAction Action);
+/// <param name="Offer">The question about the update may appear now: not answered yet, and no work in danger (decision 157).</param>
+public readonly record struct UpdateDecision(bool MayCheck, UpdateAction Action, bool Offer = false);
 
 /// <summary>
 /// When the app looks for updates and when it installs one (decision 150): pure logic without Velopack. Two rules stand
@@ -75,14 +92,19 @@ public static class UpdatePolicy
 
         // With an update ready there is nothing to look for; the next version is found after this one is installed.
         var mayCheck = (situation.AutomaticCheck || situation.CheckRequested) && !situation.UpdateReady && !situation.Exiting;
-        return new UpdateDecision(mayCheck, situation.UpdateReady ? Apply(situation) : UpdateAction.None);
+        var action = situation.UpdateReady ? Apply(situation) : UpdateAction.None;
+        return new UpdateDecision(mayCheck, action, Offer: action == UpdateAction.ApplyNow && situation.Answer == UpdateAnswer.None);
     }
 
     private static UpdateAction Apply(UpdateSituation situation)
     {
         var safe = situation is { UnsavedDocuments: 0, RunningTasks: 0, DialogOpen: false, OtherInstance: false, SessionEnding: false };
-        return situation.Exiting
-            ? safe ? UpdateAction.ApplyOnExit : UpdateAction.Postpone
-            : safe ? UpdateAction.ApplyNow : UpdateAction.ApplyOnExit;
+        if (safe && !situation.Exiting)
+        {
+            return UpdateAction.ApplyNow;
+        }
+
+        // "Später erinnern" keeps the package beyond the end, otherwise the next start would have nothing to ask about.
+        return situation.Answer == UpdateAnswer.Later || (situation.Exiting && !safe) ? UpdateAction.Postpone : UpdateAction.ApplyOnExit;
     }
 }

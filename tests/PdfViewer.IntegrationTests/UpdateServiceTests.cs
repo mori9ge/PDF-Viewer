@@ -173,6 +173,36 @@ public sealed class UpdateServiceTests
         Assert.False(client.Restart);
     }
 
+    /// <summary>Decision 157: the answer belongs to one run of the program; the package waits for the next one.</summary>
+    [Fact]
+    public async Task Remind_me_later_keeps_the_package_and_the_next_start_asks_again()
+    {
+        var client = new FakeClient { Pending = "1.1.1" };
+        using (var service = new UpdateService(client, a => a()))
+        {
+            service.SetAnswer(UpdateAnswer.Later);
+            Assert.Same(UpdateStatus.Initial, service.Status); // nothing ready, nothing to answer
+
+            service.Start();
+            await Until(() => service.Status.Phase == UpdatePhase.Ready);
+            Assert.True(service.Decide(new UpdateSituation()).Offer);
+
+            service.SetAnswer(UpdateAnswer.Later);
+            Assert.False(service.Decide(new UpdateSituation()).Offer);
+            Assert.False(service.Finish(new UpdateSituation(), restart: false, Patience));
+            Assert.Equal(0, client.Installations);
+        }
+
+        using var next = new UpdateService(client, a => a());
+        next.Start();
+        await Until(() => next.Status.Phase == UpdatePhase.Ready);
+        Assert.True(next.Decide(new UpdateSituation()).Offer);
+
+        next.SetAnswer(UpdateAnswer.Now);
+        Assert.True(next.Finish(new UpdateSituation(), restart: true, Patience));
+        Assert.True(client.Restart);
+    }
+
     [Fact]
     public async Task Automatic_checks_keep_the_rhythm_and_wait_longer_after_errors()
     {

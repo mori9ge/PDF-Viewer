@@ -78,7 +78,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   Benutzer, Eintrag im Startmenü, wählbar als Standard-App für PDF-Dateien, Deinstallation über die
   Windows-Einstellungen (Entscheidungen 143–149, „Release veröffentlichen“). Das ZIP läuft weiter ohne Installation.
 - Automatische Updates der installierten Version (Entscheidungen 150–152, „Updates“): Suche und Download im Hintergrund,
-  Installation erst beim Beenden oder auf Klick, nie während ungespeicherter Arbeit; abschaltbar.
+  dann ein Fenster „Beenden und jetzt updaten“ oder „Später erinnern“ (Entscheidung 157), nie während ungespeicherter
+  Arbeit; abschaltbar.
 - Debug-Overlay (F12), Textdiagnose (F4) und Performance-Log.
 
 ## Architektur
@@ -1423,12 +1424,17 @@ womit PDFs geöffnet werden sollen. Das ZIP und selbst gebaute Versionen melden 
 
 ### Updates
 
-Nur die mit dem Setup installierte Version aktualisiert sich (Entscheidungen 150–152); das ZIP und selbst gebaute Versionen
+Nur die mit dem Setup installierte Version aktualisiert sich (Entscheidungen 150–152, 157); das ZIP und selbst gebaute Versionen
 suchen nie.
 
 - **Automatisch:** 30 Sekunden nach dem Start und danach alle sechs Stunden. Ein gefundenes Update wird im Hintergrund
-  geladen; rechts in der Statusleiste steht dann „Update bereit, wird beim Beenden installiert“. „Jetzt neu starten“
+  geladen; dann erscheint das Fenster „Update verfügbar“. Es wartet, solange etwas ungespeichert ist, läuft oder auf eine
+  Antwort wartet, der Cursor in einem Textfeld steht oder ein anderes Programm im Vordergrund ist.
+- **„Beenden und jetzt updaten“:** schließt PDF-Viewer, installiert das Update und startet neu.
+- **„Später erinnern“** (auch Esc und Schließen): Das Update bleibt rechts in der Statusleiste („Update bereit“, „Jetzt neu
+  starten“), beim Beenden wird nichts installiert, und beim nächsten Start fragt das Fenster wieder. „Jetzt neu starten“
   erscheint nur, solange in keinem Fenster etwas ungespeichert ist, läuft oder auf eine Antwort wartet.
+- **Ohne Antwort**, weil das Fenster noch nicht erscheinen konnte: „Update bereit, wird beim Beenden installiert“.
 - **Von Hand:** Menü → „Einstellungen“ → „Allgemein“ → „Jetzt nach Updates suchen“. Dort lässt sich auch „Automatisch nach
   Updates suchen“ ausschalten.
 - **Quelle:** die [GitHub Releases](https://github.com/mori9ge/PDF-Viewer/releases) dieses Repositorys, ohne
@@ -1453,7 +1459,7 @@ Umgebungsvariablen, alle optional, gelesen beim Öffnen eines Dokuments:
 | `PDFVIEWER_MULTI_INSTANCE` | – | `1` | Einzelinstanz aus: jeder Start ist ein eigener Prozess (Entscheidung 64) |
 | `PDFVIEWER_INPUT_LOG` | – | `1` | nur Debug-Build: Eingabe-Diagnose, Rad-, Touchpad- und Touch-Nachrichten der Hauptansicht ins Log (Entscheidungen 66, 122) |
 | `PDFVIEWER_DROP_LOG` | – | `1` | nur Debug-Build: Drop-Diagnose, DragEnter/Over/Leave/Drop des Fensters ins Log (Entscheidungen 100, 122) |
-| `PDFVIEWER_FAKE_UPDATE` | – | `ready`, `none`, `error` | nur Debug-Build: Update-Hinweis mit einer erfundenen Quelle ausprobieren, lädt und installiert nichts (Entscheidung 151) |
+| `PDFVIEWER_FAKE_UPDATE` | – | `ready`, `pending`, `none`, `error` | nur Debug-Build: Update-Fenster und -Hinweis mit einer erfundenen Quelle ausprobieren, lädt und installiert nichts; `pending`: Update schon beim Start bereit (Entscheidungen 151, 157) |
 | `PDFVIEWER_INDEX_WORKERS` | Kerne/2, höchstens 4 | 1–8 | Seiten, die der Suchindex gleichzeitig auslegt; PDFium bleibt serialisiert (Entscheidung 71) |
 | `PDFVIEWER_PDFIUM_STRESS` | – | `1` | nur Integrationstests: PDFium-Stresstest ohne Sperre (kann den Testprozess beenden, Entscheidung 71) |
 
@@ -2068,16 +2074,19 @@ zeigt erst eine echte Installation:
    die App an, und sie löscht sie auch nicht.
 6. **ZIP und Debug-Build** starten: keiner dieser Schlüssel entsteht.
 
-**Updates** (Entscheidungen 150–152). Voraussetzung: Das Repository ist öffentlich, und beide Versionen sind Releases mit
+**Updates** (Entscheidungen 150–152, 157). Voraussetzung: Das Repository ist öffentlich, und beide Versionen sind Releases mit
 Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` starten (Hinweis nach gut 30 Sekunden oder über
-„Jetzt nach Updates suchen“).
+„Jetzt nach Updates suchen“) oder mit `PDFVIEWER_FAKE_UPDATE=pending` (Fenster gleich nach dem Start).
 
 1. **Gefunden:** Version 1.1.0 installieren, danach 1.1.1 veröffentlichen, die App neu starten. Nach etwa 30 Sekunden zeigt
-   die Statusleiste „Update wird heruntergeladen“, dann „Update bereit, wird beim Beenden installiert“. Kein Fenster, kein
-   Ton, die Eingabe bleibt, wo sie war; Scrollen und Zoomen laufen dabei flüssig.
+   die Statusleiste „Update wird heruntergeladen“, dann erscheint das Fenster „Update verfügbar“. Ist ein anderes Programm
+   im Vordergrund, steht der Cursor in einem Textfeld oder ist ein Menü offen, wartet es, bis das vorbei ist; Scrollen und
+   Zoomen laufen beim Herunterladen flüssig. Eingabetaste, Leertaste und Esc im Fenster updaten nie.
+   **„Später erinnern“:** Unten rechts steht „Update bereit“ mit „Jetzt neu starten“. Beenden installiert nichts, und beim
+   nächsten Start ist das Fenster wieder da. **„Beenden und jetzt updaten“:** wie „Jetzt neu starten“ (Punkt 4).
 2. **Mit ungespeichertem Dokument** (auch in einem anderen Fenster oder Tab): kein Neustart, kein „Jetzt neu starten“. Beim
-   Schließen kommt zuerst die gewohnte Rückfrage; „Abbrechen“ lässt alles offen und installiert nichts. Nach dem Schließen
-   wird installiert, beim nächsten Start nennt „Über PDF-Viewer“ 1.1.1.
+   Schließen kommt zuerst die gewohnte Rückfrage; „Abbrechen“ lässt alles offen und installiert nichts. Das Fenster
+   „Update verfügbar“ erscheint erst nach dem Speichern. Wurde noch nicht gefragt, wird nach dem Schließen installiert, beim nächsten Start nennt „Über PDF-Viewer“ 1.1.1.
 3. **Während Drucken oder Speichern** und bei offenem Dialog (Druckvorschau, Passwort): ebenfalls kein „Jetzt neu starten“.
 4. **Ohne offene Arbeit:** „Jetzt neu starten“ schließt alle Fenster, installiert und startet neu. Einstellungen,
    Suchindex und Dateizuordnung bleiben. Mit „zuletzt geöffnete Dateien wieder öffnen“ sind die Dateien aller Fenster wieder
@@ -6328,7 +6337,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      | nicht installiert (Debug-Build, ZIP) | nie | nie |
      | Programm läuft, nichts in Gefahr | Einstellung an oder Schaltfläche | darf auf Klick sofort installiert werden |
      | ungespeichertes Dokument, laufendes Speichern, Exportieren, Drucken oder Öffnen, offener Dialog, zweiter Prozess | wie oben | erst beim Beenden |
-     | Programm endet (nach der Schließen-Rückfrage) | nein | wird jetzt installiert |
+     | Programm endet (nach der Schließen-Rückfrage) | nein | wird jetzt installiert, außer nach „Später erinnern“ (Entscheidung 157) |
      | Programm endet, aber Windows meldet ab, ein zweiter Prozess läuft oder es gibt wider Erwarten noch Arbeit | nein | bleibt liegen, nächstes Mal |
 
      - **„Sofort“ heißt immer: nach einem Klick.** Von selbst startet das Programm nie neu. Im Zweifel gewinnt die Arbeit.
@@ -6343,10 +6352,10 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
        nach 12, dann 24 Stunden. Der Zeitpunkt der letzten Suche wird nicht gespeichert; jeder Programmstart sucht einmal.
        Geprüft sind auch Ruhezustand (sofort fällig) und eine zurückgestellte Uhr (nie länger als ein Takt). Liegt ein
        Update bereit, wird nicht weiter gesucht.
-     - **Tests** (`UpdatePolicyTests`): alle 2.304 Kombinationen der Eingaben gegen einzeln formulierte Regeln, darunter: bei
+     - **Tests** (`UpdatePolicyTests`): alle 6.912 Kombinationen der Eingaben gegen einzeln formulierte Regeln, darunter: bei
        ungespeicherten Dokumenten, laufender Arbeit oder offenem Dialog nie „sofort“.
 
-151. **Updates: Suche, Hinweis und Installation in der App (Phase V8).**
+151. **Updates: Suche, Hinweis und Installation in der App (Phase V8).** Ergänzt durch Entscheidung 157 (Fenster beim Start).
      - **Aufbau:** `UpdateService` (Zustand, Takt, Fehler; ohne Velopack) → `IUpdateClient` → `VelopackUpdateClient` in
        `Setup/` (`UpdateManager` mit `GithubSource`) oder ein Fake. `UpdateCenter` verbindet den Dienst mit den Fenstern.
        Gesucht wird nur in der Instanz, die Fenster und Pipe hat; mit `PDFVIEWER_MULTI_INSTANCE=1` gar nicht.
@@ -6374,7 +6383,7 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
      - **Fehler sind still:** keine Meldung, nur eine Zeile im Log mit Schritt, Ausnahmetyp und HTTP-Status
        („update: check failed: HttpRequestException (HTTP 403)“), dann ein längerer Abstand. Das Programm merkt davon nichts.
        Beim Beenden wartet es höchstens 2 s auf einen abgebrochenen Download.
-     - **Ausprobieren im Debug-Build:** `PDFVIEWER_FAKE_UPDATE=ready|none|error` ersetzt die Quelle durch einen Fake (Suche
+     - **Ausprobieren im Debug-Build:** `PDFVIEWER_FAKE_UPDATE=ready|pending|none|error` ersetzt die Quelle durch einen Fake (Suche
        1 s, „Download“ 5 s), der nichts lädt und nichts installiert.
      - **Tests:** `UpdateServiceTests` (Fake und eigene Uhr, kein Netz: gefunden, nichts gefunden, Fehler, abgebrochener und
        hängender Download, Takt, Einstellung; Installation genau dann, wenn die Regel sie erlaubt, über alle Kombinationen
@@ -6473,6 +6482,29 @@ Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` sta
        Diagnose-Startparameter fragen nicht (sie enden vorher), der UI-Test fotografiert den Dialog nur („design“).
      - **Weiterhin nicht im Code abbildbar:** die Freistellung Microsofts (Abschnitt 2.a(ii), letzter Punkt) ist eine Pflicht
        dessen, der das Programm weitergibt. Ob die Bedingungen rechtlich genügen, entscheidet kein Test.
+
+157. **Fenster „Update verfügbar“ beim Start.** Vorgabe des Nutzers: Ein neues Update meldet ein eigenes Fenster mit „Beenden
+     und jetzt updaten“ und „Später erinnern“; nach „Später“ bleibt der Hinweis unten rechts, und bei jedem neuen Start fragt
+     das Fenster wieder. Ändert Entscheidung 151 (bisher kein Fenster).
+     - **„Später“ gilt auch beim Beenden:** Bisher wurde ein bereites Update beim Beenden immer installiert; der nächste Start
+       hätte dann nichts mehr zu fragen. Nach „Später erinnern“ bleibt das Paket deshalb liegen (`UpdateAnswer.Later` →
+       `Postpone`), und die Texte versprechen die Installation beim Beenden nicht mehr. Folge: Wer immer „Später“ wählt,
+       bleibt bei seiner Version, und solange ein Paket bereitliegt, wird nicht nach einer noch neueren gesucht. Wer noch nicht
+       gefragt wurde, bekommt das Update weiter beim Beenden.
+     - **Einmal je Programmstart**, die Antwort wird nicht gespeichert. Eine weitere Datei im laufenden Programm (auch aus
+       dem Explorer) ist kein neuer Start.
+     - **„Beenden und jetzt updaten“** ist derselbe Weg wie „Jetzt neu starten“ (`UpdateCenter.TryRestart`), startet also danach
+       neu (Annahme) und entscheidet beim Klick neu. Kam inzwischen Arbeit dazu, sagt das eine Meldung, und installiert wird beim
+       Beenden.
+     - **Wann gefragt wird:** `UpdateDecision.Offer` (Core): nur wenn sofort installiert werden dürfte, sonst könnte die
+       Schaltfläche ihr Versprechen nicht halten. Dazu in der App (`UpdateCenter.OfferOwner`): nur über dem aktiven Fenster (nie
+       den Fokus eines anderen Programms nehmen, nie hinter einem minimierten Fenster warten), nicht bei Fokus in einem
+       Textfeld, gedrückter Maustaste oder offenem Menü. Solange die Frage aussteht, prüft ein Timer das jede Sekunde; ohne
+       bereites Update läuft er nicht.
+     - **Tasten:** Das Fenster erscheint ungefragt, eine Taste für etwas anderes darf das Programm nicht beenden. Deshalb hat
+       „Später erinnern“ den Fokus und Esc, und „Beenden und jetzt updaten“ trägt die Akzentfarbe, ohne `IsDefault` zu sein.
+     - **Tests:** `UpdatePolicyTests`, `UpdateServiceTests` (nächster Start fragt wieder), `UpdateHintTests` (Moment, beide
+       Antworten, echter modaler Dialog, dazwischengekommene Arbeit); Aufnahme `15b-update` im UI-Test „design“.
 
 ## Bekannte Einschränkungen
 
