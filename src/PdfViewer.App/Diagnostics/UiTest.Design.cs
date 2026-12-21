@@ -101,6 +101,7 @@ internal sealed partial class UiTest
             await CaptureDialogAsync(UnsavedChangesDialog.CreateForTest(OneChangedFile), dir, "13-ungespeichert");
             await CaptureDialogAsync(UnsavedChangesDialog.CreateForTest(ThreeChangedFiles), dir, "14-ungespeichert-mehrere");
             await CaptureDialogAsync(ConfirmDialog.CreateForTest("Passwortschutz geht verloren", "„geschuetzt.pdf“ ist passwortgeschützt. Gespeichert wird ohne Passwortschutz." + "\n\nOhne Passwortschutz speichern?"), dir, "15-rueckfrage");
+            await CaptureDialogAsync(Updates.UpdateDialog.CreateForTest("1.2.0", filesReturn: false), dir, "15b-update");
             await CaptureDialogAsync(AboutDialog.CreateForTest(), dir, "16-ueber", d =>
             {
                 var about = (AboutDialog)d;

@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using PdfViewer.App.Settings;
@@ -10,18 +12,33 @@ namespace PdfViewer.App.Updates;
 
 /// <summary>
 /// Connects the <see cref="UpdateService"/> with the program (decision 151): starts it in the one instance that serves the
-/// pipe, collects the work of all windows and tabs for <see cref="UpdatePolicy"/>, restarts on the user's click and installs
-/// at the very end of the process. UI thread only.
+/// pipe, collects the work of all windows and tabs for <see cref="UpdatePolicy"/>, asks about a ready update once per start
+/// (decision 157), restarts on the user's click and installs at the very end of the process. UI thread only.
 /// </summary>
 internal static partial class UpdateCenter
 {
     /// <summary>How long the end of the program waits for a canceled download.</summary>
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>How often a ready update looks for a moment to ask; only until the question was asked.</summary>
+    private static readonly TimeSpan OfferInterval = TimeSpan.FromSeconds(1);
+
     private static readonly List<MainWindow> Windows = new();
+
     /// <summary>Whether another process of the program runs; replaced by tests, whose host runs more than once.</summary>
     internal static Func<bool> OtherProcessRunning { get; set; } = AppInstallation.OtherProcessRunning;
 
+    /// <summary>
+    /// The window that may ask right now; replaced by tests, whose windows are never active. Only the active one: the question
+    /// never takes the focus from another program and never hides behind a minimized window. And not while the user types,
+    /// drags or has a menu open.
+    /// </summary>
+    internal static Func<MainWindow?> OfferOwner { get; set; } = UndisturbedWindow;
+
+    /// <summary>Shows the question; true for "Beenden und jetzt updaten". Replaced by tests.</summary>
+    internal static Func<MainWindow, string, bool> AskUpdate { get; set; } = UpdateDialog.Ask;
+
+    private static DispatcherTimer? _offerTimer;
     private static bool _restart;
     private static bool _sessionEnding;
 
@@ -42,6 +59,8 @@ internal static partial class UpdateCenter
 #if PDFVIEWER_DIAGNOSTICS
         client ??= Diagnostics.FakeUpdateClient.FromEnvironment();
 #endif
+        _offerTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = OfferInterval };
+        _offerTimer.Tick += (_, _) => TryOffer();
         Use(new UpdateService(client, action => dispatcher.BeginInvoke(action)));
         Service.AutomaticCheck = SettingsService.Current.CheckForUpdates;
         SettingsService.Changed += (_, _) => Service.AutomaticCheck = SettingsService.Current.CheckForUpdates;
@@ -83,6 +102,31 @@ internal static partial class UpdateCenter
     }
 
     /// <summary>
+    /// Asks about the ready update if this is a good moment (decision 157): once per start of the program, whatever the
+    /// answer. "Später erinnern" leaves the hint in the status bar and keeps the package for the next start. True if asked.
+    /// </summary>
+    internal static bool TryOffer()
+    {
+        if (!Service.Decide(CurrentWork()).Offer || OfferOwner() is not { } owner)
+        {
+            return false;
+        }
+
+        _offerTimer?.Stop(); // the modal question runs the dispatcher
+        var now = AskUpdate(owner, Service.Status.Version ?? string.Empty);
+        Service.SetAnswer(now ? UpdateAnswer.Now : UpdateAnswer.Later);
+        if (now && !TryRestart())
+        {
+            // Something came in between, for example a file opened from the Explorer behind the question.
+            owner.ShowWarning(
+                "Update noch nicht möglich",
+                "Das Update kann im Moment nicht installiert werden, weil etwas ungespeichert ist, ein Vorgang läuft oder PDF-Viewer mehrfach gestartet ist. Es wird beim Beenden installiert.");
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// "Jetzt neu starten": checked again at the moment of the click, after what is being typed was committed. Then every
     /// window closes on its usual way; the update is installed when the process ends. False if work speaks against it.
     /// </summary>
@@ -102,6 +146,7 @@ internal static partial class UpdateCenter
         }
 
         _restart = true;
+        Service.SetAnswer(UpdateAnswer.Now); // also after "Später erinnern"
         var windows = Windows.ToList();
         var files = windows.SelectMany(w => w.FilesToRestore()).ToList();
         var active = windows.OrderByDescending(w => w.LastActivated).First().TabsManager.ActiveTab?.FilePath;
@@ -146,7 +191,24 @@ internal static partial class UpdateCenter
     /// <summary>State between tests.</summary>
     internal static bool RestartRequestedForTest => _restart;
 
-    private static void OnServiceChanged(object? sender, EventArgs e) => NotifyWorkChanged();
+    private static void OnServiceChanged(object? sender, EventArgs e)
+    {
+        if (_offerTimer is { } timer)
+        {
+            timer.IsEnabled = Service.Status is { Phase: UpdatePhase.Ready, Answer: UpdateAnswer.None };
+        }
+
+        NotifyWorkChanged();
+    }
+
+    private static MainWindow? UndisturbedWindow() =>
+        Mouse.Captured is null
+        && Mouse.LeftButton == MouseButtonState.Released
+        && Mouse.RightButton == MouseButtonState.Released
+        && Mouse.MiddleButton == MouseButtonState.Released
+        && Keyboard.FocusedElement is not TextBoxBase
+            ? Windows.FirstOrDefault(w => w.IsActive)
+            : null;
 
     /// <summary>
     /// A modal dialog of WPF or of Windows is open: WPF counts its own and the file dialogs; a message box or a driver
