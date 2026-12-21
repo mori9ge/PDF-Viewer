@@ -6669,6 +6669,49 @@ vorhanden ein eigener Scan mit Textebene.
      Hebt Strg+Klick die Auswahl einer Seite auf, ist nicht mehr zu sehen, dass die Tastatur dort weitermacht. Schaltflächen,
      Listen und Tabs behalten ihren Fokusrahmen.
 
+164. **PDFium in einem eigenen Prozess mit minimalen Rechten: Bestandsaufnahme und Entwurf (Phase W1).** Ziel der Phase W: Fremde
+     Dateien liest nicht mehr das Programm selbst, sondern ein abgeschotteter Hilfsprozess. Teil 1 von 2: Öffnen, Rendern, Lesen. Teil 2
+     (Speichern, Seitenimport, Extrahieren, Verschlüsselung prüfen, Drucken) folgt.
+     - **Bedrohungsmodell:** Der Angreifer liefert eine präparierte PDF, die einen Fehler in PDFium oder seinen Bibliotheken (Schriften,
+       JPEG 2000, JBIG2, ICC) ausnutzt. Bisher liefe sein Code mit allen Rechten des Benutzers, und schon ein Absturz beendete
+       alle Tabs samt ungespeicherter Arbeit. Künftig gilt der Hilfsprozess nach dem Öffnen als übernommen: Er darf nichts
+       erreichen als seine eigene Datei, und keine seiner Antworten wird geglaubt. Nicht im Modell: ein Angreifer, der schon mit den
+       Rechten des Benutzers läuft, Lücken im Windows-Kernel, OCR und Bilddecoder von Windows (nicht im Umfang).
+     - **Lesende PDFium-Aufrufe** (Teil 1): `PdfiumDocument` mit `PdfiumPasswords` (Laden, Seitenzahl, Seitenmaße, Sicherheit,
+       Besitzer-Passwort, Seiten laden, Kacheln, `FPDF_FFLDraw`, Text und Zeichenpositionen, Scan-Erkennung), `PdfiumLinks`,
+       `PdfiumOutline`, `PdfiumForms.ReadPage`, `PdfiumAnnotations.ReadAndRemove`. Dazu zwei Fälle, die zum Anzeigen ändern:
+       `PdfiumForms.SetValue` (ungespeicherte Formularwerte) und das Entfernen übernommener Annotationen, beide nur an der Kopie
+       im Arbeitsspeicher.
+     - **Schreibende PDFium-Aufrufe** (Teil 2, bleiben im Programm): `PdfiumAssembler` (Seitenimport, Arbeitskopie, Drehen,
+       Speichern), `PdfiumFlattener`, `PdfiumAnnotations.Replace`, `PdfiumStreamWriter`, `PdfiumPrintDocument` (Drucken) und die Prüfung der
+       eigenen Verschlüsselung in `DocumentSaver`. Ohne fremde Datei und deshalb unkritisch: `PdfiumPdfBuilder` (Bilder als
+       Seiten) und `PdfiumGlyphOutlines` (eingebaute Schrift für Textfelder).
+     - **Optionen**, an einem Prototyp gemessen (.NET-Prozess, PDFium, Windows 11):
+
+       | | AppContainer ohne Fähigkeiten | LPAC (strenger) | Eingeschränktes Token, niedrige Integrität |
+       |---|---|---|---|
+       | Dateien des Benutzers lesen | gesperrt | gesperrt | offen; gesperrt erst mit einschränkenden SIDs, dann startet .NET nicht |
+       | Netzwerk | gesperrt (`WSAEACCES`, Loopback verworfen) | gesperrt | offen |
+       | Schreiben | nur eigener Profilordner | nur eigener Profilordner | nur Orte mit niedriger Integrität |
+       | Windows 10 1809 | ja (ab Windows 8) | ja, aber je Version andere Lücken | ja |
+       | Startet .NET | ja | nein (Laufzeit bricht beim Start ab) | ja, solange fast alles lesbar bleibt |
+       | Bis `Main` | 95–200 ms | – | 80–120 ms |
+       | Aufwand | Profil, Leserecht auf den Programmordner | zusätzlich Fähigkeiten einzeln erforschen | Token umschalten wie Chromium |
+       | Testbar | mit jedem Programm aus `System32` | wie links | wie links |
+
+     - **Entscheidung:** AppContainer ohne jede Fähigkeit, dazu ein Job Object (Speichergrenze, höchstens ein Prozess, Ende mit dem Programm,
+       keine Zwischenablage, keine fremden Fenster), das Verbot von Kindprozessen, ein eigener unsichtbarer Desktop und Prozess-Mitigations (DEP,
+       ASLR, Heap-Abbruch, strenge Handle-Prüfung, keine Erweiterungspunkte, keine DLLs vom Netz). Verworfen: das eingeschränkte Token
+       (schützt weder Dateien noch Netz), LPAC (Startfehler; auf 1809 nicht prüfbar).
+     - **Ein Prozess je Quelldokument.** Kriterien: Eine Datei soll keine andere lesen können, ein Absturz soll nur einen Tab treffen, die
+       Speichergrenze soll je Datei gelten. Alles drei leistet ein gemeinsamer Prozess nicht. Preis: rund 14 MB privater Speicher und
+       100–200 ms Start je Dokument; beides ist vertretbar. Nebeneffekt: Dokumente rendern nebeneinander, weil die
+       PDFium-Sperre nur noch je Prozess gilt. Aus Bildern erzeugte Seiten sind eigene Daten und bekommen keinen Prozess.
+     - **Restrisiken:** Der Prozess kann lesen, was Windows allen App-Containern erlaubt (Windows- und Programmordner, Teile der Registry), hat
+       aber keinen Weg, es weiterzugeben. GDI bleibt erreichbar, weil PDFium darüber nicht eingebettete Schriften findet; eine Sperre
+       (`Win32k`) änderte das Schriftbild. Die .NET-Laufzeit braucht ausführbaren Speicher, „kein dynamischer Code“ ist
+       daher nicht möglich. Bis Teil 2 öffnen Speichern, Extrahieren, Ziehen und Drucken die Datei weiterhin im Programm.
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten

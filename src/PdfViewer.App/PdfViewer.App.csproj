@@ -66,7 +66,7 @@
     <PropertyGroup>
       <_ManifestSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\app.manifest'))</_ManifestSource>
       <_ManifestPlaceholder>version="0.0.0.0" name="PdfViewer.app"</_ManifestPlaceholder>
-      <_StampedManifest>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)app.manifest</_StampedManifest>
+      <_StampedManifest>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'app.manifest'))</_StampedManifest>
     </PropertyGroup>
     <Error Condition="!$(_ManifestSource.Contains('$(_ManifestPlaceholder)'))"
            Text="app.manifest must contain assemblyIdentity $(_ManifestPlaceholder) (the build sets the version, decision 105)." />
