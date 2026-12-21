@@ -12,6 +12,7 @@ public class TestRequirementsTests
         { TestRequirement.GitWorkingCopy, "Git" },
         { TestRequirement.SymbolicLinks, "symbolische Links" },
         { TestRequirement.UserRegistry, "HKCU" },
+        { TestRequirement.Sandbox, "abgeschotteten Leseprozess" },
     };
 
     [Theory]

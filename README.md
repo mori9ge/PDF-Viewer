@@ -6686,31 +6686,55 @@ vorhanden ein eigener Scan mit Textebene.
        Speichern), `PdfiumFlattener`, `PdfiumAnnotations.Replace`, `PdfiumStreamWriter`, `PdfiumPrintDocument` (Drucken) und die Prüfung der
        eigenen Verschlüsselung in `DocumentSaver`. Ohne fremde Datei und deshalb unkritisch: `PdfiumPdfBuilder` (Bilder als
        Seiten) und `PdfiumGlyphOutlines` (eingebaute Schrift für Textfelder).
-     - **Optionen**, an einem Prototyp gemessen (.NET-Prozess, PDFium, Windows 11):
+     - **Optionen**, die ersten beiden an einem Prototyp gemessen (.NET-Prozess, PDFium, Windows 11), das Token nach Dokumentation:
 
-       | | AppContainer ohne Fähigkeiten | LPAC (strenger) | Eingeschränktes Token, niedrige Integrität |
+       | | AppContainer ohne Fähigkeiten | LPAC (AppContainer mit noch weniger Rechten) | Eingeschränktes Token, niedrige Integrität |
        |---|---|---|---|
        | Dateien des Benutzers lesen | gesperrt | gesperrt | offen; gesperrt erst mit einschränkenden SIDs, dann startet .NET nicht |
-       | Netzwerk | gesperrt (`WSAEACCES`, Loopback verworfen) | gesperrt | offen |
+       | Netzwerk | gesperrt (`WSAEACCES`, Loopback verworfen) | gesperrt, schon das Anlegen eines Sockets scheitert | offen |
+       | Registry des Benutzers | in Teilen lesbar | gesperrt | offen |
        | Schreiben | nur eigener Profilordner | nur eigener Profilordner | nur Orte mit niedriger Integrität |
-       | Windows 10 1809 | ja (ab Windows 8) | ja, aber je Version andere Lücken | ja |
-       | Startet .NET | ja | nein (Laufzeit bricht beim Start ab) | ja, solange fast alles lesbar bleibt |
-       | Bis `Main` | 95–200 ms | – | 80–120 ms |
-       | Aufwand | Profil, Leserecht auf den Programmordner | zusätzlich Fähigkeiten einzeln erforschen | Token umschalten wie Chromium |
+       | Windows 10 1809 | ja (ab Windows 8) | ja (ab 1703), hier nicht prüfbar | ja |
+       | Startet .NET | ja | ja, mit dem Pfad der Laufzeit in der Umgebung | ja, solange fast alles lesbar bleibt |
+       | Bis `Main` | 95–200 ms | 75–135 ms | 80–120 ms (gemessen ohne jede Einschränkung) |
+       | Aufwand | Profil, Leserecht auf den Programmordner | wie links, dazu ein Startattribut | Token umschalten wie Chromium |
        | Testbar | mit jedem Programm aus `System32` | wie links | wie links |
 
-     - **Entscheidung:** AppContainer ohne jede Fähigkeit, dazu ein Job Object (Speichergrenze, höchstens ein Prozess, Ende mit dem Programm,
+     - **Entscheidung:** LPAC ohne jede Fähigkeit. Startet er auf einer Windows-Version nicht, gilt der normale AppContainer ohne
+       Fähigkeiten, nie ein ungeschützter Weg. Dazu ein Job Object (Speichergrenze, höchstens ein Prozess, Ende mit dem Programm,
        keine Zwischenablage, keine fremden Fenster), das Verbot von Kindprozessen, ein eigener unsichtbarer Desktop und Prozess-Mitigations (DEP,
        ASLR, Heap-Abbruch, strenge Handle-Prüfung, keine Erweiterungspunkte, keine DLLs vom Netz). Verworfen: das eingeschränkte Token
-       (schützt weder Dateien noch Netz), LPAC (Startfehler; auf 1809 nicht prüfbar).
+       (schützt weder Dateien noch Netz).
      - **Ein Prozess je Quelldokument.** Kriterien: Eine Datei soll keine andere lesen können, ein Absturz soll nur einen Tab treffen, die
        Speichergrenze soll je Datei gelten. Alles drei leistet ein gemeinsamer Prozess nicht. Preis: rund 14 MB privater Speicher und
        100–200 ms Start je Dokument; beides ist vertretbar. Nebeneffekt: Dokumente rendern nebeneinander, weil die
        PDFium-Sperre nur noch je Prozess gilt. Aus Bildern erzeugte Seiten sind eigene Daten und bekommen keinen Prozess.
-     - **Restrisiken:** Der Prozess kann lesen, was Windows allen App-Containern erlaubt (Windows- und Programmordner, Teile der Registry), hat
+     - **Restrisiken:** Der Prozess kann lesen, was Windows allen App-Containern erlaubt (Windows- und Programmordner), hat
        aber keinen Weg, es weiterzugeben. GDI bleibt erreichbar, weil PDFium darüber nicht eingebettete Schriften findet; eine Sperre
        (`Win32k`) änderte das Schriftbild. Die .NET-Laufzeit braucht ausführbaren Speicher, „kein dynamischer Code“ ist
        daher nicht möglich. Bis Teil 2 öffnen Speichern, Extrahieren, Ziehen und Drucken die Datei weiterhin im Programm.
+
+165. **Worker und Protokoll (Phase W2).** Neues Projekt `src/PdfViewer.Worker` (`PdfViewer.Worker.exe`, ohne WPF, ohne weitere Pakete). Es
+     bedient genau ein Dokument.
+     - **Übertragung:** zwei anonyme Pipes, die nur der eigene Worker erbt; sie haben keinen Namen, niemand sonst kann sich
+       verbinden. Jede Nachricht hat Länge, Art und Auftragsnummer, danach feste Felder in Little Endian. Keine Typnamen, keine
+       Objektgraphen, kein JSON. Verworfen: benannte Pipe (Zugriffsliste nötig), COM und RPC (viel mehr Angriffsfläche).
+     - **Datei und Kacheln** liegen in gemeinsamem Speicher ohne Namen. Der Worker bekommt für die Datei nur ein Lese-Handle; so liegt sie
+       weiterhin einmal im Speicher (Entscheidung 110), und er kann nicht ändern, was das Programm später speichert. Kacheln schreibt er in
+       einen Puffer, dessen Größe und Aufteilung das Programm selbst bestimmt. Das WPF-Bild entsteht ohne Zwischenkopie daraus.
+     - **Der Worker gilt als nicht vertrauenswürdig.** `WorkerResponse` (Core) prüft jede Antwort gegen das, was das Programm selbst
+       weiß: Länge vor dem Reservieren von Speicher, Anzahl, Seitenindex, Seitenmaße, Koordinaten (endlich, höchstens 10⁹ pt), Aufzählungen,
+       Rechtecke, Verschachtelung des Inhaltsverzeichnisses, überzählige Bytes. Jeder Verstoß beendet den Worker. Er schickt nie
+       Fehlertexte, nur eine Fehlerart; Links gehen durch `LinkPolicy` wie bisher. Werte, die eine beschädigte Datei liefert (keine Zahl, zu
+       groß), macht schon der Worker unschädlich, damit solche Dateien weiter aufgehen.
+     - **Reihenfolge:** sichtbare Kacheln, dann Text und Links, dann Miniaturen, zuletzt der Suchindex (`PendingWork`). Ein Abbruch entfernt
+       wartende Aufträge sofort; laufende enden, wo PDFium es zulässt (Text). Formularfelder werden Seite für Seite gelesen, damit
+       dazwischen Kacheln entstehen.
+     - **Zeitlimits** (`WorkerWatchdog`): 60 s für den Start, 180 s fürs Öffnen, sonst 60 s ohne irgendeine Antwort, während etwas wartet.
+       Gezählt wird ab der letzten Antwort, weil der Worker Aufträge nacheinander abarbeitet; Standby des Rechners zählt nicht mit.
+     - **Tests** (`SandboxProtocolTests`): jede Nachricht hin und zurück, an jeder Stelle abgeschnitten, 48.000 veränderte und zufällige
+       Nachrichten. Dabei gefunden und behoben: `LinkPolicy` warf bei Hostnamen mit unzulässigen Unicode-Zeichen eine Ausnahme; eine solche
+       Adresse in einer PDF ließ bisher alle Links ihrer Seite ausfallen.
 
 ## Bekannte Einschränkungen
 

@@ -37,6 +37,7 @@ internal static class TestMachine
                 TestRequirement.GitWorkingCopy => HasGitWorkingCopy(),
                 TestRequirement.SymbolicLinks => CanCreateSymbolicLinks(),
                 TestRequirement.UserRegistry => CanWriteUserRegistry(),
+                TestRequirement.Sandbox => CanStartWorker(),
                 _ => throw new ArgumentOutOfRangeException(nameof(requirement), requirement, null),
             };
         }
@@ -46,6 +47,12 @@ internal static class TestMachine
         {
             return false;
         }
+    }
+
+    private static bool CanStartWorker()
+    {
+        using var worker = PdfViewer.Pdfium.Sandbox.WorkerConnection.Start();
+        return worker.IsAlive;
     }
 
     private static bool HasGitWorkingCopy()

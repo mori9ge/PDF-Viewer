@@ -23,6 +23,9 @@ public enum TestRequirement
 
     /// <summary>A writable registry of the current user (HKCU), for keys of the test only (decision 149).</summary>
     UserRegistry,
+
+    /// <summary>PDF workers with all restrictions (app container, job object, own desktop; decision 166).</summary>
+    Sandbox,
 }
 
 /// <summary>
@@ -80,6 +83,7 @@ internal static class TestRequirements
         TestRequirement.GitWorkingCopy => "Git fehlt oder der Ordner ist keine Arbeitskopie",
         TestRequirement.SymbolicLinks => "Kein Recht auf symbolische Links (Entwicklermodus oder erhöhte Rechte nötig)",
         TestRequirement.UserRegistry => "Die Registry des Benutzers (HKCU) ist nicht beschreibbar",
+        TestRequirement.Sandbox => "Windows startet den abgeschotteten Leseprozess hier nicht (App-Container, Job Object, eigener Desktop)",
         _ => throw new ArgumentOutOfRangeException(nameof(requirement), requirement, null),
     };
 

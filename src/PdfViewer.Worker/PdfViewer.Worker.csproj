@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The PDF worker (decisions 164-168): parses the user's files with PDFium in a process without rights. No WPF, no window, no
+       console, no further packages. The app starts it (PdfViewer.Pdfium\Sandbox); it travels in the app's output folder. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>PdfViewer.Worker</RootNamespace>
+    <AssemblyTitle>PDF-Viewer Leseprozess</AssemblyTitle>
+    <ApplicationIcon>..\PdfViewer.App\Assets\AppIcon.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- One short-lived process per document: small and quick to start. No background GC thread, no profile-guided
+         recompilation; nothing here depends on a culture, so no ICU data either. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PdfViewer.Core\PdfViewer.Core.csproj" />
+    <ProjectReference Include="..\PdfViewer.Pdfium\PdfViewer.Pdfium.csproj" />
+  </ItemGroup>
+
+</Project>

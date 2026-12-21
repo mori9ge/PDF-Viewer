@@ -126,7 +126,7 @@ public sealed class ProtectedSaveTests : IDisposable
     {
         using var session = Open(Owner);
         await session.WhenFormModelsLoadedAsync();
-        var own = session.Sources.Get(session.Model.Pages[2].SourceId).Document.GetPageRotation(2);
+        var own = ((PdfiumDocument)session.Sources.Get(session.Model.Pages[2].SourceId).Document).GetPageRotation(2);
         session.Model.Rotate(LastPage, 180);
         var pages = new[] { session.Model.Pages[2], session.Model.Pages[0] };
         var target = Path.Combine(_folder, "extrahiert.pdf");
@@ -215,7 +215,7 @@ public sealed class ProtectedSaveTests : IDisposable
         var texts = new List<string>();
         foreach (var page in session.Model.Pages)
         {
-            texts.Add(session.Sources.Get(page.SourceId).Document.GetPageText(page.SourcePageIndex, CancellationToken.None).Text);
+            texts.Add(session.Sources.GetPageText(page with { Rotation = 0 }, CancellationToken.None).Text);
         }
 
         return texts;

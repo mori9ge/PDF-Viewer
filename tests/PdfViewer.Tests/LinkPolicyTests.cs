@@ -446,4 +446,16 @@ public class LinkPolicyTests
         Assert.Null(check.PunycodeHost);
         Assert.Null(check.UnicodeHost);
     }
+
+    [Fact]
+    public void A_host_with_characters_no_name_may_have_is_refused_not_thrown()
+    {
+        // Found by the random messages of SandboxProtocolTests: Uri.TryCreate accepts it, Uri.IdnHost throws.
+        foreach (var host in new[] { "ex\uFF7Fample.org", "a\uFFFFb.de", "\uFF61\uFF61.de", "x\u7F7F\uD7FF.org" })
+        {
+            Assert.Null(Record.Exception(() => LinkPolicy.Evaluate("https://" + host + "/", PageLinkOrigin.Annotation)));
+        }
+
+        Assert.False(LinkPolicy.Evaluate("https://a\uFFFFb.de/", PageLinkOrigin.Annotation).IsAllowed);
+    }
 }

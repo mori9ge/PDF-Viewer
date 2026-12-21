@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="PdfViewer.IntegrationTests" />
     <!-- The open password of a document, to protect its output again (decision 114); never public. -->
     <InternalsVisibleTo Include="PdfViewer" />
+    <!-- The PDF worker: the part of PdfiumDocument that works on shared memory, and the native calls of the sandbox (decision 165). -->
+    <InternalsVisibleTo Include="PdfViewer.Worker" />
   </ItemGroup>
 
   <ItemGroup>

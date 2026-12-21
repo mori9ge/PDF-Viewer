@@ -24,9 +24,7 @@ internal static class PrintPreviewRenderer
     {
         using var buffer = session.RenderPrintPreview(page, pixelWidth, pixelHeight, annotations, ct);
         ct.ThrowIfCancellationRequested();
-        var bitmap = BitmapSource.Create(buffer.Width, buffer.Height, 96, 96, PixelFormats.Bgr32, null, buffer.Pixels, buffer.Stride);
-        bitmap.Freeze();
-        return bitmap;
+        return FrozenBitmap.From(buffer);
     }
 
     /// <summary>

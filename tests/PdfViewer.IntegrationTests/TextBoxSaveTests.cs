@@ -244,7 +244,7 @@ public class TextBoxSaveTests
         {
             var imported = sources.GetImported(model[0]);
             Assert.Empty(imported.Items.OfType<TextBoxAnnotation>());
-            Assert.Equal(2, sources.Get(model[0].SourceId).Document.InspectFileAnnotations(0).Count(a => a.Subtype == FpdfAnnotFreeText));
+            Assert.Equal(2, ((PdfiumDocument)sources.Get(model[0].SourceId).Document).InspectFileAnnotations(0).Count(a => a.Subtype == FpdfAnnotFreeText));
 
             // Editing the page (a text box of our own) keeps both foreign FreeTexts.
             model.AddAnnotations(new[] { (model[0], (Annotation)new TextBoxAnnotation(AnnotationIds.Next(), Red, new RectD(50, 400, 200, 40), "Eigenes", 12)) });

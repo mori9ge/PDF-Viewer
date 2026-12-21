@@ -35,7 +35,7 @@ internal static class SearchRegression
     {
         using var sources = new PdfiumSources();
         var source = sources.Add(PdfiumDocument.Open(pdfPath), Path.GetFileName(pdfPath), pdfPath);
-        var document = source.Document;
+        var document = (PdfiumDocument)source.Document;
         var pages = sources.PagesOf(source.Id);
         var samples = new List<string>();
 

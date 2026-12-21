@@ -495,7 +495,7 @@ public sealed class DocumentSession : DocumentSessionBase
     private int _outlineSource = -1;
 
     /// <summary>
-    /// The outline (bookmarks) of the document's file, read once in the background (<see cref="PdfiumDocument.ReadOutline"/>)
+    /// The outline (bookmarks) of the document's file, read once in the background (<see cref="ISourceDocument.ReadOutline"/>)
     /// and again after saving replaced the file. Empty for documents without file or without bookmarks. UI thread.
     /// </summary>
     public Task<DocumentOutline> GetOutlineAsync()
@@ -523,7 +523,7 @@ public sealed class DocumentSession : DocumentSessionBase
     public DocumentOutline? LoadedOutline => _outline is { IsCompletedSuccessfully: true } t && Sources.All.Any(s => s.Id == _outlineSource) ? t.Result : null;
 
     /// <summary>The document of the session's file (the source read from <see cref="DocumentSessionBase.FilePath"/>), if any.</summary>
-    public PdfiumDocument? FileDocument => Sources.All.FirstOrDefault(s => s.FilePath is { } p && string.Equals(p, FilePath, StringComparison.OrdinalIgnoreCase))?.Document;
+    public ISourceDocument? FileDocument => Sources.All.FirstOrDefault(s => s.FilePath is { } p && string.Equals(p, FilePath, StringComparison.OrdinalIgnoreCase))?.Document;
 
     /// <summary>The document's file is password protected (L4): "Passwortschutz entfernen" applies, Ctrl+S would lose it.</summary>
     public bool IsEncrypted => FileDocument?.IsEncrypted == true;
@@ -552,7 +552,7 @@ public sealed class DocumentSession : DocumentSessionBase
     /// so cached tiles, thumbnails and texts are carried over to the new keys: nothing visible is rendered again.
     /// The former sources are closed.
     /// </summary>
-    public void ReplaceWithSaved(PdfiumDocument saved, string filePath)
+    public void ReplaceWithSaved(ISourceDocument saved, string filePath)
     {
         var oldPages = Model.Pages;
         var oldSources = Sources.All.Select(s => s.Id).ToList();
@@ -825,8 +825,7 @@ public sealed class DocumentSession : DocumentSessionBase
         using var buffer = Sources.RenderTile(spec.Key.Page, spec.SourceRect, spec.PixelWidth, spec.PixelHeight, forms, ct);
         ApplyHighlights(buffer, spec.Key.Page, annotations, spec.SourceRect);
         ct.ThrowIfCancellationRequested();
-        var bitmap = BitmapSource.Create(buffer.Width, buffer.Height, 96, 96, PixelFormats.Bgr32, null, buffer.Pixels, buffer.Stride);
-        bitmap.Freeze();
+        var bitmap = FrozenBitmap.From(buffer);
         Perf.RecordTileRendered(sw.Elapsed);
         if (Perf.TilesRendered == 1)
         {
@@ -877,8 +876,7 @@ public sealed class DocumentSession : DocumentSessionBase
         using var buffer = Sources.RenderTile(key.Page, new RectD(0, 0, size.Width, size.Height), key.PixelWidth, key.PixelHeight, forms, ct);
         ApplyHighlights(buffer, key.Page, annotations, new RectD(0, 0, size.Width, size.Height));
         ct.ThrowIfCancellationRequested();
-        var bitmap = BitmapSource.Create(buffer.Width, buffer.Height, 96, 96, PixelFormats.Bgr32, null, buffer.Pixels, buffer.Stride);
-        bitmap.Freeze();
+        var bitmap = FrozenBitmap.From(buffer);
         return bitmap;
     }
 
