@@ -8,6 +8,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-21
+
 ### Hinzugefügt
 
 - **Fenster bei neuen Updates:** Ist ein Update heruntergeladen, fragt ein Fenster „Beenden und jetzt updaten“ oder
@@ -179,7 +181,8 @@ Erste Version mit Versionsnummer. Sie fasst alles zusammen, was bis hierhin ents
 - **Lizenz:** eigener Code unter der MIT-Lizenz (`LICENSE`); Abhängigkeiten in `THIRD-PARTY-LICENSES.md`.
 - **Plattform:** .NET 10 LTS, Windows 10 (ab 1809) und Windows 11.
 
-[Unreleased]: https://github.com/mori9ge/PDF-Viewer/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/mori9ge/PDF-Viewer/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.3
 [1.1.2]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.2
 [1.1.1]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.1
 [1.1.0]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.0
