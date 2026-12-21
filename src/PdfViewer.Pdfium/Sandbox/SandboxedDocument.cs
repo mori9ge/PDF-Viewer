@@ -225,11 +225,27 @@ public sealed partial class SandboxedDocument : ISourceDocument
 
     public PageAnnotations? TryGetImportedAnnotations(int pageIndex) => Volatile.Read(ref _annotations[pageIndex]);
 
+    private static readonly TimeSpan EditWait = TimeSpan.FromSeconds(2);
+
+    /// <exception cref="DocumentUnavailableException">The page cannot be read at the moment.</exception>
     public PageAnnotations GetImportedAnnotations(int pageIndex)
     {
         if (TryGetImportedAnnotations(pageIndex) is null)
         {
-            Ask(new AnnotationsRequest(WorkPriority.Visible, pageIndex), Nothing, CancellationToken.None);
+            // Normally the page is loaded long before it is edited. The user interface may call this, so it waits only a moment, whatever
+            // the worker does (also if it no longer reads its pipe): the request runs on a thread of its own.
+            var limit = new CancellationTokenSource();
+            var reading = Task.Run(() => Ask(new AnnotationsRequest(WorkPriority.Visible, pageIndex), Nothing, limit.Token));
+            try
+            {
+                reading.WaitAsync(EditWait).GetAwaiter().GetResult();
+            }
+            catch (TimeoutException)
+            {
+                limit.Cancel();
+                reading.Forget("read annotations of a page");
+                throw new DocumentUnavailableException(WorkerFailure.TimedOut);
+            }
         }
 
         return TryGetImportedAnnotations(pageIndex) ?? PageAnnotations.Empty;

@@ -36,6 +36,11 @@ public partial class MainWindow
         var sw = Stopwatch.StartNew();
         try
         {
+            if (!await MayWriteAsync(session, "Drucken"))
+            {
+                return;
+            }
+
             await session.WhenFormModelsLoadedAsync(); // flattening needs to know every field
             job = PrintJob.Create(session, settings, caps, currentPage, selected);
             progressWindow = new PrintProgressWindow(job.Name) { Owner = this, ShowActivated = PersistSettings };

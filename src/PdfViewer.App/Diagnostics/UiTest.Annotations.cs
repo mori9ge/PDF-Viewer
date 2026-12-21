@@ -123,6 +123,7 @@ internal sealed partial class UiTest
                 "theme" => ThemeScenarioAsync(),
                 "sidebardrop" => SidebarDropScenarioAsync(),
                 "limits" => LimitsScenarioAsync(),
+                "worker" => WorkerScenarioAsync(),
                 "toolbar" => ToolbarScenarioAsync(),
                 _ => Task.CompletedTask,
             });

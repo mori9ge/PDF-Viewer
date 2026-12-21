@@ -18,6 +18,7 @@ using PdfViewer.Core.Security;
 using PdfViewer.Core.Sessions;
 using PdfViewer.Core.Text;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 
 namespace PdfViewer.App.Viewing;
 
@@ -70,12 +71,65 @@ public sealed class DocumentSession : DocumentSessionBase
         Model.Changed += OnModelChanged;
         Model.AnnotationSource = sources;
         sources.AnnotationsImported += page => AnnotationsImported?.Invoke(page);
+        sources.SourceAdded += WatchAvailability;
         sources.SourceAdded += LoadFormModel;
         sources.SourceAdded += LoadStoredIndex;
         Model.Reset(sources.PagesOf(mainSource.Id));
+        WatchAvailability(mainSource);
         LoadFormModel(mainSource);
         LoadStoredIndex(mainSource);
         Perf.Restart();
+    }
+
+    // ---------------------------------------------------------------- the PDF workers behind the document (decision 168)
+
+    /// <summary>Raised on any thread when <see cref="Unavailable"/> changed (handlers only post).</summary>
+    public event EventHandler? AvailabilityChanged;
+
+    /// <summary>Raised on the UI thread after <see cref="ReloadAsync"/>: the views request again what is missing.</summary>
+    public event EventHandler? Reloaded;
+
+    /// <summary>
+    /// Why (a part of) the document cannot be read at the moment, or null. The tab then shows the reason and "Neu laden"; the page
+    /// list, annotations, form values and the undo history are untouched.
+    /// </summary>
+    public WorkerFailure? Unavailable => SandboxedSources.Select(d => d.Unavailable).FirstOrDefault(f => f is not null);
+
+    /// <summary>
+    /// The document has already ended a worker. Whatever writes it opens it in this process (part 2 of the sandbox is still to come),
+    /// so the user is asked first.
+    /// </summary>
+    public bool HasLostWorker => SandboxedSources.Any(d => d.FailureCount > 0);
+
+    /// <summary>The form fields of a source are not known (its worker was lost while reading them): saving would lose the form.</summary>
+    public bool IsFormMissing => Sources.All.Any(s => s.Document.HasForm && FormOf(s.Id) is null);
+
+    private IEnumerable<SandboxedDocument> SandboxedSources => Sources.All.Select(s => s.Document).OfType<SandboxedDocument>();
+
+    private void WatchAvailability(PdfSource source)
+    {
+        if (source.Document is SandboxedDocument document)
+        {
+            document.AvailabilityChanged += _ => AvailabilityChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>"Neu laden" (UI thread): new workers for the sources that lost theirs. True if everything can be read again.</summary>
+    public async Task<bool> ReloadAsync()
+    {
+        var results = await Task.WhenAll(SandboxedSources.Where(d => d.Unavailable is not null).Select(d => d.ReloadAsync()));
+        if (IsDisposed || results.Contains(false))
+        {
+            return false;
+        }
+
+        foreach (var source in Sources.All.Where(s => s.Document.HasForm && FormOf(s.Id) is null))
+        {
+            LoadFormModel(source); // the worker was lost while the fields were read
+        }
+
+        Reloaded?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     // ---------------------------------------------------------------- search index (decisions 69-71)
@@ -508,7 +562,7 @@ public sealed class DocumentSession : DocumentSessionBase
             return Task.FromResult(DocumentOutline.Empty(-1));
         }
 
-        if (_outline is null || _outlineSource != source.Id)
+        if (_outline is null or { IsFaulted: true } || _outlineSource != source.Id)
         {
             _outlineSource = source.Id;
             var token = Lifetime;
@@ -859,9 +913,9 @@ public sealed class DocumentSession : DocumentSessionBase
             return;
         }
 
-        if (error is ObjectDisposedException)
+        if (error is ObjectDisposedException or DocumentUnavailableException)
         {
-            return;
+            return; // closed, or waiting for "Neu laden": nothing is wrong with the tile
         }
 
         _failedTiles.TryAdd(key, 0);
@@ -931,7 +985,7 @@ public sealed class DocumentSession : DocumentSessionBase
             return;
         }
 
-        if (error is ObjectDisposedException)
+        if (error is ObjectDisposedException or DocumentUnavailableException)
         {
             return;
         }

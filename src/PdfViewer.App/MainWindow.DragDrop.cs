@@ -297,6 +297,13 @@ public partial class MainWindow
             return false;
         }
 
+        if (session.HasLostWorker || session.Unavailable is not null)
+        {
+            // Writing opens the file in this process, and a drag cannot ask (decision 168).
+            SetStatus("Dieses Dokument hat den Leseprozess zum Absturz gebracht: Seiten daraus lassen sich nicht als Datei ziehen, nur über „Seiten extrahieren“ speichern.");
+            return false;
+        }
+
         var state = session.Protection;
         var wanted = ProtectionPolicy.DefaultOutput(state);
         if (ProtectionPolicy.Decide(state, ProtectionOperation.Drag, wanted) != ProtectionVerdict.Blocked)

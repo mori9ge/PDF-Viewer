@@ -52,6 +52,7 @@ public sealed partial class PdfCanvas
         {
             old.FormModelLoaded -= OnFormModelLoaded;
             old.FormDisplayChanged -= OnFormDisplayChanged;
+            old.Reloaded -= OnFormDisplayChanged;
             old.Model.FormValuesChanged -= OnFormValuesChanged;
         }
 
@@ -59,6 +60,7 @@ public sealed partial class PdfCanvas
         {
             session.FormModelLoaded += OnFormModelLoaded;
             session.FormDisplayChanged += OnFormDisplayChanged;
+            session.Reloaded += OnFormDisplayChanged; // everything visible is requested again
             session.Model.FormValuesChanged += OnFormValuesChanged;
         }
 

@@ -44,6 +44,7 @@ internal sealed partial class UiTest
         await DragDropScenariosAsync();
         await SidebarDropScenarioAsync();
         await LimitsScenarioAsync();
+        await WorkerScenarioAsync();
         await ToolbarScenarioAsync();
         await LifecycleScenarioAsync(secondPdf);
         await TabsScenarioAsync();

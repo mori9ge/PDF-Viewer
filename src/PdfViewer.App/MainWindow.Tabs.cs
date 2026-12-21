@@ -99,6 +99,7 @@ public partial class MainWindow
         Thumbnails.SetSession(e.Current);
         RefreshSidebarView();
         AttachModel(previous, e.Current);
+        AttachAvailability(previous, e.Current);
         AttachFormSession();
         RefreshSaveProgress();
         SwitchSearch(previous, e.Current); // the window's query stays; the hits are those of the new document
@@ -129,6 +130,7 @@ public partial class MainWindow
         EmptyState.Visibility = _tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var loading = tab is { IsLoading: true };
         LoadingState.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
+        ShowAvailability();
         LoadingText.Text = loading ? $"„{tab!.DisplayName}“ wird geöffnet …" : string.Empty;
 
         // Without a document every document tool is disabled; the sidebar switch stays usable, search and undo/redo

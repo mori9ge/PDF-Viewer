@@ -14,6 +14,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   allen Fenstern und Tabs, auch wenn sich der App-Modus von Windows ändert. PDF-Seiten, Miniaturen, Druck und gespeicherte Dateien
   bleiben unverändert. Steht Windows auf „Dunkel“, startet das Programm nach dem Update dunkel.
 - **Kontrastdesigns:** Ist in Windows ein Kontrastdesign eingeschaltet, nimmt das Programm dessen Farben an.
+- **„Neu laden“ statt Absturz:** Bringt eine beschädigte PDF den Leseprozess zum Absturz, läuft das Programm weiter. Der Tab zeigt die Ursache und
+  „Neu laden“; Ihre Änderungen und alle anderen Tabs bleiben erhalten.
 
 ### Geändert
 

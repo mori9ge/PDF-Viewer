@@ -30,6 +30,7 @@ public sealed partial class ThumbnailPanel
             _session.Model.AnnotationsChanged -= OnAnnotationsChanged;
             _session.Model.FormValuesChanged -= OnFormValuesChanged;
             _session.FormDisplayChanged -= OnFormDisplayChanged;
+            _session.Reloaded -= OnFormDisplayChanged;
         }
 
         _session = session;
@@ -41,6 +42,7 @@ public sealed partial class ThumbnailPanel
             session.Model.AnnotationsChanged += OnAnnotationsChanged;
             session.Model.FormValuesChanged += OnFormValuesChanged;
             session.FormDisplayChanged += OnFormDisplayChanged;
+            session.Reloaded += OnFormDisplayChanged; // everything visible is requested again
         }
 
         SetPages(session?.PageSizes ?? Array.Empty<Core.SizeD>());

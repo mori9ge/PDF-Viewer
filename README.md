@@ -6781,6 +6781,26 @@ vorhanden ein eigener Scan mit Textebene.
        Boxen, Links, Gliederung, Felder und gespeicherte Dateien gleich wie beim bisherigen Weg; beim Lesen öffnet das Programm selbst
        kein natives Dokument. Tests, die den Worker brauchen, tragen `TestRequirement.Sandbox`.
 
+168. **Absturz und Lebenszyklus des Workers (Phase W5).** Was nach einem Ausfall geschieht, entscheidet `WorkerRestartPolicy` (Core).
+     - **Ausfallarten:** abgestürzt, hängt (Zeitlimit), Speichergrenze erreicht, ungültige Antwort, Start gescheitert. Ins Log kommt nur
+       die Art, nie Name, Inhalt oder Fehlertext des Workers.
+     - **Ein automatischer Neustart:** Beim ersten Ausfall übernimmt ein neuer Worker unbemerkt und wiederholt die wartenden Aufträge; er
+       bekommt dieselben Bytes aus dem gemeinsamen Speicher, nicht die womöglich geänderte Datei. Danach zeigt der Tab die Ursache
+       mit „Neu laden“. Erst „Neu laden“ erlaubt wieder einen automatischen Neustart. Nach einer ungültigen Antwort gibt es keinen: Eine
+       Datei, die den Worker übernimmt, bekommt ungefragt keinen zweiten Versuch.
+     - **Änderungen bleiben erhalten,** weil Seitenliste, Annotationen, Formularwerte und Rückgängig im Programm liegen. Der Suchindex
+       wartet und macht nach „Neu laden“ weiter. Eine Seite, deren Annotationen noch unbekannt sind, lässt sich in dieser Zeit nicht
+       bearbeiten; sonst gingen vorhandene Markierungen beim Speichern verloren.
+     - **Schreiben nach einem Absturz:** Bis Teil 2 öffnet das Programm die Datei zum Speichern, Extrahieren und Drucken selbst. Hat sie schon einen
+       Worker beendet, fragt es deshalb vorher (Vorgabe „Nein“). Seiten in den Explorer ziehen geht dann nicht, weil beim Ziehen keine Frage möglich ist.
+     - **Ende:** Der Worker gehört zum Dokument, nicht zum Fenster; Herausziehen und Andocken ändern an ihm nichts. Beim Schließen des
+       Tabs wird er sofort beendet, mit dem Programm auch dann, wenn dieses selbst abstürzt (Job Object). Eine zweite Instanz, die nur
+       ihre Dateien übergibt, startet keinen.
+     - **Vorbereiteter Worker:** Einer startet mit dem Programm und gehört dem ersten geöffneten Dokument; das spart dort rund 50 ms.
+       Weitere laufen nicht auf Vorrat, damit nach dem Schließen des letzten Tabs keiner übrig ist.
+     - **Tests** (`SandboxLifecycleTests`, `SandboxCrashTests`, UI-Szenario „worker“): Worker abschießen, anhalten, bei der Arbeit schließen, echter
+       Zugriffsfehler in PDFium, 50-mal öffnen und schließen ohne übrige Prozesse, Handles oder Speicher.
+
 ## Bekannte Einschränkungen
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten

@@ -56,6 +56,11 @@ public partial class MainWindow
             Canvas.CommitPendingEdits(); // a value being typed belongs to what is saved
         }
 
+        if (!await MayWriteAsync(session, "Speichern"))
+        {
+            return false;
+        }
+
         var target = targetOverride ?? session.FilePath;
         var way = targetOverride is null && !saveAs && session.HasFile ? ProtectionOperation.Save : ProtectionOperation.SaveAs;
         if (targetOverride is null && (saveAs || !session.HasFile))
