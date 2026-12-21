@@ -23,7 +23,8 @@ public enum UpdateOutcome
 
 /// <summary>State of the update service and its German texts for the status bar and the settings window (decision 151).</summary>
 /// <param name="Version">Version being downloaded or ready.</param>
-public sealed record UpdateStatus(UpdatePhase Phase, UpdateOutcome Outcome = UpdateOutcome.None, string? Version = null)
+/// <param name="Answer">What the user said to the ready update.</param>
+public sealed record UpdateStatus(UpdatePhase Phase, UpdateOutcome Outcome = UpdateOutcome.None, string? Version = null, UpdateAnswer Answer = UpdateAnswer.None)
 {
     public static UpdateStatus Initial { get; } = new(UpdatePhase.Idle);
 
@@ -31,6 +32,7 @@ public sealed record UpdateStatus(UpdatePhase Phase, UpdateOutcome Outcome = Upd
     public string StatusBarText => Phase switch
     {
         UpdatePhase.Downloading => "Update wird heruntergeladen",
+        UpdatePhase.Ready when Answer == UpdateAnswer.Later => "Update bereit",
         UpdatePhase.Ready => "Update bereit, wird beim Beenden installiert",
         _ => string.Empty,
     };
@@ -41,6 +43,7 @@ public sealed record UpdateStatus(UpdatePhase Phase, UpdateOutcome Outcome = Upd
         (false, _, _) => "Updates gibt es nur für die mit dem Setup installierte Version.",
         (_, UpdatePhase.Checking, _) => "Suche nach Updates …",
         (_, UpdatePhase.Downloading, _) => $"Version {Version} gefunden, wird heruntergeladen …",
+        (_, UpdatePhase.Ready, _) when Answer == UpdateAnswer.Later => $"Version {Version} ist bereit. Installiert wird mit „Jetzt neu starten“ in der Statusleiste.",
         (_, UpdatePhase.Ready, _) => $"Version {Version} ist bereit und wird beim Beenden installiert.",
         (_, _, UpdateOutcome.UpToDate) => "PDF-Viewer ist aktuell.",
         (_, _, UpdateOutcome.CheckFailed) => "Die Suche nach Updates ist fehlgeschlagen. Bitte später noch einmal versuchen.",

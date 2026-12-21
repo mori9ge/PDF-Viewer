@@ -22,6 +22,7 @@ public sealed class UpdatePolicyTests
         from exiting in Both
         from other in Both
         from ending in Both
+        from answer in Enum.GetValues<UpdateAnswer>()
         select new UpdateSituation
         {
             Installed = installed,
@@ -34,6 +35,7 @@ public sealed class UpdatePolicyTests
             Exiting = exiting,
             OtherInstance = other,
             SessionEnding = ending,
+            Answer = answer,
         };
 
     [Fact]
@@ -48,18 +50,22 @@ public sealed class UpdatePolicyTests
     public void Unsaved_documents_running_work_and_dialogs_never_allow_installing_now()
     {
         var endangered = All().Where(s => s.UnsavedDocuments > 0 || s.RunningTasks > 0 || s.DialogOpen).ToList();
-        Assert.Equal(2 * 2 * 2 * 2 * 2 * 2 * 2 * 17, endangered.Count); // all but (0, 0, no dialog) of 3 x 3 x 2
+        Assert.Equal(2 * 2 * 2 * 2 * 2 * 2 * 2 * 17 * 3, endangered.Count); // all but (0, 0, no dialog) of 3 x 3 x 2
         Assert.All(endangered, s => Assert.NotEqual(UpdateAction.ApplyNow, UpdatePolicy.Decide(s).Action));
 
-        // While the program runs the update waits for its end; at the end it waits for the next time.
-        Assert.All(endangered.Where(s => s is { Installed: true, UpdateReady: true, Exiting: false }), s => Assert.Equal(UpdateAction.ApplyOnExit, UpdatePolicy.Decide(s).Action));
+        // While the program runs the update waits for its end (or, after "Später erinnern", for the next time); at the end it
+        // waits for the next time.
+        Assert.All(endangered.Where(s => s is { Installed: true, UpdateReady: true, Exiting: false }), s => Assert.Equal(WaitsFor(s), UpdatePolicy.Decide(s).Action));
         Assert.All(endangered.Where(s => s is { Installed: true, UpdateReady: true, Exiting: true }), s => Assert.Equal(UpdateAction.Postpone, UpdatePolicy.Decide(s).Action));
     }
+
+    private static UpdateAction WaitsFor(UpdateSituation situation) =>
+        situation.Answer == UpdateAnswer.Later ? UpdateAction.Postpone : UpdateAction.ApplyOnExit;
 
     [Fact]
     public void Another_process_and_the_end_of_the_windows_session_never_allow_installing_either() =>
         Assert.All(All().Where(s => s is { Installed: true, UpdateReady: true } && (s.OtherInstance || s.SessionEnding)),
-            s => Assert.Equal(s.Exiting ? UpdateAction.Postpone : UpdateAction.ApplyOnExit, UpdatePolicy.Decide(s).Action));
+            s => Assert.Equal(s.Exiting ? UpdateAction.Postpone : WaitsFor(s), UpdatePolicy.Decide(s).Action));
 
     [Fact]
     public void Without_work_in_danger_the_update_may_be_installed()
@@ -70,6 +76,27 @@ public sealed class UpdatePolicyTests
         // Exactly one way leads there for each: everything harmless.
         Assert.All(All().Where(s => UpdatePolicy.Decide(s).Action == UpdateAction.ApplyNow), s =>
             Assert.True(s is { Installed: true, UpdateReady: true, Exiting: false, UnsavedDocuments: 0, RunningTasks: 0, DialogOpen: false, OtherInstance: false, SessionEnding: false }));
+    }
+
+    [Fact]
+    public void Remind_me_later_never_installs_at_the_end_but_still_on_a_click()
+    {
+        var later = Ready with { Answer = UpdateAnswer.Later };
+        Assert.Equal(UpdateAction.ApplyNow, UpdatePolicy.Decide(later).Action);
+        Assert.All(All().Where(s => s is { Installed: true, UpdateReady: true, Exiting: true, Answer: UpdateAnswer.Later }), s =>
+            Assert.Equal(UpdateAction.Postpone, UpdatePolicy.Decide(s).Action));
+
+        // Not asked, or asked and agreed: as before.
+        Assert.Equal(UpdateAction.ApplyOnExit, UpdatePolicy.Decide(Ready with { Exiting = true, Answer = UpdateAnswer.Now }).Action);
+    }
+
+    [Fact]
+    public void The_question_appears_only_unanswered_and_without_work_in_danger()
+    {
+        Assert.True(UpdatePolicy.Decide(Ready).Offer);
+        Assert.All(All(), s => Assert.Equal(
+            UpdatePolicy.Decide(s).Action == UpdateAction.ApplyNow && s.Answer == UpdateAnswer.None,
+            UpdatePolicy.Decide(s).Offer));
     }
 
     [Fact]
@@ -143,6 +170,16 @@ public sealed class UpdatePolicyTests
         Assert.Equal(
             new[] { (UpdatePhase.Downloading, "Update wird heruntergeladen"), (UpdatePhase.Ready, "Update bereit, wird beim Beenden installiert") },
             texts.Distinct());
+    }
+
+    [Fact]
+    public void After_remind_me_later_no_text_promises_the_installation_at_the_end()
+    {
+        var later = new UpdateStatus(UpdatePhase.Ready, Version: "1.1.1", Answer: UpdateAnswer.Later);
+        Assert.Equal("Update bereit", later.StatusBarText);
+        Assert.Contains("1.1.1", later.SettingsText(true), StringComparison.Ordinal);
+        Assert.DoesNotContain("beim Beenden", later.SettingsText(true), StringComparison.Ordinal);
+        Assert.Equal("Update bereit, wird beim Beenden installiert", (later with { Answer = UpdateAnswer.Now }).StatusBarText);
     }
 
     [Fact]

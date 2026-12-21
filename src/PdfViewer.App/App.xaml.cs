@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using PdfViewer.Core.About;
 using PdfViewer.Core.Diagnostics;
 using PdfViewer.Core.Sessions;
 
@@ -8,6 +9,9 @@ namespace PdfViewer.App;
 
 public partial class App : Application
 {
+    private readonly List<IReadOnlyList<string>> _waitingFromOtherInstances = new();
+    private bool _windowsShown;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -46,7 +50,16 @@ public partial class App : Application
             return;
         }
 
-        InstanceChannel.StartServer(received => Dispatcher.BeginInvoke(() => OpenFromOtherInstance(received)));
+        InstanceChannel.StartServer(received => Dispatcher.BeginInvoke(() => ReceiveFromOtherInstance(received)));
+
+        // The license terms before the first window (decision 156): asked once per user and again with new terms. The
+        // dialog is the only window then, so closing it must not end the process by the shutdown mode.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        if (!EnsureLicenseAccepted())
+        {
+            Shutdown(1);
+            return;
+        }
 
         // The process ends with its last window (several windows share caches and settings).
         ShutdownMode = ShutdownMode.OnLastWindowClose;
@@ -62,7 +75,54 @@ public partial class App : Application
             window.RestoreLastFiles();
         }
 
+        _windowsShown = true;
+        foreach (var waiting in _waitingFromOtherInstances)
+        {
+            OpenFromOtherInstance(waiting);
+        }
+
+        _waitingFromOtherInstances.Clear();
         Updates.UpdateCenter.Start(Dispatcher); // only here: the instance with the windows and the pipe (decision 151)
+    }
+
+    /// <summary>
+    /// Whether the user agreed to the current license terms (decision 156): from the settings, or now in
+    /// <see cref="LicenseAgreementDialog"/>; the consent is written at once. Declining keeps nothing.
+    /// </summary>
+    private static bool EnsureLicenseAccepted()
+    {
+        var settings = Settings.SettingsService.Current;
+        if (LicenseAgreement.IsAccepted(settings.AcceptedLicenseTerms))
+        {
+            return true;
+        }
+
+        if (!LicenseAgreementDialog.Ask())
+        {
+            AppLog.Info(LogCategory.General, "start: license terms declined, the program ends");
+            return false;
+        }
+
+        settings.AcceptedLicenseTerms = LicenseAgreement.CurrentVersion;
+        Settings.SettingsService.Save();
+        AppLog.Info(LogCategory.General, $"start: license terms version {LicenseAgreement.CurrentVersion} accepted");
+        return true;
+    }
+
+    /// <summary>
+    /// Files of a second start. While the license question is still open they wait for the answer (and are dropped if
+    /// the user declines); a second start without files then needs no window of its own, the first one is coming.
+    /// </summary>
+    private void ReceiveFromOtherInstance(IReadOnlyList<string> files)
+    {
+        if (_windowsShown)
+        {
+            OpenFromOtherInstance(files);
+        }
+        else if (files.Count > 0)
+        {
+            _waitingFromOtherInstances.Add(files);
+        }
     }
 
     /// <summary>

@@ -93,6 +93,12 @@ public sealed class AppSettings
     /// </summary>
     public bool CacheSearchIndex { get; set; }
 
+    /// <summary>
+    /// Version of the license terms the user agreed to at a start (<see cref="About.LicenseAgreement"/>, decision 156);
+    /// 0 = never. Not part of any settings page and never reset by "Auf Standard zurücksetzen".
+    /// </summary>
+    public int AcceptedLicenseTerms { get; set; }
+
     /// <summary>Most entries of <see cref="LastOpenFiles"/>: the start reopens each as a tab (decision 110).</summary>
     public const int MaxLastOpenFiles = 100;
 
@@ -224,6 +230,9 @@ public sealed class AppSettings
         // (SettingsStore.Migrate), so the question appears until the user switches it off.
         // CheckForUpdates: a file of an older version has no such key and keeps the default "on" (decision 150).
         // CacheSearchIndex, FlattenFormsOnSave, RestoreOpenFiles: booleans, every value is valid (a missing key is false).
+        // AcceptedLicenseTerms: a missing key is 0 (never agreed, the start asks); a higher version than this build knows
+        // was written by a newer build whose terms include these and stays.
+        Fix(nameof(AcceptedLicenseTerms), AcceptedLicenseTerms < 0, () => AcceptedLicenseTerms = 0);
         if (LastOpenFiles is null)
         {
             LastOpenFiles = new List<string>(); // "null" in a hand-edited file

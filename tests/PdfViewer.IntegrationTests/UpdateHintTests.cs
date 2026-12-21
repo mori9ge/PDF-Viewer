@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using PdfViewer.App;
@@ -13,7 +14,7 @@ namespace PdfViewer.IntegrationTests;
 
 /// <summary>
 /// Decision 151 with real windows (off-screen) and a fake update: the hint in the status bar, "Jetzt neu starten" only while
-/// no document of any window is in danger, and the restart on the usual way of closing.
+/// no document of any window is in danger, and the restart on the usual way of closing. Decision 157: the question.
 /// </summary>
 public sealed class UpdateHintTests : IDisposable
 {
@@ -116,6 +117,103 @@ public sealed class UpdateHintTests : IDisposable
     }
 
     [RequiresFact(TestRequirement.InteractiveDesktop)]
+    public void Question_waits_for_a_good_moment_and_later_leaves_the_hint()
+    {
+        var client = new UpdateServiceTests.FakeClient { Next = () => "1.1.1" };
+        Run(client, async (service, window) =>
+        {
+            var asked = new List<string>();
+            UpdateCenter.AskUpdate = (_, version) =>
+            {
+                asked.Add(version);
+                return false;
+            };
+            Assert.False(UpdateCenter.TryOffer()); // nothing ready
+            await service.CheckNowAsync();
+
+            UpdateCenter.OfferOwner = () => null; // another program is active, or the user is typing
+            Assert.False(UpdateCenter.TryOffer());
+            UpdateCenter.OfferOwner = () => window;
+            var session = window.Canvas.Session!;
+            session.Model.Rotate(new[] { 0 }, 90);
+            Assert.False(UpdateCenter.TryOffer());
+            session.Model.Undo();
+            Assert.Empty(asked);
+
+            Assert.True(UpdateCenter.TryOffer());
+            Assert.Equal(new[] { "1.1.1" }, asked);
+            await Until(() => window.UpdateHintForTest == ("Update bereit", true));
+            Assert.False(UpdateCenter.TryOffer()); // once per start
+            Assert.Single(asked);
+
+            // Not installed at the end, but the button in the status bar still works.
+            Assert.Equal(UpdateAction.Postpone, service.Decide(UpdateCenter.CurrentWork() with { Exiting = true }).Action);
+            UpdateCenter.CancelRestart();
+            window.UpdateRestartButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await Until(() => window.TabsManager.IsClosed);
+            UpdateCenter.Finish();
+            Assert.Equal((1, true), (client.Installations, client.Restart));
+        });
+    }
+
+    /// <summary>The real modal dialog: safe against stray keys, and its button restarts.</summary>
+    [RequiresFact(TestRequirement.InteractiveDesktop)]
+    public void Update_dialog_closes_the_program_only_with_its_button()
+    {
+        var client = new UpdateServiceTests.FakeClient { Next = () => "1.1.1" };
+        Run(client, async (service, window) =>
+        {
+            await service.CheckNowAsync();
+            UpdateCenter.OfferOwner = () => window;
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+
+            var seen = (Default: true, Cancel: false, Focused: false, DialogOpen: false);
+            _ = Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var dialog = window.OwnedWindows.OfType<UpdateDialog>().Single();
+                seen = (dialog.UpdateButton.IsDefault || dialog.LaterButton.IsDefault, dialog.LaterButton.IsCancel,
+                    FocusManager.GetFocusedElement(dialog) == dialog.LaterButton, UpdateCenter.CurrentWork().DialogOpen);
+                dialog.UpdateButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            });
+            Assert.True(UpdateCenter.TryOffer());
+            Assert.Equal((false, true, true, true), seen);
+
+            await Until(() => closed);
+            Assert.True(UpdateCenter.RestartRequestedForTest);
+            UpdateCenter.Finish();
+            Assert.Equal((1, true), (client.Installations, client.Restart));
+        });
+    }
+
+    [RequiresFact(TestRequirement.InteractiveDesktop)]
+    public void Work_that_starts_behind_the_question_moves_the_update_to_the_end()
+    {
+        var client = new UpdateServiceTests.FakeClient { Next = () => "1.1.1" };
+        Run(client, async (service, window) =>
+        {
+            await service.CheckNowAsync();
+            var warnings = new List<string>();
+            window.ShowWarning = (_, text) => warnings.Add(text);
+            UpdateCenter.OfferOwner = () => window;
+            var session = window.Canvas.Session!;
+            UpdateCenter.AskUpdate = (_, _) =>
+            {
+                session.Model.Rotate(new[] { 0 }, 90);
+                return true;
+            };
+
+            Assert.True(UpdateCenter.TryOffer());
+            Assert.Contains("beim Beenden", Assert.Single(warnings), StringComparison.Ordinal);
+            Assert.False(UpdateCenter.RestartRequestedForTest);
+            Assert.False(window.TabsManager.IsClosed);
+            await Until(() => window.UpdateHintForTest == ("Update bereit, wird beim Beenden installiert", false));
+            session.Model.Undo();
+            Assert.Equal(UpdateAction.ApplyOnExit, service.Decide(UpdateCenter.CurrentWork() with { Exiting = true }).Action);
+        });
+    }
+
+    [RequiresFact(TestRequirement.InteractiveDesktop)]
     public void Settings_window_searches_with_the_automatic_check_off_and_names_the_result()
     {
         var client = new UpdateServiceTests.FakeClient();
@@ -158,6 +256,7 @@ public sealed class UpdateHintTests : IDisposable
         var window = await OpenAsync("eins.pdf");
         UpdateCenter.Use(service);
         UpdateCenter.OtherProcessRunning = () => false;
+        var (owner, ask) = (UpdateCenter.OfferOwner, UpdateCenter.AskUpdate);
         try
         {
             await body(service, window);
@@ -167,6 +266,7 @@ public sealed class UpdateHintTests : IDisposable
             UpdateCenter.Use(new UpdateService(null, action => action()));
             UpdateCenter.OtherProcessRunning = App.Setup.AppInstallation.OtherProcessRunning;
             UpdateCenter.CancelRestart();
+            (UpdateCenter.OfferOwner, UpdateCenter.AskUpdate) = (owner, ask);
             if (!window.TabsManager.IsClosed)
             {
                 window.DiscardAllTabsForTest();

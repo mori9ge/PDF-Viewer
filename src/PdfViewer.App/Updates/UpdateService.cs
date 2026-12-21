@@ -94,7 +94,20 @@ internal sealed class UpdateService : IDisposable
         Installed = Installed,
         AutomaticCheck = AutomaticCheck,
         UpdateReady = _status.Phase == UpdatePhase.Ready,
+        Answer = _status.Answer,
     });
+
+    /// <summary>
+    /// The user answered the question about the ready update (decision 157). Nothing else changes the status anymore once an
+    /// update is ready, so the answer lasts until the program ends.
+    /// </summary>
+    public void SetAnswer(UpdateAnswer answer)
+    {
+        if (_status is { Phase: UpdatePhase.Ready } status && status.Answer != answer)
+        {
+            SetStatus(status with { Answer = answer });
+        }
+    }
 
     /// <summary>
     /// The process is ending: ends the background work (waiting at most <paramref name="timeout"/>) and hands a ready update
@@ -244,7 +257,7 @@ internal sealed class UpdateService : IDisposable
     private void SetStatus(UpdateStatus status)
     {
         _status = status;
-        AppLog.Info(LogCategory.General, $"update: {status.Phase}, {status.Outcome}, {status.Version}");
+        AppLog.Info(LogCategory.General, $"update: {status.Phase}, {status.Outcome}, {status.Version}, answer {status.Answer}");
         _post(() => Changed?.Invoke(this, EventArgs.Empty));
     }
 

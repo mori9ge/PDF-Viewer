@@ -6,8 +6,9 @@ namespace PdfViewer.App;
 
 /// <summary>
 /// The update hint in the status bar (decision 151): "Update wird heruntergeladen", "Update bereit, wird beim Beenden
-/// installiert" and, only while <see cref="UpdatePolicy"/> sees no work in danger in any window, "Jetzt neu starten". No
-/// popup, and it never takes the focus.
+/// installiert" and, only while <see cref="UpdatePolicy"/> sees no work in danger in any window, "Jetzt neu starten". It
+/// never takes the focus. The question at the start is <see cref="UpdateDialog"/> (decision 157); after "Später erinnern" the
+/// hint stays, without the promise to install at the end.
 /// </summary>
 public partial class MainWindow
 {

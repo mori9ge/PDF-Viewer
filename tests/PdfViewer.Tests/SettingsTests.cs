@@ -33,7 +33,33 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(1, s.ThumbnailSize);
         Assert.Equal(SettingsPages.General, s.SettingsPage);
         Assert.Equal(AppSettings.CurrentVersion, s.SettingsVersion);
+        Assert.Equal(0, s.AcceptedLicenseTerms); // never agreed: the first start asks (decision 156)
         Assert.Empty(s.Normalize()); // the defaults are valid
+    }
+
+    [Fact]
+    public void Accepted_license_terms_survive_the_file_and_a_reset()
+    {
+        // Decision 156: the consent is kept per user, a file without the key (older versions) means "never agreed", a
+        // negative value is corrected, a higher one (a newer build) stays, and no settings page resets it.
+        var s = new AppSettings { AcceptedLicenseTerms = 3 };
+        Assert.Equal(3, SettingsStore.Deserialize(SettingsStore.Serialize(s)).AcceptedLicenseTerms);
+        Assert.Equal(0, SettingsStore.Deserialize("""{ "SettingsVersion": 3, "RestoreOpenFiles": true }""").AcceptedLicenseTerms);
+
+        var negative = SettingsStore.Deserialize("""{ "SettingsVersion": 3, "AcceptedLicenseTerms": -4 }""");
+        Assert.Equal(0, negative.AcceptedLicenseTerms);
+        var bad = new AppSettings { AcceptedLicenseTerms = -1 };
+        Assert.Equal(new[] { nameof(AppSettings.AcceptedLicenseTerms) }, bad.Normalize());
+        Assert.Equal(0, bad.AcceptedLicenseTerms);
+
+        foreach (var page in SettingsPages.All)
+        {
+            s.ResetPage(page);
+        }
+
+        Assert.Equal(3, s.AcceptedLicenseTerms);
+        s.PrepareForSave(_ => false);
+        Assert.Equal(3, s.AcceptedLicenseTerms);
     }
 
     [Fact]

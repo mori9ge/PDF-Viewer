@@ -26,6 +26,28 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   „SS 2026“ und „S. 12“ bleiben, wie sie sind; im Zweifel ändert das Programm nichts. Die PDF-Datei wird nicht verändert.
 - „Datei öffnen“ im leeren Fenster ist auf der blauen Schaltfläche besser lesbar.
 
+## [1.1.3] - 2026-12-21
+
+### Hinzugefügt
+
+- **Fenster bei neuen Updates:** Ist ein Update heruntergeladen, fragt ein Fenster „Beenden und jetzt updaten“ oder
+  „Später erinnern“. Es wartet, bis nichts ungespeichert ist und gerade niemand tippt. „Beenden und jetzt updaten“ schließt
+  PDF-Viewer, installiert das Update und startet neu.
+
+### Geändert
+
+- Nach „Später erinnern“ wird das Update nicht mehr von selbst beim Beenden installiert. Es bleibt unten rechts in der
+  Statusleiste („Jetzt neu starten“), und beim nächsten Start erscheint das Fenster wieder.
+
+## [1.1.2] - 2026-12-21
+
+### Hinzugefügt
+
+- **Lizenzbedingungen beim ersten Start:** PDF-Viewer zeigt beim ersten Start die Lizenzbedingungen, auch für die enthaltene
+  Microsoft-Datei (Windows SDK, für die Texterkennung). Das Programm startet erst, wenn Sie das Häkchen setzen und
+  „Zustimmen und starten“ wählen; „Ablehnen und beenden“ beendet es. Die Frage kommt einmal je Windows-Benutzer und erneut
+  nur, wenn sich die Bedingungen ändern.
+
 ## [1.1.1] - 2026-12-20
 
 ### Geändert
@@ -177,7 +199,9 @@ Erste Version mit Versionsnummer. Sie fasst alles zusammen, was bis hierhin ents
 - **Lizenz:** eigener Code unter der MIT-Lizenz (`LICENSE`); Abhängigkeiten in `THIRD-PARTY-LICENSES.md`.
 - **Plattform:** .NET 10 LTS, Windows 10 (ab 1809) und Windows 11.
 
-[Unreleased]: https://github.com/mori9ge/PDF-Viewer/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/mori9ge/PDF-Viewer/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.3
+[1.1.2]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.2
 [1.1.1]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.1
 [1.1.0]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.1.0
 [1.0.0]: https://github.com/mori9ge/PDF-Viewer/releases/tag/v1.0.0

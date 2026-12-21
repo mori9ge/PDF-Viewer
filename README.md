@@ -80,7 +80,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
   Benutzer, Eintrag im Startmenü, wählbar als Standard-App für PDF-Dateien, Deinstallation über die
   Windows-Einstellungen (Entscheidungen 143–149, „Release veröffentlichen“). Das ZIP läuft weiter ohne Installation.
 - Automatische Updates der installierten Version (Entscheidungen 150–152, „Updates“): Suche und Download im Hintergrund,
-  Installation erst beim Beenden oder auf Klick, nie während ungespeicherter Arbeit; abschaltbar.
+  dann ein Fenster „Beenden und jetzt updaten“ oder „Später erinnern“ (Entscheidung 157), nie während ungespeicherter
+  Arbeit; abschaltbar.
 - Debug-Overlay (F12), Textdiagnose (F4) und Performance-Log.
 
 ## Architektur
@@ -1376,6 +1377,7 @@ Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nicht
 |---|---|
 | Menü | Button „Menü“ links in der Kopfzeile oder F10: Datei öffnen, Drucken, Speichern, Speichern unter, Mit Passwort schützen, Passwortschutz entfernen, Anzeige, Einstellungen, Über PDF-Viewer |
 | Version, Lizenzen | Menü → „Über PDF-Viewer“: Name, Version, Copyright, Pflichthinweise (FreeType, IJG, vbAccelerator, Windows SDK), Link auf die MIT-Lizenz (öffnet im Editor) und „Lizenzen von Drittanbietern“ (Fenster mit allen Originaltexten, Liste links, Text rechts, „Lizenzordner öffnen“); Esc oder Enter schließt |
+| Lizenzbedingungen | beim ersten Start (und nach geänderten Bedingungen): Text lesen, Häkchen setzen, „Zustimmen und starten“; „Ablehnen und beenden“ oder Esc beendet das Programm (Entscheidung 156) |
 | Öffnen | Strg+O, Menü → „Datei öffnen …“ (Mehrfachauswahl), Button im Leerzustand, Drag & Drop auf Ansicht oder Tab-Leiste, Kommandozeile |
 | Tabs | Klick, Strg+Tab / Strg+Umschalt+Tab, Strg+1–8, Strg+9 (letzter); schließen mit ×, Mittelklick oder Strg+W; waagerecht ziehen zum Umsortieren, aus der Leiste ziehen für ein eigenes Fenster, auf die Leiste eines anderen Fensters ziehen zum Einfügen (Esc bricht jeweils ab); Rechtsklick: Schließen, Andere schließen, Tabs rechts schließen, Alle schließen, Pfad kopieren, Im Explorer anzeigen; Abschnitt „Tabs und Fenster“ |
 | Einstellungen | Menü → „Einstellungen“ (kein Symbol in der Werkzeugleiste): Kategorien „Allgemein“, „Anzeige“, „Suche“, „Links“ |
@@ -1431,12 +1433,17 @@ womit PDFs geöffnet werden sollen. Das ZIP und selbst gebaute Versionen melden 
 
 ### Updates
 
-Nur die mit dem Setup installierte Version aktualisiert sich (Entscheidungen 150–152); das ZIP und selbst gebaute Versionen
+Nur die mit dem Setup installierte Version aktualisiert sich (Entscheidungen 150–152, 157); das ZIP und selbst gebaute Versionen
 suchen nie.
 
 - **Automatisch:** 30 Sekunden nach dem Start und danach alle sechs Stunden. Ein gefundenes Update wird im Hintergrund
-  geladen; rechts in der Statusleiste steht dann „Update bereit, wird beim Beenden installiert“. „Jetzt neu starten“
+  geladen; dann erscheint das Fenster „Update verfügbar“. Es wartet, solange etwas ungespeichert ist, läuft oder auf eine
+  Antwort wartet, der Cursor in einem Textfeld steht oder ein anderes Programm im Vordergrund ist.
+- **„Beenden und jetzt updaten“:** schließt PDF-Viewer, installiert das Update und startet neu.
+- **„Später erinnern“** (auch Esc und Schließen): Das Update bleibt rechts in der Statusleiste („Update bereit“, „Jetzt neu
+  starten“), beim Beenden wird nichts installiert, und beim nächsten Start fragt das Fenster wieder. „Jetzt neu starten“
   erscheint nur, solange in keinem Fenster etwas ungespeichert ist, läuft oder auf eine Antwort wartet.
+- **Ohne Antwort**, weil das Fenster noch nicht erscheinen konnte: „Update bereit, wird beim Beenden installiert“.
 - **Von Hand:** Menü → „Einstellungen“ → „Allgemein“ → „Jetzt nach Updates suchen“. Dort lässt sich auch „Automatisch nach
   Updates suchen“ ausschalten.
 - **Quelle:** die [GitHub Releases](https://github.com/mori9ge/PDF-Viewer/releases) dieses Repositorys, ohne
@@ -1461,7 +1468,7 @@ Umgebungsvariablen, alle optional, gelesen beim Öffnen eines Dokuments:
 | `PDFVIEWER_MULTI_INSTANCE` | – | `1` | Einzelinstanz aus: jeder Start ist ein eigener Prozess (Entscheidung 64) |
 | `PDFVIEWER_INPUT_LOG` | – | `1` | nur Debug-Build: Eingabe-Diagnose, Rad-, Touchpad- und Touch-Nachrichten der Hauptansicht ins Log (Entscheidungen 66, 122) |
 | `PDFVIEWER_DROP_LOG` | – | `1` | nur Debug-Build: Drop-Diagnose, DragEnter/Over/Leave/Drop des Fensters ins Log (Entscheidungen 100, 122) |
-| `PDFVIEWER_FAKE_UPDATE` | – | `ready`, `none`, `error` | nur Debug-Build: Update-Hinweis mit einer erfundenen Quelle ausprobieren, lädt und installiert nichts (Entscheidung 151) |
+| `PDFVIEWER_FAKE_UPDATE` | – | `ready`, `pending`, `none`, `error` | nur Debug-Build: Update-Fenster und -Hinweis mit einer erfundenen Quelle ausprobieren, lädt und installiert nichts; `pending`: Update schon beim Start bereit (Entscheidungen 151, 157) |
 | `PDFVIEWER_INDEX_WORKERS` | Kerne/2, höchstens 4 | 1–8 | Seiten, die der Suchindex gleichzeitig auslegt; PDFium bleibt serialisiert (Entscheidung 71) |
 | `PDFVIEWER_PDFIUM_STRESS` | – | `1` | nur Integrationstests: PDFium-Stresstest ohne Sperre (kann den Testprozess beenden, Entscheidung 71) |
 | `PDFVIEWER_OCR_MEASURE` | – | Dateipfad | nur Integrationstests: misst, was die Windows-OCR aus „§“ macht, und schreibt die Tabelle in diese Datei (`dotnet test --filter SectionSignOcrMeasurement`, Entscheidung 158) |
@@ -2038,6 +2045,11 @@ Installation, Einstellungen und Dateizuordnungen nicht stören). Was kein Mensch
    installiert nach `%LOCALAPPDATA%\PDF-Viewer` (`Update.exe`, `current\PdfViewer.exe`), Eintrag „PDF-Viewer“ im
    Startmenü, kein Desktop-Symbol, die App startet. `%TEMP%\PdfViewer.log`/Debug-Log: bei einem Debug-Build „setup:
    installed version X.Y.Z, channel win“; „Über PDF-Viewer“ → „Lizenzen von Drittanbietern“ listet Velopack.
+   **Lizenzbedingungen** (Entscheidung 156, in einem Benutzerkonto ohne `AcceptedLicenseTerms` in
+   `%APPDATA%\PdfViewer\settings.json`): Vor dem ersten Fenster erscheint „Lizenzbedingungen“ in der Taskleiste, mitten auf
+   dem Bildschirm; „Zustimmen und starten“ ist ohne Häkchen grau, der Link zeigt Microsofts Text. „Ablehnen und beenden“
+   (oder Esc) beendet ohne Fenster und Prozess; nach der Zustimmung kommt die Frage beim nächsten Start nicht wieder.
+   Während der Frage eine PDF per Doppelklick öffnen: Sie erscheint erst nach der Zustimmung als Tab.
 3. **Zweite Instanz:** Bei laufender App eine PDF über „Öffnen mit“ → `%LOCALAPPDATA%\PDF-Viewer\current\PdfViewer.exe`
    öffnen: Die Datei landet per Pipe im laufenden Fenster, es entsteht kein
    zweiter Prozess, ungespeicherte Tabs bleiben.
@@ -2072,16 +2084,19 @@ zeigt erst eine echte Installation:
    die App an, und sie löscht sie auch nicht.
 6. **ZIP und Debug-Build** starten: keiner dieser Schlüssel entsteht.
 
-**Updates** (Entscheidungen 150–152). Voraussetzung: Das Repository ist öffentlich, und beide Versionen sind Releases mit
+**Updates** (Entscheidungen 150–152, 157). Voraussetzung: Das Repository ist öffentlich, und beide Versionen sind Releases mit
 Installer. Vorab ohne Release: Debug-Build mit `PDFVIEWER_FAKE_UPDATE=ready` starten (Hinweis nach gut 30 Sekunden oder über
-„Jetzt nach Updates suchen“).
+„Jetzt nach Updates suchen“) oder mit `PDFVIEWER_FAKE_UPDATE=pending` (Fenster gleich nach dem Start).
 
 1. **Gefunden:** Version 1.1.0 installieren, danach 1.1.1 veröffentlichen, die App neu starten. Nach etwa 30 Sekunden zeigt
-   die Statusleiste „Update wird heruntergeladen“, dann „Update bereit, wird beim Beenden installiert“. Kein Fenster, kein
-   Ton, die Eingabe bleibt, wo sie war; Scrollen und Zoomen laufen dabei flüssig.
+   die Statusleiste „Update wird heruntergeladen“, dann erscheint das Fenster „Update verfügbar“. Ist ein anderes Programm
+   im Vordergrund, steht der Cursor in einem Textfeld oder ist ein Menü offen, wartet es, bis das vorbei ist; Scrollen und
+   Zoomen laufen beim Herunterladen flüssig. Eingabetaste, Leertaste und Esc im Fenster updaten nie.
+   **„Später erinnern“:** Unten rechts steht „Update bereit“ mit „Jetzt neu starten“. Beenden installiert nichts, und beim
+   nächsten Start ist das Fenster wieder da. **„Beenden und jetzt updaten“:** wie „Jetzt neu starten“ (Punkt 4).
 2. **Mit ungespeichertem Dokument** (auch in einem anderen Fenster oder Tab): kein Neustart, kein „Jetzt neu starten“. Beim
-   Schließen kommt zuerst die gewohnte Rückfrage; „Abbrechen“ lässt alles offen und installiert nichts. Nach dem Schließen
-   wird installiert, beim nächsten Start nennt „Über PDF-Viewer“ 1.1.1.
+   Schließen kommt zuerst die gewohnte Rückfrage; „Abbrechen“ lässt alles offen und installiert nichts. Das Fenster
+   „Update verfügbar“ erscheint erst nach dem Speichern. Wurde noch nicht gefragt, wird nach dem Schließen installiert, beim nächsten Start nennt „Über PDF-Viewer“ 1.1.1.
 3. **Während Drucken oder Speichern** und bei offenem Dialog (Druckvorschau, Passwort): ebenfalls kein „Jetzt neu starten“.
 4. **Ohne offene Arbeit:** „Jetzt neu starten“ schließt alle Fenster, installiert und startet neu. Einstellungen,
    Suchindex und Dateizuordnung bleiben. Mit „zuletzt geöffnete Dateien wieder öffnen“ sind die Dateien aller Fenster wieder
@@ -6357,7 +6372,7 @@ vorhanden ein eigener Scan mit Textebene.
      | nicht installiert (Debug-Build, ZIP) | nie | nie |
      | Programm läuft, nichts in Gefahr | Einstellung an oder Schaltfläche | darf auf Klick sofort installiert werden |
      | ungespeichertes Dokument, laufendes Speichern, Exportieren, Drucken oder Öffnen, offener Dialog, zweiter Prozess | wie oben | erst beim Beenden |
-     | Programm endet (nach der Schließen-Rückfrage) | nein | wird jetzt installiert |
+     | Programm endet (nach der Schließen-Rückfrage) | nein | wird jetzt installiert, außer nach „Später erinnern“ (Entscheidung 157) |
      | Programm endet, aber Windows meldet ab, ein zweiter Prozess läuft oder es gibt wider Erwarten noch Arbeit | nein | bleibt liegen, nächstes Mal |
 
      - **„Sofort“ heißt immer: nach einem Klick.** Von selbst startet das Programm nie neu. Im Zweifel gewinnt die Arbeit.
@@ -6372,10 +6387,10 @@ vorhanden ein eigener Scan mit Textebene.
        nach 12, dann 24 Stunden. Der Zeitpunkt der letzten Suche wird nicht gespeichert; jeder Programmstart sucht einmal.
        Geprüft sind auch Ruhezustand (sofort fällig) und eine zurückgestellte Uhr (nie länger als ein Takt). Liegt ein
        Update bereit, wird nicht weiter gesucht.
-     - **Tests** (`UpdatePolicyTests`): alle 2.304 Kombinationen der Eingaben gegen einzeln formulierte Regeln, darunter: bei
+     - **Tests** (`UpdatePolicyTests`): alle 6.912 Kombinationen der Eingaben gegen einzeln formulierte Regeln, darunter: bei
        ungespeicherten Dokumenten, laufender Arbeit oder offenem Dialog nie „sofort“.
 
-151. **Updates: Suche, Hinweis und Installation in der App (Phase V8).**
+151. **Updates: Suche, Hinweis und Installation in der App (Phase V8).** Ergänzt durch Entscheidung 157 (Fenster beim Start).
      - **Aufbau:** `UpdateService` (Zustand, Takt, Fehler; ohne Velopack) → `IUpdateClient` → `VelopackUpdateClient` in
        `Setup/` (`UpdateManager` mit `GithubSource`) oder ein Fake. `UpdateCenter` verbindet den Dienst mit den Fenstern.
        Gesucht wird nur in der Instanz, die Fenster und Pipe hat; mit `PDFVIEWER_MULTI_INSTANCE=1` gar nicht.
@@ -6403,7 +6418,7 @@ vorhanden ein eigener Scan mit Textebene.
      - **Fehler sind still:** keine Meldung, nur eine Zeile im Log mit Schritt, Ausnahmetyp und HTTP-Status
        („update: check failed: HttpRequestException (HTTP 403)“), dann ein längerer Abstand. Das Programm merkt davon nichts.
        Beim Beenden wartet es höchstens 2 s auf einen abgebrochenen Download.
-     - **Ausprobieren im Debug-Build:** `PDFVIEWER_FAKE_UPDATE=ready|none|error` ersetzt die Quelle durch einen Fake (Suche
+     - **Ausprobieren im Debug-Build:** `PDFVIEWER_FAKE_UPDATE=ready|pending|none|error` ersetzt die Quelle durch einen Fake (Suche
        1 s, „Download“ 5 s), der nichts lädt und nichts installiert.
      - **Tests:** `UpdateServiceTests` (Fake und eigene Uhr, kein Netz: gefunden, nichts gefunden, Fehler, abgebrochener und
        hängender Download, Takt, Einstellung; Installation genau dann, wenn die Regel sie erlaubt, über alle Kombinationen
@@ -6456,7 +6471,7 @@ vorhanden ein eigener Scan mit Textebene.
      - **Absicherung:** `LicenseFileTests` vergleicht Pakete und Versionen aus `PdfViewer.deps.json` mit der Liste in
        `ThirdPartyLicenses`: Ein neues oder aktualisiertes Paket macht den Test rot, bis Texte, Index und Liste stimmen.
      - **Nicht entschieden:** ob der Hinweis auf die Microsoft-Bedingungen ohne Zustimmung per Klick genügt. Das ist eine
-       rechtliche Frage.
+       rechtliche Frage. **Geändert durch Entscheidung 156:** Beim ersten Start wird jetzt ausdrücklich zugestimmt.
 
 155. **Patch, Minor oder Major beim Start des Release wählen.** Vorgabe des Nutzers: Der Workflow „Release“ fragt nach der Art
      des Release und schreibt alles unter „Unreleased“ unter die neue Version. Ersetzt in Entscheidung 142 die von Hand
@@ -6474,6 +6489,57 @@ vorhanden ein eigener Scan mit Textebene.
      - **Tests:** `ReleaseScriptTests` führt eine Kopie des Skripts in einem eigenen Ordner aus, also mit denselben Pfaden wie der
        Workflow. Anlass: In Windows PowerShell 5.1 ist `$PSScriptRoot` in Parameter-Standardwerten leer, sobald ein Parameter
        `Mandatory` ist; Tests mit übergebenen Pfaden fanden das nicht.
+
+156. **Zustimmung zu den Lizenzbedingungen beim ersten Start.** Vorgabe des Nutzers: Die Forderung der Windows-SDK-Lizenz
+     (Abschnitt 2.a(ii)), dass Weitergebende und Endnutzer Bedingungen zustimmen, die `Microsoft.Windows.SDK.NET.dll`
+     mindestens so schützen wie Microsofts Lizenz, wird durch eine echte Zustimmung erfüllt, nicht nur durch einen Hinweis.
+     Schließt die offene Frage aus Entscheidung 154.
+     - **Wo:** im Programm selbst, vor dem ersten Fenster (`App.OnStartup` → `LicenseAgreementDialog`). Das Setup von Velopack
+       hat keine Lizenzseite (`vpk pack --instLicense` gilt nur für das MSI, das wir nicht bauen), das ZIP hat gar keine
+       Installation, und eine weitergegebene Kopie erreicht den Empfänger ohne Setup. Nur der Start erreicht jeden Nutzer.
+     - **Wie:** Der Dialog zeigt die Bedingungen (`LicenseAgreement`, Core) vollständig in einem Textfeld, dazu einen Link auf
+       den Originaltext von Microsoft (Lizenzfenster mit `windows-sdk/sdk_license.rtf`). „Zustimmen und starten“ ist erst nach
+       dem Häkchen „Ich habe die Lizenzbedingungen gelesen und stimme ihnen zu.“ aktiv (bewusste Handlung, kein vorbelegtes
+       Ja). „Ablehnen und beenden“, Esc und das Schließen-Kreuz beenden das Programm ohne Fenster (Exitcode 1); nichts wird
+       gespeichert.
+     - **Inhalt:** Die Bedingungen übernehmen, was die SDK-Lizenz für die Datei schützt: Umfang der Lizenz (nur als Teil von
+       PDF-Viewer, nur unter Windows, keine Veränderung, kein Umgehen technischer Beschränkungen, kein Zurückentwickeln über das
+       gesetzlich Erlaubte hinaus, nicht einzeln veröffentlichen, vermieten, verleihen oder für Hosting nutzen), die
+       Weitergabe-Beschränkungen (Hinweise nicht ändern, nur unverändert mit diesen Bedingungen weitergeben, Empfänger müssen
+       ebenfalls zustimmen), Ausfuhrbestimmungen sowie Gewährleistung und Haftung. Microsofts Bedingungen gelten zusätzlich.
+     - **Gespeichert:** `AppSettings.AcceptedLicenseTerms` (Version, 0 = nie) in `settings.json`, je Windows-Benutzer, sofort
+       nach der Zustimmung geschrieben, von keinem „Auf Standard zurücksetzen“ berührt. Ändert sich der Text, steigt
+       `LicenseAgreement.CurrentVersion` und jeder wird beim nächsten Start erneut gefragt; `LicenseAgreementTests` hält dafür
+       eine Prüfsumme des Textes fest. Eine neue Windows-SDK-Version mit anderen Microsoft-Bedingungen erhöht die Version ebenfalls.
+     - **Ablauf beim Start:** Velopack, Log und Pipe wie bisher; ein zweiter Start während der Frage gibt seine Dateien an die
+       erste Instanz, die sie erst nach der Zustimmung öffnet (bei Ablehnung verworfen). Bis zum ersten Fenster gilt
+       `ShutdownMode.OnExplicitShutdown`, sonst würde das Schließen des Dialogs den Prozess beenden. Install-Hooks und die
+       Diagnose-Startparameter fragen nicht (sie enden vorher), der UI-Test fotografiert den Dialog nur („design“).
+     - **Weiterhin nicht im Code abbildbar:** die Freistellung Microsofts (Abschnitt 2.a(ii), letzter Punkt) ist eine Pflicht
+       dessen, der das Programm weitergibt. Ob die Bedingungen rechtlich genügen, entscheidet kein Test.
+
+157. **Fenster „Update verfügbar“ beim Start.** Vorgabe des Nutzers: Ein neues Update meldet ein eigenes Fenster mit „Beenden
+     und jetzt updaten“ und „Später erinnern“; nach „Später“ bleibt der Hinweis unten rechts, und bei jedem neuen Start fragt
+     das Fenster wieder. Ändert Entscheidung 151 (bisher kein Fenster).
+     - **„Später“ gilt auch beim Beenden:** Bisher wurde ein bereites Update beim Beenden immer installiert; der nächste Start
+       hätte dann nichts mehr zu fragen. Nach „Später erinnern“ bleibt das Paket deshalb liegen (`UpdateAnswer.Later` →
+       `Postpone`), und die Texte versprechen die Installation beim Beenden nicht mehr. Folge: Wer immer „Später“ wählt,
+       bleibt bei seiner Version, und solange ein Paket bereitliegt, wird nicht nach einer noch neueren gesucht. Wer noch nicht
+       gefragt wurde, bekommt das Update weiter beim Beenden.
+     - **Einmal je Programmstart**, die Antwort wird nicht gespeichert. Eine weitere Datei im laufenden Programm (auch aus
+       dem Explorer) ist kein neuer Start.
+     - **„Beenden und jetzt updaten“** ist derselbe Weg wie „Jetzt neu starten“ (`UpdateCenter.TryRestart`), startet also danach
+       neu (Annahme) und entscheidet beim Klick neu. Kam inzwischen Arbeit dazu, sagt das eine Meldung, und installiert wird beim
+       Beenden.
+     - **Wann gefragt wird:** `UpdateDecision.Offer` (Core): nur wenn sofort installiert werden dürfte, sonst könnte die
+       Schaltfläche ihr Versprechen nicht halten. Dazu in der App (`UpdateCenter.OfferOwner`): nur über dem aktiven Fenster (nie
+       den Fokus eines anderen Programms nehmen, nie hinter einem minimierten Fenster warten), nicht bei Fokus in einem
+       Textfeld, gedrückter Maustaste oder offenem Menü. Solange die Frage aussteht, prüft ein Timer das jede Sekunde; ohne
+       bereites Update läuft er nicht.
+     - **Tasten:** Das Fenster erscheint ungefragt, eine Taste für etwas anderes darf das Programm nicht beenden. Deshalb hat
+       „Später erinnern“ den Fokus und Esc, und „Beenden und jetzt updaten“ trägt die Akzentfarbe, ohne `IsDefault` zu sein.
+     - **Tests:** `UpdatePolicyTests`, `UpdateServiceTests` (nächster Start fragt wieder), `UpdateHintTests` (Moment, beide
+       Antworten, echter modaler Dialog, dazwischengekommene Arbeit); Aufnahme `15b-update` im UI-Test „design“.
 
 158. **„§§“ erscheint als „SS“: Ursache (Diagnose, 2026-12-21).** Gemeldet: In Scans kopiert die App „SS“ statt „§§“.
      - **Zwei Quellen:** Text eines Scans kommt aus der unsichtbaren Textebene der Datei oder aus der Windows-OCR der App. Liest
@@ -6688,6 +6754,8 @@ vorhanden ein eigener Scan mit Textebene.
 Der eigene Code steht unter der MIT-Lizenz, siehe [LICENSE](LICENSE). Für die mitgelieferte Datei
 `Microsoft.Windows.SDK.NET.dll` gelten stattdessen die Microsoft-Lizenzbedingungen des Windows SDK
 ([licenses/windows-sdk](licenses/windows-sdk/sdk_license.rtf)); wer PDF-Viewer benutzt oder weitergibt, stimmt ihnen zu.
+Beim ersten Start fragt das Programm danach: Ohne Zustimmung zu den Lizenzbedingungen startet es nicht (Entscheidung 156).
+Wer PDF-Viewer weitergibt, gibt diese Bedingungen mit; der Empfänger stimmt ihnen beim ersten Start selbst zu.
 
 **Weitergeben:** am einfachsten ZIP oder Setup eines Release unverändert. `LICENSE`, `THIRD-PARTY-LICENSES.md` und der Ordner
 `licenses` gehören immer dazu; wer Dateien einzeln kopiert, muss sie mitgeben.
