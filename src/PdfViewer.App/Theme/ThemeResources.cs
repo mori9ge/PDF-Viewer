@@ -38,6 +38,11 @@ internal static class ThemeKeys
     public const string CautionBackground = "Brush.CautionBackground";
     public const string InfoBackground = "Brush.InfoBackground";
     public const string ShadowColor = "Color.Shadow";
+
+    /// <summary>Outline of user colors on the surface (<see cref="ThemePalette.UserColorOutline"/>): color, thickness, and the height of a color bar with it.</summary>
+    public const string UserColorOutline = "Brush.UserColorOutline";
+    public const string UserColorStroke = "Stroke.UserColor";
+    public const string ColorBarHeight = "Size.ColorBar";
     public const string Font = "Font.Text";
     public const string IconFont = "Font.Icon";
     public const string MonoFont = "Font.Mono";
@@ -158,6 +163,9 @@ internal static class ThemeResources
         [ThemeKeys.CautionBackground] = T.Frozen(p.CautionBackground),
         [ThemeKeys.InfoBackground] = T.Frozen(p.InfoBackground),
         [ThemeKeys.ShadowColor] = p.Shadow,
+        [ThemeKeys.UserColorOutline] = T.Frozen(p.UserColorOutline ?? System.Windows.Media.Colors.Transparent),
+        [ThemeKeys.UserColorStroke] = new Thickness(p.UserColorOutline is null ? 0 : 1),
+        [ThemeKeys.ColorBarHeight] = p.UserColorOutline is null ? 3.0 : 5.0,
     };
 
     // ---------------------------------------------------------------- elements that draw or do more than bind a brush

@@ -163,7 +163,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, ex.Message, "Export fehlgeschlagen", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageDialog.Show(this, "Export fehlgeschlagen", ex.Message, MessageKind.Warning);
         }
     }
 

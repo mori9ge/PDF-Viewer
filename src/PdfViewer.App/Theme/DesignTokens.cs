@@ -122,6 +122,9 @@ internal static class DesignTokens
     /// <summary>Keyboard focus of a tab.</summary>
     public static Pen TabFocusPen => _brushes.TabFocusPen;
 
+    /// <summary>Outline of pages and thumbnails; null where the background sets them off (only a contrast theme needs it).</summary>
+    public static Pen? PageEdgePen => _brushes.PageEdgePen;
+
     /// <summary>Edge of the paper in the print preview.</summary>
     public static Pen PaperEdgePen => _brushes.PaperEdgePen;
 
@@ -181,6 +184,8 @@ internal static class DesignTokens
         public Pen ThumbnailFocusPen { get; } = FrozenPen(p.TextPrimary, 1, DashStyles.Dash);
 
         public Pen TabFocusPen { get; } = FrozenPen(p.TextPrimary, 1, DashStyles.Dot);
+
+        public Pen? PageEdgePen { get; } = p.Theme == Core.Theming.EffectiveTheme.HighContrast ? FrozenPen(p.TextPrimary, 1) : null;
 
         public Pen PaperEdgePen { get; } = FrozenPen(p.ControlStroke, 1);
     }

@@ -101,6 +101,12 @@ internal sealed class ThemePalette
     /// <summary>Selected thumbnails (several pages marked in the sidebar).</summary>
     public required Color ThumbnailSelection { get; init; }
 
+    /// <summary>
+    /// Outline of colors the user picked where they lie on the surface (pen, marker, swatches): a black pen would vanish on a
+    /// dark toolbar. Null: no outline needed.
+    /// </summary>
+    public Color? UserColorOutline { get; init; }
+
     /// <summary>The look since M7, modelled on Windows 11 (Fluent).</summary>
     public static ThemePalette Light { get; } = new()
     {
@@ -155,7 +161,7 @@ internal sealed class ThemePalette
         ControlStrongStroke = Gray(0x9A),
         TextPrimary = Gray(0xF2),
         TextSecondary = Gray(0xC2),
-        TextDisabled = Gray(0x86),
+        TextDisabled = Gray(0x8E),
         TextOnAccent = Gray(0x00),
         Accent = Rgb(0x6C, 0xC4, 0xF5),
         AccentHover = Rgb(0x5E, 0xB4, 0xE4),
@@ -170,6 +176,7 @@ internal sealed class ThemePalette
         Shadow = Gray(0x00),
         PageShadow = Argb(0x80, 0x00, 0x00, 0x00),
         ThumbnailSelection = Argb(0x48, 0x6C, 0xC4, 0xF5),
+        UserColorOutline = Gray(0x9A),
     };
 
     public static ThemePalette Of(EffectiveTheme theme) => theme switch
@@ -217,6 +224,7 @@ internal sealed class ThemePalette
         Shadow = Colors.Transparent,
         PageShadow = Colors.Transparent,
         ThumbnailSelection = Color.FromArgb(0x60, highlight.R, highlight.G, highlight.B),
+        UserColorOutline = text,
     };
 
     /// <summary>Whether both palettes come from the same contrast theme (all other colors derive from these).</summary>

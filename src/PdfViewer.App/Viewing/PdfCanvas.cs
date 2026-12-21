@@ -299,6 +299,11 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
             var pageRect = PageViewRect(page);
             drawingContext.DrawRectangle(ShadowBrush, null, new Rect(pageRect.X + 2, pageRect.Y + 3, pageRect.Width, pageRect.Height));
             drawingContext.DrawRectangle(PlaceholderBrush, null, pageRect);
+            if (Theme.DesignTokens.PageEdgePen is { } edge)
+            {
+                drawingContext.DrawRectangle(null, edge, Rect.Inflate(pageRect, 0.5, 0.5));
+            }
+
             DrawPageTiles(drawingContext, session, page, pageRect, grid, visible, CollectSearchHits(session, page, pageRect));
             DrawPageAnnotations(drawingContext, session, page, pageRect);
             DrawPageOverlays(drawingContext, session, page, pageRect);

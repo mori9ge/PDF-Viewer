@@ -101,7 +101,7 @@ public partial class MainWindow
         var target = dialog.FileName;
         if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(session.FilePath), StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show(this, "Die Seiten können nicht in die geöffnete Datei selbst extrahiert werden. Bitte einen anderen Namen wählen.", "Seiten extrahieren", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageDialog.Show(this, "Seiten extrahieren", "Die Seiten können nicht in die geöffnete Datei selbst extrahiert werden. Bitte einen anderen Namen wählen.", MessageKind.Information);
             return;
         }
 

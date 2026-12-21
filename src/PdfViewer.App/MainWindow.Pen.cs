@@ -71,6 +71,8 @@ public partial class MainWindow
         foreach (var width in AnnotationPalette.PenWidths)
         {
             var w = width;
+            var line = new Rectangle { Width = 34, Height = Math.Max(1, w * 96 / 72 * 0.8), RadiusX = 1, RadiusY = 1 };
+            line.SetResourceReference(Shape.FillProperty, Theme.ThemeKeys.TextPrimary);
             var button = new Button
             {
                 Width = 52,
@@ -81,7 +83,7 @@ public partial class MainWindow
                 {
                     Children =
                     {
-                        new Rectangle { Width = 34, Height = Math.Max(1, w * 96 / 72 * 0.8), Fill = Brushes.Black, RadiusX = 1, RadiusY = 1 },
+                        line,
                         new TextBlock { Text = string.Create(CultureInfo.CurrentCulture, $"{w:0.#} pt"), FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center },
                     },
                 },

@@ -156,6 +156,11 @@ public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo, Them
             var image = ImageViewRect(page);
             drawingContext.DrawRectangle(ShadowBrush, null, new Rect(image.X + 0.5, image.Y + 1.5, image.Width, image.Height));
             drawingContext.DrawRectangle(PlaceholderBrush, null, image);
+            if (Theme.DesignTokens.PageEdgePen is { } edge)
+            {
+                drawingContext.DrawRectangle(null, edge, Rect.Inflate(image, 0.5, 0.5));
+            }
+
             DrawThumbnail(drawingContext, page, image);
             DrawCellForeground(drawingContext, page, image);
             DrawLabel(drawingContext, page);

@@ -53,9 +53,7 @@ public partial class MainWindow
             return;
         }
 
-        var answer = MessageBox.Show(this, "Alle Formularfelder auf ihre Standardwerte zurücksetzen?\n\nStrg+Z macht das rückgängig.",
-            "Formular zurücksetzen", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-        if (answer == MessageBoxResult.Yes)
+        if (ConfirmDialog.Ask(this, "Formular zurücksetzen", "Alle Formularfelder auf ihre Standardwerte zurücksetzen?\n\nStrg+Z macht das rückgängig."))
         {
             SetStatus(Canvas.ResetForms() ? "Formular zurückgesetzt" : "Das Formular hat bereits seine Standardwerte");
         }
@@ -120,8 +118,7 @@ public partial class MainWindow
         }
 
         session.FlattenNoticeShown = true;
-        MessageBox.Show(this, $"Die Formularfelder wurden mit ihren Werten in die Seiten eingebrannt und sind in der gespeicherten Datei nicht mehr ausfüllbar.\n\nGrund: {plan.Reason}.",
-            "Formular eingebrannt", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageDialog.Show(this, "Formular eingebrannt", $"Die Formularfelder wurden mit ihren Werten in die Seiten eingebrannt und sind in der gespeicherten Datei nicht mehr ausfüllbar.\n\nGrund: {plan.Reason}.", MessageKind.Information);
     }
 
     /// <summary>Hint bar state (scripted UI test).</summary>

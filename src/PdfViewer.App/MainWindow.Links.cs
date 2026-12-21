@@ -99,7 +99,7 @@ public partial class MainWindow
     {
         if (LinkLauncher.Open(check) is { } error)
         {
-            MessageBox.Show(this, $"Der Link konnte nicht geöffnet werden.\n\n{error}", "Link öffnen", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageDialog.Show(this, "Link öffnen", $"Der Link konnte nicht geöffnet werden.\n\n{error}", MessageKind.Warning);
             return;
         }
 

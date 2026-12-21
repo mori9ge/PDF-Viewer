@@ -28,6 +28,9 @@ internal static class ColorSwatches
                 Content = new Border { Background = new SolidColorBrush(AnnotationVisuals.ToColor(color)), Width = 16, Height = 16, CornerRadius = new CornerRadius(3) },
             };
             button.SetResourceReference(Control.BorderBrushProperty, selected ? Theme.ThemeKeys.TextPrimary : Theme.ThemeKeys.ControlStroke);
+            var sample = (Border)button.Content;
+            sample.SetResourceReference(Border.BorderBrushProperty, Theme.ThemeKeys.UserColorOutline);
+            sample.SetResourceReference(Border.BorderThicknessProperty, Theme.ThemeKeys.UserColorStroke);
             AutomationProperties.SetName(button, name);
             button.Click += (_, _) => pick(color);
             panel.Children.Add(button);

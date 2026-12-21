@@ -42,6 +42,7 @@
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Divider}" />
                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Divider}" />
                 <Setter TargetName="Bd" Property="TextElement.Foreground" Value="{DynamicResource Brush.TextDisabled}" />
+                <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}" />
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -92,6 +93,8 @@
     </Style>
 
     <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <!-- Icon and text inside a panel inherit from the button, not from its template. -->
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
         <Setter Property="Template" Value="{StaticResource AccentButtonTemplate}" />
     </Style>
 
@@ -238,6 +241,16 @@
     </Style>
 
     <!-- ================================================================ text fields -->
+
+    <!-- WPF gives labels a system color of their own instead of the color of the window. -->
+    <Style TargetType="Label">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
 
     <!-- Text field: white, thin border, a darker bottom line that turns into a 2 px accent line with keyboard focus. -->
     <ControlTemplate x:Key="TextFieldTemplate" TargetType="Control">
@@ -620,6 +633,13 @@
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
         <Setter Property="Template" Value="{StaticResource ListEntryTemplate}" />
+    </Style>
+
+    <!-- WPF paints the corner between two scroll bars in a system color that knows no dark theme. -->
+    <Style TargetType="ScrollViewer">
+        <Style.Resources>
+            <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent" />
+        </Style.Resources>
     </Style>
 
     <!-- ================================================================ tree (table of contents) -->
