@@ -70,7 +70,7 @@ internal sealed partial class UiTest
 
     /// <summary>
     /// H4: a real job to "Microsoft Print to PDF" (into a file in the output folder, no paper): progress dialog, the app
-    /// stays usable (scrolling while the spooler works), the result has the pages, the temp folder is gone.
+    /// stays usable (scrolling while the spooler works), the result has the pages, the print worker is gone.
     /// </summary>
     private async Task PrintJobScenarioAsync()
     {
@@ -111,16 +111,16 @@ internal sealed partial class UiTest
             pages = printed.PageCount;
         }
 
-        Log($"print job: 12 pages to {printer} in {sw.ElapsedMilliseconds} ms, {scrolls} scroll steps meanwhile, max OnRender {Session.Perf.MaxFrameMilliseconds:F2} ms, result {pages} pages, error \"{_window.LastPrintError}\", temp folder left: {(_window.LastPrintTempFolder is { } f && System.IO.Directory.Exists(f))}");
+        Log($"print job: 12 pages to {printer} in {sw.ElapsedMilliseconds} ms, {scrolls} scroll steps meanwhile, max OnRender {Session.Perf.MaxFrameMilliseconds:F2} ms, result {pages} pages, error \"{_window.LastPrintError}\", print workers {Pdfium.Sandbox.SandboxedDocument.WorkerCount - 1} (expected 0)");
 
-        // Cancel right away: nothing complete arrives, the temp folder is gone.
+        // Cancel right away: nothing complete arrives, the print worker is gone.
         var canceledFile = System.IO.Path.Combine(_outDir, "print-canceled.pdf");
         System.IO.File.Delete(canceledFile);
         var canceled = _window.PrintForTest(settings with { OutputFile = canceledFile, Selection = new PrintSelection() }, caps);
         await Task.Delay(150);
         _window.CancelPrintForTest();
         await canceled;
-        Log($"print job canceled: file written {System.IO.File.Exists(canceledFile)}, temp folder left: {(_window.LastPrintTempFolder is { } c && System.IO.Directory.Exists(c))}, status \"{_window.StatusTextForTest}\"");
+        Log($"print job canceled: file written {System.IO.File.Exists(canceledFile)}, print workers {Pdfium.Sandbox.SandboxedDocument.WorkerCount - 1} (expected 0), status \"{_window.StatusTextForTest}\"");
     }
 
     private static async Task WaitForPreviewAsync(PrintDialogWindow dialog)

@@ -21,15 +21,12 @@ internal static partial class GdiNative
     public static partial int IntersectClipRect(IntPtr hdc, int left, int top, int right, int bottom);
 
     /// <summary>Sends a top-down 32-bit BGRA band to the device, stretched to the destination rectangle.</summary>
-    public static unsafe void DrawBand(IntPtr hdc, int x, int y, int width, int height, byte[] pixels, int pixelWidth, int pixelHeight)
+    public static unsafe void DrawBand(IntPtr hdc, int x, int y, int width, int height, IntPtr pixels, int pixelWidth, int pixelHeight)
     {
         var header = new BitmapInfoHeader { Size = sizeof(BitmapInfoHeader), Width = pixelWidth, Height = -pixelHeight, Planes = 1, BitCount = 32 };
-        fixed (byte* data = pixels)
+        if (StretchDIBits(hdc, x, y, width, height, 0, 0, pixelWidth, pixelHeight, pixels, ref header, DibRgbColors, SrcCopy) == 0)
         {
-            if (StretchDIBits(hdc, x, y, width, height, 0, 0, pixelWidth, pixelHeight, (IntPtr)data, ref header, DibRgbColors, SrcCopy) == 0)
-            {
-                throw new InsufficientMemoryException("Der Drucker hat ein Bildband nicht angenommen.");
-            }
+            throw new InsufficientMemoryException("Der Drucker hat ein Bildband nicht angenommen.");
         }
     }
 

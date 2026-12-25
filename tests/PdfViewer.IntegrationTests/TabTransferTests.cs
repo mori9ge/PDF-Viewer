@@ -267,18 +267,16 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
             Assert.Equal(33, total); // 3 pages: a title and ten lines each
         }
 
-        // Printing: the print PDF of the current state (form flattened, highlight), and through the spooler if possible.
-        var temp = new AppTempFolder(Path.Combine(_dir, "work"));
-        using (var print = PrintAssembly.Create(new PdfiumAssembler(session.Sources), session.Model.Pages, PrintAssembly.OptionsFor(session, annotations: true), temp, null, CancellationToken.None))
-        using (var printDocument = PdfiumPrintDocument.Open(print.Path))
+        // Printing: the current state (form flattened, highlight), and through the spooler if possible.
+        using (new PdfiumAssembler(session.Sources).PreparePrint(session.Model.Pages, PrintAssembly.OptionsFor(session, annotations: true), null, CancellationToken.None))
         {
-            Assert.Equal(4, printDocument.PageCount);
+            Assert.Equal(4, session.PageCount);
         }
 
         if (PrintJobTests.PdfPrinterCapabilities() is { IsValid: true } caps)
         {
             var outFile = Path.Combine(_dir, "gedruckt.pdf");
-            using var job = PrintJob.Create(session, PrintJobTests.Settings(caps, outFile), caps, 0, Array.Empty<int>(), temp);
+            using var job = PrintJob.Create(session, PrintJobTests.Settings(caps, outFile), caps, 0, Array.Empty<int>());
             job.Assemble(null, CancellationToken.None);
             await PrintJobRunner.RunAsync(job, null, CancellationToken.None);
             for (var i = 0; i < 200 && !(File.Exists(outFile) && new FileInfo(outFile).Length > 0); i++)
@@ -490,18 +488,16 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
             Assert.Equal(33, total); // 3 pages: a title and ten lines each
         }
 
-        // Printing: the print PDF of the current state, and through the spooler if possible.
-        var temp = new AppTempFolder(Path.Combine(_dir, "work"));
-        using (var print = PrintAssembly.Create(new PdfiumAssembler(s1.Sources), s1.Model.Pages, PrintAssembly.OptionsFor(s1, annotations: true), temp, null, CancellationToken.None))
-        using (var printDocument = PdfiumPrintDocument.Open(print.Path))
+        // Printing: the current state, and through the spooler if possible.
+        using (new PdfiumAssembler(s1.Sources).PreparePrint(s1.Model.Pages, PrintAssembly.OptionsFor(s1, annotations: true), null, CancellationToken.None))
         {
-            Assert.Equal(3, printDocument.PageCount);
+            Assert.Equal(3, s1.PageCount);
         }
 
         if (PrintJobTests.PdfPrinterCapabilities() is { IsValid: true } caps)
         {
             var outFile = Path.Combine(_dir, "angedockt-gedruckt.pdf");
-            using var job = PrintJob.Create(s2, PrintJobTests.Settings(caps, outFile), caps, 0, Array.Empty<int>(), temp);
+            using var job = PrintJob.Create(s2, PrintJobTests.Settings(caps, outFile), caps, 0, Array.Empty<int>());
             job.Assemble(null, CancellationToken.None);
             await PrintJobRunner.RunAsync(job, null, CancellationToken.None);
             for (var i = 0; i < 200 && !(File.Exists(outFile) && new FileInfo(outFile).Length > 0); i++)

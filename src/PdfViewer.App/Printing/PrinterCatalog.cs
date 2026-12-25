@@ -237,7 +237,9 @@ internal static partial class PrinterCatalog
         Math.Max(1, GetDeviceCaps(hdc, LogPixelsX)),
         Math.Max(1, GetDeviceCaps(hdc, LogPixelsY)),
         GetDeviceCaps(hdc, PhysicalOffsetX),
-        GetDeviceCaps(hdc, PhysicalOffsetY));
+        GetDeviceCaps(hdc, PhysicalOffsetY),
+        Math.Max(1, GetDeviceCaps(hdc, HorzRes)),
+        Math.Max(1, GetDeviceCaps(hdc, VertRes)));
 
     public static PaperSize? FindPaperSize(PrinterSettings settings, PrinterPaper paper)
     {
@@ -262,8 +264,8 @@ internal static partial class PrinterCatalog
     private static partial int DeviceCapabilitiesW(string device, string? port, short capability, IntPtr output, IntPtr devMode);
 }
 
-/// <summary>Device pixels per inch and the offset of the printable area (device pixels) of a printer page.</summary>
-internal readonly record struct DeviceGeometry(int DpiX, int DpiY, int OffsetX, int OffsetY)
+/// <summary>Device pixels per inch, offset and size of the printable area (device pixels) of a printer page.</summary>
+internal readonly record struct DeviceGeometry(int DpiX, int DpiY, int OffsetX, int OffsetY, int Width, int Height)
 {
     /// <summary>A rectangle in sheet points to device pixels (origin at the printable area).</summary>
     public (int X, int Y, int Width, int Height) ToDevice(RectD sheetRect)

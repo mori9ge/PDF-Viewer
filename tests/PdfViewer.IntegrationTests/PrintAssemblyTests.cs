@@ -8,27 +8,20 @@ using PdfViewer.Core.Documents;
 using PdfViewer.Core.IO;
 using PdfViewer.Core.Printing;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using Xunit.Abstractions;
 
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
-/// H5.1: the print PDF of a job. Only the requested pages, as shown (reordered, deleted, rotated), with or without
-/// annotations; temp files gone after the job; assembling a small range of a 500-page document is far faster than
+/// H5.1: what a print job puts together. Only the requested pages, as shown (reordered, deleted, rotated), with or without
+/// annotations; nothing on the disk, the worker gone after the job; assembling a small range of a 500-page document is far faster than
 /// exporting all of it.
 /// </summary>
 [Collection(TimingTestGroup.Name)]
-public sealed class PrintAssemblyTests(ITestOutputHelper output) : IDisposable
+public sealed class PrintAssemblyTests(ITestOutputHelper output)
 {
-    private readonly AppTempFolder _temp = new(Path.Combine(Path.GetTempPath(), "PdfViewerPrintAssembly-" + Guid.NewGuid().ToString("N")));
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_temp.Root))
-        {
-            Directory.Delete(_temp.Root, recursive: true);
-        }
-    }
+    private static string[] WorkFolder() => Directory.Exists(AppTempFolder.Default.Root) ? Directory.GetFileSystemEntries(AppTempFolder.Default.Root, "print*") : Array.Empty<string>();
 
     private static PrinterCapabilities Caps { get; } =
         new("Test", true, Array.Empty<PrinterPaper>(), null, false, true, true, 99, true, true);
@@ -51,10 +44,8 @@ public sealed class PrintAssemblyTests(ITestOutputHelper output) : IDisposable
         var shown = session.Model.Pages;
 
         // Displayed pages 3 and 1 (source pages 3 and 6), then 4 again.
-        using var job = PrintJob.Create(session, Settings(new PrintSelection(PrintRangeKind.Custom, "3, 1, 4")), Caps, 0, Array.Empty<int>(), _temp);
-        job.Assemble(null, CancellationToken.None);
-
-        using var doc = PdfiumDocument.Open(job.TempPath!);
+        using var job = PrintJob.Create(session, Settings(new PrintSelection(PrintRangeKind.Custom, "3, 1, 4")), Caps, 0, Array.Empty<int>());
+        using var doc = PdfiumDocument.Open(PrintTestHelpers.Assemble(session, job.Pages, annotations: true));
         Assert.Equal(3, doc.PageCount);
         Assert.Contains("Teil Seite 3", PageTextOf(doc, 0), StringComparison.Ordinal);
         Assert.Contains("Teil Seite 6", PageTextOf(doc, 1), StringComparison.Ordinal);
@@ -66,25 +57,22 @@ public sealed class PrintAssemblyTests(ITestOutputHelper output) : IDisposable
         Assert.Equal("teil – Seiten 1, 3-4", job.Name);
     }
 
-    [Fact]
-    public async Task Annotations_are_in_the_print_pdf_only_when_they_are_printed()
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Annotations_are_drawn_only_when_they_are_printed()
     {
         var (session, line) = await PrintPathTests.CreateAnnotatedSessionAsync();
         using (session)
         {
             foreach (var annotations in new[] { true, false })
             {
-                using var job = PrintJob.Create(session, Settings(new PrintSelection(PrintRangeKind.CurrentPage), annotations), Caps, 0, Array.Empty<int>(), _temp);
-                job.Assemble(null, CancellationToken.None);
-                using var doc = PdfiumPrintDocument.Open(job.TempPath!);
                 var (w, h) = (1240, 1754);
-                using var page = doc.LoadPage(0);
-                using var band = page.RenderBand(w, h, 0, 0, h, annotations ? PrintRenderOptions.Annotations : PrintRenderOptions.None, CancellationToken.None);
+                using var print = new PdfiumAssembler(session.Sources).PreparePrint(new[] { session.Model[0] }, PrintAssembly.OptionsFor(session, annotations), null, CancellationToken.None);
+                var pixels = PrintTestHelpers.Band(print, 0, w, h, 0, 0, h, annotations, false);
                 var red = 0;
                 var yellow = 0;
                 for (var i = 0; i < w * h * 4; i += 4)
                 {
-                    var (b, g, r) = (band.Pixels[i], band.Pixels[i + 1], band.Pixels[i + 2]);
+                    var (b, g, r) = (pixels[i], pixels[i + 1], pixels[i + 2]);
                     red += r > 180 && g < 110 && b < 110 ? 1 : 0;
                     yellow += r > 220 && g > 200 && b < 170 ? 1 : 0;
                 }
@@ -103,37 +91,41 @@ public sealed class PrintAssemblyTests(ITestOutputHelper output) : IDisposable
         }
     }
 
-    [Fact]
-    public void Temp_files_are_gone_after_a_job_and_after_a_canceled_assembly()
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task A_job_writes_no_file_and_leaves_no_worker_also_when_it_is_canceled()
     {
         using var sources = new PdfiumSources();
         var s = sources.Add(PdfiumDocument.Open(PdfiumSourcesTests.CreateTextPdf("Temp", pages: 3)), "temp.pdf", null);
         using var session = new DocumentSession(sources, s);
+        var (files, workers) = (WorkFolder(), SandboxedDocument.WorkerCount);
 
-        var job = PrintJob.Create(session, Settings(new PrintSelection()), Caps, 0, Array.Empty<int>(), _temp);
+        var job = PrintJob.Create(session, Settings(new PrintSelection()), Caps, 0, Array.Empty<int>());
         job.Assemble(null, CancellationToken.None);
-        Assert.True(File.Exists(job.TempPath));
-        var printDocuments = PdfiumPrintDocument.LiveCount;
+        Assert.Equal(workers + 1, SandboxedDocument.WorkerCount);
+        Assert.Equal(files, WorkFolder());
         job.Dispose();
-        Assert.False(Directory.Exists(job.TempFolder));
-        Assert.Equal(printDocuments - 1, PdfiumPrintDocument.LiveCount); // native document closed
 
-        using var canceled = PrintJob.Create(session, Settings(new PrintSelection()), Caps, 0, Array.Empty<int>(), _temp);
+        using var canceled = PrintJob.Create(session, Settings(new PrintSelection()), Caps, 0, Array.Empty<int>());
         Assert.ThrowsAny<OperationCanceledException>(() => canceled.Assemble(null, new CancellationToken(canceled: true)));
-        Assert.Empty(Directory.EnumerateFileSystemEntries(_temp.Root));
+        for (var i = 0; i < 400 && SandboxedDocument.WorkerCount != workers; i++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.Equal(workers, SandboxedDocument.WorkerCount);
+        Assert.Equal(files, WorkFolder());
     }
 
     [Fact]
-    public void Invalid_range_is_rejected_before_anything_is_written()
+    public void Invalid_range_is_rejected_before_a_worker_starts()
     {
         using var sources = new PdfiumSources();
         var s = sources.Add(PdfiumDocument.Open(PdfiumSourcesTests.CreateTextPdf("Bereich", pages: 3)), "b.pdf", null);
         using var session = new DocumentSession(sources, s);
 
-        var error = Assert.Throws<InvalidOperationException>(() => PrintJob.Create(session, Settings(new PrintSelection(PrintRangeKind.Custom, "7")), Caps, 0, Array.Empty<int>(), _temp));
+        var error = Assert.Throws<InvalidOperationException>(() => PrintJob.Create(session, Settings(new PrintSelection(PrintRangeKind.Custom, "7")), Caps, 0, Array.Empty<int>()));
 
         Assert.Contains("Seite 7 gibt es nicht", error.Message, StringComparison.Ordinal);
-        Assert.False(Directory.Exists(_temp.Root) && Directory.EnumerateFileSystemEntries(_temp.Root).Any());
     }
 
     /// <remarks>Runs alone (see <see cref="TimingTestGroup"/>): parallel PDFium tests would hold the global lock and distort the measurement.</remarks>
@@ -148,9 +140,7 @@ public sealed class PrintAssemblyTests(ITestOutputHelper output) : IDisposable
         var range = new PrintSelection(PrintRangeKind.Custom, "100-102").Resolve(all.Count, 0, Array.Empty<int>()).ToPageRefs(all);
 
         // Warm up (JIT, PDFium caches), then the best of five runs each.
-        using (PrintAssembly.Create(assembler, range, new AssembleOptions(), _temp, null, CancellationToken.None))
-        {
-        }
+        assembler.Assemble(range, new AssembleOptions(), Stream.Null, null, CancellationToken.None);
 
         long Measure(IReadOnlyList<PageRef> pages)
         {
@@ -158,12 +148,7 @@ public sealed class PrintAssemblyTests(ITestOutputHelper output) : IDisposable
             for (var i = 0; i < 5; i++)
             {
                 var sw = Stopwatch.StartNew();
-                using (var file = PrintAssembly.Create(assembler, pages, PrintAssembly.OptionsFor(session, annotations: true), _temp, null, CancellationToken.None))
-                {
-                    sw.Stop();
-                    Assert.True(new FileInfo(file.Path).Length > 0);
-                }
-
+                assembler.Assemble(pages, PrintAssembly.OptionsFor(session, annotations: true), Stream.Null, null, CancellationToken.None);
                 best = Math.Min(best, sw.ElapsedTicks);
             }
 

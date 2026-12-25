@@ -11,8 +11,8 @@ namespace PdfViewer.IntegrationTests;
 
 /// <summary>
 /// Decision 115: for protected sources nothing readable lands in the app's temp folder. Drag exports are encrypted with
-/// the open password and deleted after the drag or when the document closes; print PDFs are encrypted with a one-time
-/// password. The protected test files are made here (never checked in).
+/// the open password and deleted after the drag or when the document closes; printing writes no file at all
+/// (decision 175). The protected test files are made here (never checked in).
 /// </summary>
 public sealed class ProtectedTempTests : IDisposable
 {
@@ -118,38 +118,15 @@ public sealed class ProtectedTempTests : IDisposable
     }
 
     [RequiresFact(TestRequirement.Sandbox)]
-    public void The_print_pdf_of_a_protected_document_is_encrypted_and_deleted_with_the_job()
+    public void Printing_a_protected_document_writes_no_file()
     {
-        using var session = Open(User); // printing needs no owner rights: the file never leaves the process readable
-        var job = PrintJob.Create(session, PrintJobTests.Settings(Caps, Path.Combine(_folder, "out.pdf")), Caps, 0, Array.Empty<int>(), _temp);
-        try
-        {
-            job.Assemble(null, CancellationToken.None);
-            Assert.Equal(PdfOpenError.PasswordRequired, PdfiumDocument.TryOpen(job.TempPath!).Error?.Error);
-            Assert.Equal(0, ReadablePdfs());
-            Assert.NotEqual(User, job.TempPassword);
-        }
-        finally
-        {
-            job.Dispose();
-        }
-
-        Assert.False(Directory.Exists(job.TempFolder));
-    }
-
-    [RequiresFact(TestRequirement.Sandbox)]
-    public void The_print_pdf_of_an_unprotected_document_stays_as_before()
-    {
-        var plain = Path.Combine(_folder, "offen.pdf");
-        File.WriteAllBytes(plain, LinkPdf.Create());
-        var (opened, error) = App.Tabs.SessionFactory.Create(plain, null, TestConsent.NoQuestions());
-        Assert.Null(error);
-        using var session = opened!;
-        using var job = PrintJob.Create(session, PrintJobTests.Settings(Caps, Path.Combine(_folder, "out.pdf")), Caps, 0, Array.Empty<int>(), _temp);
+        using var session = Open(User); // printing needs no owner rights: nothing leaves the processes
+        var before = Files();
+        using var job = PrintJob.Create(session, PrintJobTests.Settings(Caps, Path.Combine(_folder, "out.pdf")), Caps, 0, Array.Empty<int>());
         job.Assemble(null, CancellationToken.None);
-        Assert.Null(job.TempPassword);
-        using var printed = PdfiumDocument.Open(job.TempPath!);
-        Assert.False(printed.IsEncrypted);
+        Assert.Equal(before, Files());
+
+        string[] Files() => new[] { _folder, AppTempFolder.Default.Root }.Where(Directory.Exists).SelectMany(f => Directory.GetFiles(f, "*", SearchOption.AllDirectories)).Order(StringComparer.Ordinal).ToArray();
     }
 
     private DocumentSession Open(string password)

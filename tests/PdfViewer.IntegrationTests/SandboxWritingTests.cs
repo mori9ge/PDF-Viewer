@@ -173,7 +173,7 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
         }
     }
 
-    /// <summary>All ways of the app: save, extract, drag, protect, assemble a print; only printing itself still opens its own file here.</summary>
+    /// <summary>All ways of the app: save, extract, drag, protect, print.</summary>
     [RequiresFact(TestRequirement.Sandbox)]
     public async Task No_way_of_writing_opens_a_file_of_the_user_in_this_process()
     {
@@ -183,8 +183,9 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
         await DocumentSaver.SaveAsync(session, path, false, null, CancellationToken.None);
         var folder = new AppTempFolder(Path.Combine(_folder, "temp"));
         var dragged = DragExport.Create(session.Sources, session.Model.Pages.Take(2).ToList(), First, "Text.pdf", folder);
-        using (PrintAssembly.Create(new PdfiumAssembler(session.Sources), session.Model.Pages, PrintAssembly.OptionsFor(session, true), folder, encrypt: true, null, CancellationToken.None))
+        using (var print = new PdfiumAssembler(session.Sources).PreparePrint(session.Model.Pages, PrintAssembly.OptionsFor(session, true), null, CancellationToken.None))
         {
+            Assert.True(print.RecordPage(0, new PrintTarget(1240, 1754, 0, 0, 1240, 1754, 0, 0, 1240, 1754, 0), true)!.Length > 1000);
         }
 
         var secret = Path.Combine(_folder, "geheim.pdf");
@@ -461,8 +462,8 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
     // ---------------------------------------------------------------- the rule in the source code
 
     /// <summary>
-    /// The app may use PDFium in its own process only for pages it made from images and, until printing moves to the worker as well,
-    /// for the print file.
+    /// The app may use PDFium in its own process only for pages it made from images and for the built-in font of the text boxes. It never
+    /// draws with PDFium on a device context and never plays a metafile.
     /// </summary>
     [Fact]
     public void The_app_opens_documents_with_PDFium_only_where_it_is_allowed()
@@ -473,7 +474,7 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
             .SelectMany(f => File.ReadLines(f).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Select(l => (File: Path.GetFileName(f), Line: l.Trim())))
             .ToList();
         Assert.Contains("ImageImporter.ConvertToPdf(", Assert.Single(uses, u => u.Line.Contains("PdfiumDocument.", StringComparison.Ordinal) && !u.Line.Contains("SandboxedDocument.", StringComparison.Ordinal)).Line, StringComparison.Ordinal);
-        Assert.Equal("PrintJob.cs", Assert.Single(uses, u => u.Line.Contains("PdfiumPrintDocument.Open", StringComparison.Ordinal)).File);
+        Assert.DoesNotContain(uses, u => u.Line.Contains("PrintDocument.Open", StringComparison.Ordinal) || u.Line.Contains("FPDF_", StringComparison.Ordinal) || u.Line.Contains("EnhMetaFile", StringComparison.Ordinal));
         Assert.DoesNotContain(uses, u => u.Line.Contains("PageAssembly", StringComparison.Ordinal) || u.Line.Contains("PdfiumPasswords", StringComparison.Ordinal) || u.Line.Contains("NativeMethods.FPDF", StringComparison.Ordinal));
     }
 

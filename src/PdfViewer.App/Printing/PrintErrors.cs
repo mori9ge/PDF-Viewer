@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Drawing.Printing;
 using System.IO;
+using PdfViewer.Pdfium.Sandbox;
 
 namespace PdfViewer.App.Printing;
 
@@ -30,7 +31,7 @@ internal static class PrintErrors
         Win32Exception { NativeErrorCode: ErrorNotEnoughMemory or ErrorOutOfMemory } or OutOfMemoryException or InsufficientMemoryException => "Zu wenig Speicher für diese Seite. Bitte „Als Bild drucken“ ausschalten oder eine niedrigere Qualität wählen und erneut drucken.",
         Win32Exception { NativeErrorCode: ErrorNotSupported or ErrorInvalidParameter } => $"Der Drucker „{printer}“ unterstützt eine gewählte Einstellung nicht (z. B. das Papierformat). Bitte ein anderes Papierformat oder andere Einstellungen wählen.",
         Win32Exception win32 => $"Windows meldet beim Drucken auf „{printer}“ einen Fehler: {win32.Message} (Code {win32.NativeErrorCode}).",
-        UnauthorizedAccessException => "Zugriff verweigert: Die Druckdaten konnten nicht im Temp-Ordner angelegt werden.",
+        PrintingFailedException failed => failed.Message,
         IOException io => $"Die Druckdaten konnten nicht vorbereitet werden: {io.Message}",
         InvalidOperationException op => op.Message,
         _ => $"Unerwarteter Fehler beim Drucken: {error.Message}",
