@@ -89,6 +89,20 @@ internal sealed partial class UiTest
         var sw = Stopwatch.StartNew();
         var job = _window.PrintForTest(settings, caps);
         var scrolls = 0;
+        // How long the user interface is busy at a stretch: every piece of work of its thread while the job runs.
+        var (busy, work, operations) = (new Stopwatch(), new List<(double Milliseconds, long At)>(), 0);
+        void Started(object? sender, System.Windows.Threading.DispatcherHookEventArgs e) => busy.Restart();
+        void Completed(object? sender, System.Windows.Threading.DispatcherHookEventArgs e) 
+        {
+            operations++;
+            if (busy.Elapsed.TotalMilliseconds is var ms && ms > 8)
+            {
+                work.Add((ms, sw.ElapsedMilliseconds));
+            }
+        }
+
+        _window.Dispatcher.Hooks.OperationStarted += Started;
+        _window.Dispatcher.Hooks.OperationCompleted += Completed;
         Session.Perf.ResetMaxFrame();
         while (!job.IsCompleted && sw.Elapsed < TimeSpan.FromSeconds(60))
         {
@@ -98,6 +112,8 @@ internal sealed partial class UiTest
         }
 
         await job;
+        _window.Dispatcher.Hooks.OperationStarted -= Started;
+        _window.Dispatcher.Hooks.OperationCompleted -= Completed;
         for (var i = 0; i < 100 && !System.IO.File.Exists(outFile); i++)
         {
             await Task.Delay(50);
@@ -113,14 +129,18 @@ internal sealed partial class UiTest
 
         Log($"print job: 12 pages to {printer} in {sw.ElapsedMilliseconds} ms, {scrolls} scroll steps meanwhile, max OnRender {Session.Perf.MaxFrameMilliseconds:F2} ms, result {pages} pages, error \"{_window.LastPrintError}\", print workers {Pdfium.Sandbox.SandboxedDocument.WorkerCount - 1} (expected 0)");
 
+        Log($"print job: work of the user interface thread over 8 ms, {operations} operations: {string.Join(", ", work.Select(w => $"{w.Milliseconds:F0} ms at {w.At} ms"))}");
+
         // Cancel right away: nothing complete arrives, the print worker is gone.
         var canceledFile = System.IO.Path.Combine(_outDir, "print-canceled.pdf");
         System.IO.File.Delete(canceledFile);
         var canceled = _window.PrintForTest(settings with { OutputFile = canceledFile, Selection = new PrintSelection() }, caps);
         await Task.Delay(150);
+        var cancel = Stopwatch.StartNew();
         _window.CancelPrintForTest();
+        var blocked = cancel.Elapsed.TotalMilliseconds;
         await canceled;
-        Log($"print job canceled: file written {System.IO.File.Exists(canceledFile)}, print workers {Pdfium.Sandbox.SandboxedDocument.WorkerCount - 1} (expected 0), status \"{_window.StatusTextForTest}\"");
+        Log($"print job canceled: user interface busy {blocked:F1} ms, over after {cancel.ElapsedMilliseconds} ms, file written {System.IO.File.Exists(canceledFile)}, print workers {Pdfium.Sandbox.SandboxedDocument.WorkerCount - 1} (expected 0), status \"{_window.StatusTextForTest}\"");
     }
 
     private static async Task WaitForPreviewAsync(PrintDialogWindow dialog)

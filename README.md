@@ -121,11 +121,12 @@ Voraussetzung ist Windows 11 (x64) mit der .NET 10 Desktop Runtime; das Setup in
 │ Ocr: OcrTextProvider (Lücken in Scan-Textebenen füllen) · WindowsOcr (Windows.Media.Ocr)     │
 │ Printing: PrintDialogWindow · PrintPreviewControl · PrintPreviewRenderer · PrinterCatalog       │
 │   · PrintDevMode · PrintJob · PrintJobRunner (STA, PrintDocument) · PrintProgressWindow         │
-│   · PrintAssembly (Druck-PDF im Temp-Ordner) · PrintErrors · GdiNative                          │
+│   · RecordingPlayer (geprüfte Seite auf den Drucker) · PrintErrors · GdiNative                  │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────── PdfViewer.Worker (eigener Prozess je Dokument, ohne WPF) ───────────────┐
 │ WorkerHost: liest Aufträge aus einer Pipe, PDFium auf einem Thread, Antworten in die andere │
 │   LPAC ohne Fähigkeiten · Job Object · eigener Desktop · keine Kindprozesse (Entscheidung 166) │
+│ AssemblyWork (Seiten zusammensetzen) · PrintDocument (Seiten eines Druckauftrags zeichnen)   │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
       ▲ zwei anonyme Pipes, gemeinsamer Speicher (Datei nur lesbar, Kacheln)
 ┌──────────────────────────── PdfViewer.Pdfium (ohne WPF) ───────────────────────────────────┐
@@ -137,7 +138,7 @@ Voraussetzung ist Windows 11 (x64) mit der .NET 10 Desktop Runtime; das Setup in
 │ PdfiumForms (Felder lesen, Werte setzen) · PdfiumGlyphOutlines · PdfiumFlattener             │
 │ PdfiumLinks (Link-Annotationen, Text-URLs, Ziele) · PdfiumSources : IPageLinkProvider        │
 │ NativeMethods (direkte pdfium.dll-Aufrufe: Ink/AP, FPDF_RenderPage auf HDC, CustomDocument)   │
-│ PdfiumPrintDocument (Druck-PDF blockweise, Vektor auf HDC, Raster in Bändern) · TileRenderMode │
+│ SandboxedAssembly (Schreiben) · SandboxedPrint (Drucken): je Vorgang ein Worker · TileRenderMode │
 │ GetRawPageText (Zeichen ohne Layout) · SearchBenchmark / ProfilePageText (Suchmessung)        │
 │ PdfiumAssembler : IPdfAssembler (auch aus Arbeitskopie) · PdfiumPdfBuilder · PdfiumStreamWriter│
 │   └─ PdfiumLibrary.Sync (eine globale Sperre) ─ PDFiumCore ─ pdfium.dll                      │
@@ -387,7 +388,8 @@ die Box in jedem Viewer gleich aus. Editor, Anzeige und Datei nutzen dieselbe Um
 ## Drucken
 
 Gedruckt wird immer der **aktuelle Bearbeitungsstand** (Reihenfolge, Drehung, Textmarker, Striche, Text-Boxen,
-Formularwerte), auch ungespeichert; die Datei auf der Platte wird dabei nie verändert. Entscheidungen 51–56.
+Formularwerte), auch ungespeichert; die Datei auf der Platte wird dabei nie verändert. PDFium läuft dabei nur im abgeschotteten Druck-Worker.
+Entscheidungen 51–56 und 174–177.
 
 **Architektur und Datenfluss**
 
@@ -400,13 +402,14 @@ Strg+P / „Drucken“ / Kontextmenü
         └─ Vorschau: PrintPreviewControl ─▶ JobScheduler/LruCache ─▶ DocumentSession.RenderPrintPreview
                      (Live-Pipeline wie Kacheln, FPDF_PRINTING, ohne Feld-Hervorhebung) + Striche/Text-Boxen als Vektor
 „Drucken“ ─▶ PrintJob.Create: Schnappschuss (Seiten, Annotationen, Formularwerte), Auftragsname
-  ─▶ Zusammensetzen (Hintergrund, Bearbeiten kurz gesperrt): IPdfAssembler ─▶ %TEMP%\PdfViewer\Work\print-…\Druck.pdf
-       (nur die gewählten Seiten, Formulare eingebrannt; geschützte Quellen: verschlüsselt mit Einmal-Passwort, Entsch. 115)
+  ─▶ Zusammensetzen (Hintergrund, Bearbeiten kurz gesperrt): PdfiumAssembler ─▶ Druck-Worker (abgeschottet, einer je Auftrag)
+       (nur die gewählten Seiten, Formulare eingebrannt; bleiben in seinem Speicher, keine Datei; Entsch. 175)
   ─▶ PrintJobRunner (eigener STA-Thread): PrintDocument + StandardPrintController
        QueryPageSettings: Papier/Ausrichtung/Farbe pro Druckseite
-       PrintPage: PdfiumPrintDocument (blockweise gelesen) ─▶ FPDF_RenderPage auf den Drucker-HDC (Vektor)
-                  bzw. „Als Bild“: FPDF_RenderPageBitmap in Bändern ≤ 8 MB ─▶ StretchDIBits
-  ─▶ Spooler ─▶ Drucker;  danach/Abbruch/Fehler: AbortDoc bzw. EndDoc, Druck-PDF geschlossen, Temp-Ordner gelöscht
+       PrintPage: Worker zeichnet die Seite (FPDF_RenderPage in eine EMF, Einheiten = Druckerpixel)
+                  ─▶ PageRecording prüft jeden Satz ─▶ RecordingPlayer: ein GDI-Aufruf je Satz auf den Drucker-HDC (Vektor)
+                  bzw. „Als Bild“: Worker rendert Bänder ≤ 8 MB in gemeinsamen Speicher ─▶ StretchDIBits
+  ─▶ Spooler ─▶ Drucker;  danach/Abbruch/Fehler: AbortDoc bzw. EndDoc, Worker beendet
 ```
 
 **Bedienung**
@@ -439,7 +442,10 @@ anbietet). Bereich und Kopien beginnen bei jedem Druck neu (alle Seiten, 1 Kopie
 - Text erreicht den Drucker als Vektorpfade (PDFiums EMF-Druckmodus), nicht als Druckerschrift: scharf bei jeder
   Auflösung, aber in „Microsoft Print to PDF“ nicht als Text markierbar. PostScript-Durchreichung wird nicht genutzt.
 - Transparente Bereiche (Textmarker, halbtransparente Striche, PDF-Transparenzen) gibt PDFium als Bitmap in
-  Geräteauflösung aus; das vergrößert den Spool-Auftrag nur um diese Bereiche.
+  Geräteauflösung aus; das vergrößert den Spool-Auftrag nur um diese Bereiche. Bei Druckern mit 1200 dpi kann eine Seite voller
+  Transparenz die Speichergrenze des Druck-Workers erreichen; dann hilft „Als Bild drucken“.
+- Gestrichelte Linien beginnen ihr Muster immer am Anfang der Linie. Eine Seite, auf der ein Muster mehr als 16 Strich- und Lückenlängen hat,
+  wird als Bild gedruckt (Entscheidung 174).
 - Ein Papierformat gilt für den ganzen Auftrag; die Ausrichtung wechselt bei „Automatisch“ pro Seite. Seiten anderer
   Größe werden auf das gewählte Papier skaliert, ein eigenes Papier pro Seite gibt es nicht.
 - Formularfelder werden in der Druckkopie immer eingebrannt (mit dem Aussehen, das PDFium erzeugt); JavaScript-Formate
@@ -468,11 +474,13 @@ PDF“ als Datei ab)
    ihrer Ausrichtung, „Hochformat“ alle hochkant (Querformat verkleinert), „Tatsächliche Größe“ auf A4 meldet, was
    abgeschnitten wird.
 4. **Abbruch:** `samples/sample-500.pdf` drucken und nach einigen Seiten „Abbrechen“: Die Windows-Warteschlange ist leer,
-   `%TEMP%\PdfViewer\Work` enthält keinen `print-…`-Ordner. Während des Drucks scrollen und bearbeiten: flüssig.
+   im Task-Manager läuft nur noch der Leseprozess des Dokuments. Während des Drucks scrollen und bearbeiten: flüssig.
 5. **Fehlerfälle:** Drucker offline schalten (Warteschlange → „Drucker offline verwenden“): Status „Offline“, Rückfrage beim
    Drucken. Dienst „Druckwarteschlange“ beenden und Strg+P: verständliche Meldung, die App bleibt stabil.
-6. **Mehrere Seiten pro Blatt:** 4 und 6 Seiten pro Blatt, zeilen- und spaltenweise, mit Rahmen: Vorschau und Ausdruck
-   stimmen überein.
+. **Druckbild auf echtem Drucker** (Windows 11): eine Zeichnung mit Strich-Punkt-Linien, ein Prospekt mit Verläufen und Transparenz und eine PDF ohne
+   eingebettete Schriften drucken: Linienmuster, Farben und Schrift wie in der Vorschau; bei 600 dpi keine Treppen am Text.
+8. **Druck-Worker beenden:** `samples/sample-500.pdf` drucken und währenddessen im Task-Manager den zuletzt gestarteten Leseprozess beenden: Der Auftrag
+   verschwindet aus der Warteschlange, eine Meldung nennt die Ursache, der Tab arbeitet weiter, erneutes Drucken klappt.
 
 ## Mehrere Dokumente
 
@@ -943,8 +951,7 @@ Seitenleiste, Suche, Links, Drucken). Gelesen werden RC4 (40/128 Bit), AES-128 u
   - **Seiten in den Explorer ziehen:** Die Datei ist mit demselben Passwort geschützt. Ohne Besitzer-Rechte (oder ohne
     bekanntes Passwort) bietet das Ziehen keine Datei an; die Statusleiste verweist auf „Seiten extrahieren“. Die
     Datei im Temp-Ordner verschwindet nach dem Ziehen, spätestens beim Schließen des Dokuments.
-  - **Drucken** legt für geschützte Dokumente nur eine verschlüsselte Druckdatei in den Temp-Ordner (zufälliges
-    Einmal-Passwort, das nur im Speicher liegt).
+  - **Drucken** legt nichts in den Temp-Ordner: Die Seiten bleiben im Speicher des Druck-Workers (Entscheidung 175).
   - Abbrechen in einem dieser Schritte lässt Datei, Seiten, Änderungsstand und Rückgängig-Verlauf unverändert.
   - Enthält ein Dokument Seiten aus mehreren Dateien, gilt es als geschützt, sobald eine davon geschützt ist.
 - Passwörter werden nirgends gespeichert oder protokolliert (Log, Einstellungen, zuletzt geöffnete Dateien, UI-Test,
@@ -981,14 +988,16 @@ ungesperrt.
 ## Abschottung (PDF-Worker)
 
 PDF-Dateien liest nicht das Programm selbst, sondern ein eigener Prozess je Dokument, `PdfViewer.Worker.exe` („PDF-Viewer
-Leseprozess“ im Task-Manager; Entscheidungen 164–173). Eine präparierte Datei, die einen Fehler in PDFium ausnutzt, erreicht damit
+Leseprozess“ im Task-Manager; Entscheidungen 164–177). Eine präparierte Datei, die einen Fehler in PDFium ausnutzt, erreicht damit
 nur diesen Prozess: kein Netz, keine Dateien und keine Registry des Benutzers, keine weiteren Programme, keine Fenster, begrenzter
 Speicher. Das Programm prüft jede seiner Antworten.
 
 - **Öffnen, Anzeigen, Suchen, Markieren, Links, Inhaltsverzeichnis, Formulare ausfüllen** laufen abgeschottet, ebenso **Speichern, Extrahieren,
   Einfügen, Ziehen in den Explorer und der Passwortschutz**: Jeder Schreibvorgang bekommt für seine Dauer einen eigenen Prozess, der die
-  Dateien nur lesen kann und das Ergebnis dem Programm schickt (Entscheidungen 171–173). Nur beim **Drucken** öffnet das Programm die
-  zusammengesetzte Druckdatei noch selbst.
+  Dateien nur lesen kann und das Ergebnis dem Programm schickt (Entscheidungen 171–173).
+- **Drucken** ebenso: Ein eigener Prozess je Auftrag setzt die Seiten zusammen und zeichnet sie. Das Programm prüft jede Seite vollständig, bevor
+  etwas davon den Drucker erreicht, und gibt sie dann selbst aus; Druckertreiber und Warteschlange bleiben im Programm (Entscheidungen 174–177).
+  Endet dieser Prozess, wird der ganze Auftrag zurückgenommen.
 - **Bevor eine gespeicherte Datei die alte ersetzt,** öffnet sie ein weiterer Prozess zur Probe. Geht dabei oder beim Schreiben etwas schief,
   bleibt die alte Datei, wie sie war, die Änderungen bleiben im Tab, und Speichern lässt sich wiederholen.
 - **Stürzt der Leseprozess ab,** hängt er oder braucht er zu viel Speicher, läuft das Programm weiter. Beim ersten Mal übernimmt ein neuer
@@ -1329,7 +1338,8 @@ von Dependabot. Dann:
      schnelles Scrollen flüssig.
    - **Text:** in `columns.pdf` und `watermark.pdf` markieren, kopieren und suchen; die Markierung sitzt auf den Zeichen.
    - **Formulare:** `form.pdf` ausfüllen, speichern, neu öffnen; Werte auch in Edge oder Acrobat sichtbar.
-   - **Drucken:** Vorschau und „Microsoft Print to PDF“ mit Textmarker und Text-Box, Vorschau und Ausgabe gleich.
+   - **Drucken:** Vorschau und „Microsoft Print to PDF“ mit Textmarker, Text-Box und Strich-Punkt-Linie, Vorschau und Ausgabe gleich. Vorher im
+     Quelltext von PDFium (`core/fxge/win32`) nach neuen GDI-Aufrufen sehen (Positivliste, Entscheidung 174).
    - **OCR:** `watermark-scan.pdf`: Text unter dem Wasserzeichen ist vollständig markierbar. `section-scan.pdf`: „§“ ist lesbar.
    - **Verschlüsselung:** mit Passwort schützen, neu öffnen, falsches Passwort, Schutz entfernen;
      `samples/Verify-Encryption.ps1`, möglichst mit qpdf.
@@ -1839,9 +1849,9 @@ dann die Handprüfung unter Windows. Befehle für PowerShell im Repository-Ordne
    | `ProtectionPolicyTests` (Core) | Entscheidungstabelle und Regeln über alle 160 Kombinationen, mehrere Quellen |
    | `AppTempFolderTests` (Core) | Junctions und Links werden nie betreten, schreibgeschützte Dateien, Dateien in Benutzung |
    | `ProtectedSaveTests` | Speichern/Extrahieren mit Besitzer- und Benutzer-Passwort, danach nur mit Passwort lesbar; kein ungeschütztes Speichern ohne Entscheidung; Abbruch ohne Reste |
-   | `ProtectedTempTests` | Drag-Export verschlüsselt bzw. gesperrt, Löschen nach dem Ziehen und beim Schließen, Druck-PDF verschlüsselt |
+   | `ProtectedTempTests` | Drag-Export verschlüsselt bzw. gesperrt, Löschen nach dem Ziehen und beim Schließen, Drucken schreibt keine Datei |
    | `TempCleanupTests` | echte Junctions (`mklink /J`) unter, als und über dem Temp-Ordner; symbolische Links nur mit Entwicklermodus |
-   | `PasswordOpenTests`, `PasswordProtectTests` | Öffnen, Schützen, verschlüsselte Druck-PDF, kein Passwort im Log |
+   | `PasswordOpenTests`, `PasswordProtectTests` | Öffnen, Schützen, Drucken, kein Passwort im Log |
 
 4. **UI-Szenario „password“** (echtes Fenster außerhalb des Bildschirms, rund eine Minute):
 
@@ -2192,7 +2202,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
    Tabs schließen: keiner bleibt. Direkt nach dem Programmstart ohne Datei wartet einer auf das erste Dokument.
 3. **Leseprozess beenden:** Eine Seite drehen und etwas markieren. Im Task-Manager den Leseprozess beenden: Die Ansicht läuft weiter. Den neuen
    noch einmal beenden: Der Tab zeigt „Die Anzeige des Dokuments ist abgestürzt“, andere Tabs arbeiten weiter. „Neu laden“: Das Dokument ist
-   wieder da, Drehung und Markierung auch, Strg+Z funktioniert. Strg+S speichert ohne Rückfrage, Strg+P fragt vorher nach.
+   wieder da, Drehung und Markierung auch, Strg+Z funktioniert. Strg+S speichert und Strg+P druckt ohne Rückfrage.
 4. **Programm beenden:** `PdfViewer.exe` im Task-Manager über „Details“ beenden: Alle Leseprozesse verschwinden mit.
 5. **Passwort und Formular:** Eine passwortgeschützte PDF öffnen (falsches, dann richtiges Passwort). `samples/form.pdf` ausfüllen, Werte ändern,
    Strg+Z, speichern, wieder öffnen.
@@ -2210,7 +2220,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
 13. **Ziehen:** Seiten aus der Seitenleiste in den Explorer und in ein E-Mail-Fenster ziehen, auch aus einer geschützten PDF.
 14. **Kaputte Dateien:** `New-SamplePdfs.ps1 -Hostile` ausführen, jede Datei aus `samples/hostile` öffnen, drehen und speichern: Datei oder
     verständliche Meldung, das Programm läuft weiter, im Task-Manager bleibt kein Leseprozess zurück. `cyclic-form.pdf` füllt dabei die
-    Speichergrenze (bis 4 GB) und braucht rund eine halbe Minute.
+    Speichergrenze (bis 4 GB) und braucht rund eine halbe Minute. Dieselben Dateien auf „Microsoft Print to PDF“ drucken: Ausdruck oder Meldung.
+15. **Drucken:** die Liste im Abschnitt „Drucken“, vor allem Punkt 7 und 8, auf einem echten Drucker.
 
 ## Entscheidungen
 
@@ -3045,6 +3056,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
     Mit „Anmerkungen mitdrucken“ aus enthält die Druck-PDF nur die Seiten (keine verwalteten Annotationen, keine
     Werte) und wird ohne `FPDF_ANNOT` gerendert: Seiteninhalt und eingebrannte Inhalte bleiben, Annotationen und
     Formularfelder fallen weg.
+    (Seit Entscheidung 175 ohne Datei: Der Druck-Worker setzt die Seiten zusammen und behält sie im Speicher.)
     Kein Teilfall, für den das nicht trägt, ist bekannt; Kosten: das Zusammensetzen (500 Seiten ca. 100–150 ms,
     Entscheidung 30, für einen kleinen Bereich nur die gewählten Seiten).
 
@@ -5289,6 +5301,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        ohne Anforderung der Datei), sofort; sonst nach 60 s, weil der Explorer die Datei nach dem Loslassen auf eigenem
        Thread kopiert (bis zu fünf Versuche, solange sie noch offen ist); spätestens beim Schließen des Dokuments
        (`DocumentSession.DisposeCore`). Was dann noch in Benutzung ist, räumen Ende und nächster Start auf.
+     - (Seit Entscheidung 175 schreibt das Drucken keine Datei mehr; der folgende Punkt ist Geschichte.)
      - **Drucken:** Die Druck-PDF wird im Speicher zusammengesetzt und mit einem zufälligen Einmal-Passwort (192 Bit,
        hexadezimal, nur im Speicher von `PrintTempFile`) verschlüsselt geschrieben; `PdfiumPrintDocument.Open(pfad,
        passwort)` übergibt es PDFium nur beim Laden (`FPDF_LoadCustomDocument`, danach genullt freigegeben).
@@ -6791,7 +6804,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        aber keinen Weg, es weiterzugeben. GDI bleibt erreichbar, weil PDFium darüber nicht eingebettete Schriften findet; eine Sperre
        (`Win32k`) änderte das Schriftbild. Die .NET-Laufzeit braucht ausführbaren Speicher, „kein dynamischer Code“ ist
        daher nicht möglich. Bis Teil 2 öffnen Speichern, Extrahieren, Ziehen und Drucken die Datei weiterhin im Programm (seit
-       Entscheidung 171 nur noch Drucken).
+       Entscheidung 171 nur noch Drucken, seit Entscheidung 176 nichts mehr).
 
 165. **Worker und Protokoll (Phase W2).** Neues Projekt `src/PdfViewer.Worker` (`PdfViewer.Worker.exe`, ohne WPF, ohne weitere Pakete). Es
      bedient genau ein Dokument.
@@ -6849,8 +6862,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Werte reisen vor dem Kachelauftrag durch dieselbe Pipe; so zeigt eine Kachel genau den Stand, für den sie angefordert wurde, auch
        nach Rückgängig. Drehen, Umsortieren und Einfügen betreffen nur die Seitenliste und bleiben unverändert.
      - **Außerhalb des Workers bleibt nur die Logik auf geprüften Daten:** Textlayout, Paragrafenzeichen, Markierungen, OCR.
-     - **Ausnahmen, in denen PDFium im Programm noch eine fremde Datei öffnet** (Teil 2; seit Entscheidung 171 gilt nur noch das Drucken
-       selbst in Punkt 3), jeweils nur für die Dauer des Vorgangs und aus
+     - **Ausnahmen, in denen PDFium im Programm noch eine fremde Datei öffnet** (Teil 2; seit Entscheidung 176 gibt es
+       keine mehr), jeweils nur für die Dauer des Vorgangs und aus
        demselben gemeinsamen Speicher:
        1. Speichern und Speichern unter (auch mit und ohne Passwortschutz),
        2. Seiten extrahieren und Seiten in den Explorer ziehen,
@@ -6873,7 +6886,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Änderungen bleiben erhalten,** weil Seitenliste, Annotationen, Formularwerte und Rückgängig im Programm liegen. Der Suchindex
        wartet und macht nach „Neu laden“ weiter. Eine Seite, deren Annotationen noch unbekannt sind, lässt sich in dieser Zeit nicht
        bearbeiten; sonst gingen vorhandene Markierungen beim Speichern verloren.
-     - **Schreiben nach einem Absturz** (seit Entscheidung 171 nur noch beim Drucken): Bis Teil 2 öffnet das Programm die Datei zum Speichern, Extrahieren und Drucken selbst. Hat sie schon einen
+     - **Schreiben nach einem Absturz** (seit Entscheidung 171 nur noch beim Drucken, seit Entscheidung 176 gar nicht mehr): Bis Teil 2 öffnet das Programm die Datei zum Speichern, Extrahieren und Drucken selbst. Hat sie schon einen
        Worker beendet, fragt es deshalb vorher (Vorgabe „Nein“). Seiten in den Explorer ziehen geht dann nicht, weil beim Ziehen keine Frage möglich ist.
      - **Ende:** Der Worker gehört zum Dokument, nicht zum Fenster; Herausziehen und Andocken ändern an ihm nichts. Beim Schließen des
        Tabs wird er sofort beendet, mit dem Programm auch dann, wenn dieses selbst abstürzt (Job Object). Eine zweite Instanz, die nur
@@ -7051,7 +7064,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Auftrag auf den Druckertreiber, läuft keine Frist.
      - **Tests** (`SandboxPrintTests` in beiden Projekten): Nachrichten hin und zurück, abgeschnitten, 18.000-mal verändert; Bänder gleich den Pixeln von PDFium im
        Testprozess; Aufzeichnungen in ein Bitmap gezeichnet; Auflösung; GDI+ nicht geladen; Dokument während des Drucks geschlossen.
-     - **Verworfen:** Seiten schon im Voraus zeichnen lassen (spart höchstens die unten gemessenen 13 %, braucht aber zwei Seiten im Speicher), die Aufzeichnung in gemeinsamem
+     - **Verworfen:** Seiten schon im Voraus zeichnen lassen (spart höchstens die 5–9 % aus Entscheidung 177, braucht aber zwei Seiten im Speicher), die Aufzeichnung in gemeinsamem
        Speicher (müsste vor der Prüfung ohnehin kopiert werden, sonst ließe sie sich nach der Prüfung ändern).
 
 176. **Druckweg umgestellt, alter Weg entfernt (Phasen Y3 und Y4).** `PrintJob` bezieht jede Seite vom Worker. Plan, Platzierung, Kopien, Duplex, mehrere
@@ -7067,13 +7080,35 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Log:** Die Warnung über einen abgebrochenen Auftrag nennt nur noch die Zahl der Seiten und die Fehlerart, nicht mehr den Auftragsnamen (er enthält den
        Dateinamen). Ein Test druckt ein geschütztes Dokument mit und ohne Fehler und sucht Name, Pfad, Passwort und Text im Log.
 
+177. **Tests und Messung des Druckens (Phase Y5).**
+     - **Gleichwertig:** `PrintJobTests.The_paper_is_the_same_as_before` druckt über „Microsoft Print to PDF“ auf dem alten und dem neuen Weg und vergleicht jedes
+       Blatt: Text, Striche, Textfelder, Formularwerte, Hoch- und Querformat gemischt, vier Seiten je Blatt, „Als Bild“ farbig und grau sind byte-gleich;
+       Textmarker, Strichmuster und Halbtransparenz weichen nur an Kanten und Ecken ab (Entscheidung 174).
+     - **Ausfälle:** Worker vorher und mitten im Auftrag beendet, angehalten, mit falschen Bytes, verändertem Satz, abgeschnittener Seite und falscher Nachrichtenart:
+       kein halber Ausdruck, Meldung mit Ursache, Dokument unverändert, Wiederholen klappt. Abbruch eines hängenden Workers; ein Treiber, der länger
+       braucht als das Zeitlimit; die präparierten Dateien aus `New-SamplePdfs.ps1 -Hostile`; 50 Aufträge ohne übrige Prozesse, Handles, GDI-Objekte oder Dateien.
+     - **UI-Szenario „worker“:** Drucken nach einem Absturz ohne Rückfrage, beendeter Druck-Worker, Wiederholen.
+     - **Gemessen** (Release, dichte Textseiten aus `sample-500.pdf`, 600 dpi, „Microsoft Print to PDF“):
+
+       | | vorher | nachher | Vorgabe |
+       |---|---|---|---|
+       | 100 Seiten | 139,7 s | 146,6 s (+5 %) | höchstens +25 % |
+       | 10 Seiten | 13,9 s | 15,1 s (+9 %) | – |
+       | Zusammensetzen | 140–170 ms | 115–130 ms | – |
+
+       Fast die ganze Zeit braucht der Druckertreiber.
+     - **UI-Thread:** Während des Drucks dauert keine Arbeit länger als 12 ms (Vorgabe 16 ms), „Abbrechen“ 1 ms. Danach schließt WPF das Fortschrittsfenster;
+       das belegt den Thread einmal 110–180 ms, vorher ebenso (145 ms). Das Beenden des Workers hat daran 2 ms Anteil.
+     - **Offen:** echte Drucker. Automatisch gedruckt wird nur in eine Datei; Druckbild und Linienmuster auf Papier stehen in der manuellen Liste
+       im Abschnitt „Drucken“.
+
 ## Bekannte Einschränkungen
 
 - Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet
   noch gemessen; Fehler, die nur dort auftreten, werden nicht behoben.
 
-- Abschottung (Entscheidungen 164–173): Beim Drucken liest das Programm die Druckdatei noch selbst. Stürzt PDFium dabei ab, beendet das weiterhin
-  das Programm; hat ein Dokument schon einen Leseprozess beendet, fragt es deshalb vorher. Speichern dauert rund eine Zehntelsekunde länger, weil
+- Abschottung (Entscheidungen 164–177): Den Drucker selbst erreicht nur das Programm; Druckertreiber laufen daher weiterhin außerhalb der Abschottung und
+  bekommen Vektoren und Bilder aus dem Dokument, wenn auch nur geprüfte. Speichern dauert rund eine Zehntelsekunde länger, weil
   dafür ein eigener Prozess startet. Beim Ziehen in den Explorer wartet das Fenster auf die Datei (höchstens 30 s). Je offenem Dokument läuft
   ein eigener Prozess (rund 10–20 MB eigener Speicher), auch für jede eingefügte PDF; das Öffnen dauert rund 80 ms länger, viele Dateien auf einmal
   entsprechend mehr. OCR und Bilddecoder von Windows laufen im Programm.

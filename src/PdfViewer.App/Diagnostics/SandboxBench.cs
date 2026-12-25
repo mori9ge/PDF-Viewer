@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using PdfViewer.App.Printing;
 using PdfViewer.App.Viewing;
 using PdfViewer.Core;
 using PdfViewer.Core.IO;
+using PdfViewer.Core.Printing;
 using PdfViewer.Core.Sandbox;
 using PdfViewer.Pdfium;
 using PdfViewer.Pdfium.Sandbox;
@@ -14,7 +16,8 @@ namespace PdfViewer.App.Diagnostics;
 /// <summary>
 /// <c>PdfViewer.exe --sandboxbench file.pdf report.txt</c> (decision 169): compares PDFium in the worker process with PDFium in
 /// this process, the way before: opening until the first tile, tiles as the view renders them (two render workers, WPF
-/// bitmap), page texts, and saving as Ctrl+S does (decision 171). It must run in this program and not in a test: .NET marks its programs for hardware shadow stacks,
+/// bitmap), page texts, saving as Ctrl+S does (decision 171), and printing up to 100 pages to
+/// "Microsoft Print to PDF" (decision 177; only the worker, the way before is gone). It must run in this program and not in a test: .NET marks its programs for hardware shadow stacks,
 /// the test host is not marked, and PDFium draws about 40 % slower with them.
 /// </summary>
 internal static class SandboxBench
@@ -55,6 +58,7 @@ internal static class SandboxBench
         }
 
         File.Delete(target);
+        Print(report, sandboxed, b, Math.Min(100, before.PageCount), target);
         return 0;
     }
 
@@ -67,6 +71,29 @@ internal static class SandboxBench
         {
             return sw.Elapsed.TotalMilliseconds;
         }
+    }
+
+    private static void Print(StreamWriter report, PdfiumSources sources, int id, int pages, string target)
+    {
+        const string printer = "Microsoft Print to PDF";
+        var caps = PrinterCatalog.LoadCapabilities(printer);
+        if (!caps.IsValid)
+        {
+            report.WriteLine($"  print: {printer} not installed");
+            return;
+        }
+
+        using var session = new DocumentSession(sources, sources.Get(id));
+        var settings = new PrintJobSettings(
+            printer, caps.DefaultPaper, PrintOrientation.Auto, PrintDuplex.None, Color: true, Copies: 1, Collate: true, new PrintSelection(PrintRangeKind.Custom, $"1-{pages}"), new PrintLayoutOptions(),
+            Annotations: true, AsImage: false, PrintQuality.Standard, OutputFile: target);
+        var sw = Stopwatch.StartNew();
+        using var job = PrintJob.Create(session, settings, caps, 0, Array.Empty<int>());
+        job.Assemble(null, CancellationToken.None);
+        var assembled = sw.Elapsed.TotalMilliseconds;
+        PrintJobRunner.RunAsync(job, null, CancellationToken.None).GetAwaiter().GetResult();
+        report.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  print {pages} pages: put together {assembled:F0} ms, complete {sw.Elapsed.TotalMilliseconds:F0} ms"));
+        File.Delete(target);
     }
 
     private static double Open(string path, bool sandbox)
