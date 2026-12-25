@@ -7054,6 +7054,19 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Verworfen:** Seiten schon im Voraus zeichnen lassen (spart höchstens die unten gemessenen 13 %, braucht aber zwei Seiten im Speicher), die Aufzeichnung in gemeinsamem
        Speicher (müsste vor der Prüfung ohnehin kopiert werden, sonst ließe sie sich nach der Prüfung ändern).
 
+176. **Druckweg umgestellt, alter Weg entfernt (Phasen Y3 und Y4).** `PrintJob` bezieht jede Seite vom Worker. Plan, Platzierung, Kopien, Duplex, mehrere
+     Seiten je Blatt, Graustufen, „Anmerkungen mitdrucken“ und der Spooler-Teil (Entscheidung 56) sind unverändert.
+     - **Reihenfolge je Seite:** ganz empfangen, ganz geprüft, dann auf den Drucker. Vom Beginn der Übertragung bis zum Ende der Prüfung erreicht nichts den Treiber.
+     - **Fehler:** Endet der Worker, hängt er oder schickt er Ungültiges, setzt der Auftrag wie bisher `Cancel` (`AbortDoc`), und es erscheint eine Meldung mit
+       der Ursache (`PrintingFailedException`). Kein zweiter Versuch von selbst und kein anderer Weg. Das Dokument und sein eigener Leseprozess
+       merken davon nichts; erneutes Drucken ist sofort möglich. „Abbrechen“ beendet den Worker auf der Stelle, auch mitten in einer Seite.
+     - **Entfernt:** `PdfiumPrintDocument`, die Druck-PDF mit `PrintTempFile` und die Rückfrage nach einem Absturz (Entscheidung 168); drucken geht dann
+       ohne Frage. Die Sperre bei unbekannten Formularfeldern bleibt. Der alte Weg lebt nur im Testprojekt weiter (`DirectPrintDocument`), als Maßstab.
+     - **PDFium im Programm** bleibt damit nur für Seiten aus Bildern und die eingebaute Schrift der Textfelder. Auch Dokumente nur aus Bildern druckt der
+       Worker. Ein Test durchsucht den Quelltext nach jedem anderen Aufruf, auch nach dem Abspielen von Metafiles.
+     - **Log:** Die Warnung über einen abgebrochenen Auftrag nennt nur noch die Zahl der Seiten und die Fehlerart, nicht mehr den Auftragsnamen (er enthält den
+       Dateinamen). Ein Test druckt ein geschütztes Dokument mit und ohne Fehler und sucht Name, Pfad, Passwort und Text im Log.
+
 ## Bekannte Einschränkungen
 
 - Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet

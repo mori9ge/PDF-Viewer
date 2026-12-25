@@ -33,7 +33,7 @@ internal sealed partial class UiTest
 
     /// <summary>
     /// Writing runs in a worker of its own (decision 171): it needs no question after a crash. If that worker is ended, the file stays
-    /// as it was and saving again works. Printing asks first, because it still opens the print file in this process.
+    /// as it was and saving again works. Printing is the same (decision 176): no question, and a lost print worker only ends the job.
     /// </summary>
     private async Task WorkerWritingAsync(string file)
     {
@@ -70,16 +70,25 @@ internal sealed partial class UiTest
                 File.Delete(printed);
                 var settings = new Printing.PrintJobSettings("Microsoft Print to PDF", caps.DefaultPaper, Core.Printing.PrintOrientation.Auto, Core.Printing.PrintDuplex.None, true, 1, true,
                     new Core.Printing.PrintSelection(Core.Printing.PrintRangeKind.Custom, "1-2"), new Core.Printing.PrintLayoutOptions(), Annotations: true, AsImage: false, Printing.PrintQuality.Standard, OutputFile: printed);
-                await _window.PrintForTest(settings, caps);
-                var refused = !File.Exists(printed) && questions.Count == 1;
-                _window.Confirm = (_, _) => true;
+                var workers = SandboxedDocument.WorkerCount;
                 await _window.PrintForTest(settings, caps);
                 await WaitForAsync(() => File.Exists(printed));
-                Log($"worker print after a crash: asks and No prints nothing {refused}, Yes prints {File.Exists(printed)}, error \"{_window.LastPrintError}\"");
+                Log($"worker print after a crash: file {File.Exists(printed)} (expected True), questions {questions.Count} (expected 0), error \"{_window.LastPrintError}\"");
+
+                SandboxedPrint.StartedForTests = worker => worker.Process.Kill();
+                await _window.PrintForTest(settings, caps);
+                SandboxedPrint.StartedForTests = null;
+                await WaitForAsync(() => SandboxedDocument.WorkerCount <= workers);
+                Log($"print worker ended: error \"{_window.LastPrintError}\", document shown {!_window.FailedStateVisibleForTest} (expected True), pages {Session.PageCount} (was {pages}), processes {SandboxedDocument.WorkerCount - workers} more (expected 0)");
+                File.Delete(printed);
+                await _window.PrintForTest(settings, caps);
+                await WaitForAsync(() => File.Exists(printed));
+                Log($"worker print repeated: file {File.Exists(printed)} (expected True), error \"{_window.LastPrintError}\" (expected none)");
             }
         }
         finally
         {
+            SandboxedPrint.StartedForTests = null;
             SandboxedAssembly.StartedForTests = null;
             _window.Confirm = confirm;
         }

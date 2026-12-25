@@ -3,7 +3,10 @@ using System.Windows;
 using System.Windows.Input;
 using PdfViewer.App;
 using PdfViewer.App.Documents;
+using PdfViewer.App.Printing;
 using PdfViewer.Core.Diagnostics;
+using PdfViewer.Core.Sandbox;
+using PdfViewer.Pdfium.Sandbox;
 
 namespace PdfViewer.IntegrationTests;
 
@@ -87,6 +90,44 @@ public sealed class LogPrivacyTests : IDisposable
             Assert.DoesNotContain("Gehaltsliste", log, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(Password, log, StringComparison.Ordinal);
             Assert.DoesNotContain("Besitzer-Log-1", log, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A protected document is printed, once completely and once with a worker that is stopped: the log says that and nothing about the document.</summary>
+    [RequiresTheory(TestRequirement.PdfPrinter, TestRequirement.Sandbox)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Printing_leaves_no_name_path_password_or_text_in_the_log(bool debug)
+    {
+        using var capture = new LogCapture(debug ? LogPolicy.Debug : LogPolicy.Release);
+        var caps = PrintJobTests.PdfPrinterCapabilities()!;
+        using var session = App.Tabs.SessionFactory.Create(_protected, Password, TestConsent.NoQuestions()).Session!;
+        foreach (var fails in new[] { false, true })
+        {
+            SandboxedPrint.ForgeForTests = frame => fails && frame.Kind == WorkerMessage.Output ? frame with { Payload = new byte[8] } : frame;
+            try
+            {
+                using var job = PrintJob.Create(session, PrintJobTests.Settings(caps, Path.Combine(_dir, "Ausdruck.pdf")), caps, 0, Array.Empty<int>());
+                job.Assemble(null, CancellationToken.None);
+                var error = await Record.ExceptionAsync(() => PrintJobRunner.RunAsync(job, null, CancellationToken.None));
+                Assert.Equal(fails, error is PrintingFailedException);
+                if (error is not null)
+                {
+                    AppLog.Error("print failed", error); // as the window does
+                }
+            }
+            finally
+            {
+                SandboxedPrint.ForgeForTests = null;
+            }
+        }
+
+        var log = capture.Text();
+        Assert.Contains("print: aborted after 0 of 1 sides: PrintingFailedException", log, StringComparison.Ordinal);
+        Assert.Contains("sandbox: worker lost", log, StringComparison.Ordinal);
+        foreach (var secret in new[] { "Gehalt", Password, "Besitzer-Log-1", "Ausdruck.pdf", Path.GetFileName(_dir) })
+        {
+            Assert.DoesNotContain(secret, log, StringComparison.OrdinalIgnoreCase);
         }
     }
 
