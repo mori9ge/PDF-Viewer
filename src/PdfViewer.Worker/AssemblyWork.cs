@@ -37,29 +37,42 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
 
     public void Add(AddAnnotationsRequest request) => _annotations.Add(PageAnnotations.Create(request.Items));
 
+    /// <summary>Writes the file and sends it in parts.</summary>
     public void Run(AssembleRequest request, int requestId, CancellationToken cancellationToken)
+    {
+        using var output = new OutputPipe(requestId, send);
+        Run(request, requestId, output, cancellationToken);
+        output.Flush();
+    }
+
+    /// <summary>Writes the file into <paramref name="output"/>. Afterwards the sources are closed, their passwords overwritten.</summary>
+    public void Run(AssembleRequest request, int requestId, Stream output, CancellationToken cancellationToken)
     {
         try
         {
             var pages = request.Pages.Select(p => new PageRef(p.Source, p.Page, p.Rotation)).ToArray();
             var annotations = request.Pages.Select(p => p.Annotations < 0 ? null : _annotations[p.Annotations]).ToArray();
-            using var output = new OutputPipe(requestId, send);
             PageAssembly.Run(_sources, pages, annotations, request.BaseSource < 0 ? null : request.BaseSource, request.FlattenForms, output, new ProgressPipe(requestId, send), cancellationToken);
-            output.Flush();
         }
         finally
         {
             foreach (var source in _sources.Values.Cast<MappedSource>())
             {
-                PdfiumPasswords.Clear(source.Passwords);
+                source.Close();
             }
+
+            _sources.Clear();
         }
     }
 
     /// <summary>A file of the user, opened when it is needed.</summary>
     private sealed class MappedSource(IntPtr data, long length, IReadOnlyList<byte[]> passwords, FormModel? model, FormFieldValueStore values) : IAssemblySource
     {
-        public IReadOnlyList<byte[]> Passwords => passwords;
+        public void Close()
+        {
+            PdfiumPasswords.Clear(passwords);
+            SandboxNative.UnmapViewOfFile(data);
+        }
 
         public FormModel? Model => model;
 
@@ -105,6 +118,19 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
         }
     }
 
+    /// <summary>Sends <paramref name="data"/> in parts, before the answer.</summary>
+    public static void SendOutput(ReadOnlySpan<byte> data, int requestId, Action<WireWriter> send)
+    {
+        while (!data.IsEmpty)
+        {
+            var part = data[..Math.Min(data.Length, WireLimits.MaxOutputChunk)];
+            using var writer = new WireWriter(WorkerMessage.Output, requestId, capacity: part.Length);
+            part.CopyTo(writer.Grow(part.Length));
+            send(writer);
+            data = data[part.Length..];
+        }
+    }
+
     /// <summary>Collects what PDFium writes, often a few bytes at a time, into messages of <see cref="WireLimits.MaxOutputChunk"/>.</summary>
     private sealed class OutputPipe(int requestId, Action<WireWriter> send) : Stream
     {
@@ -146,9 +172,7 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
         {
             if (_filled > 0)
             {
-                using var writer = new WireWriter(WorkerMessage.Output, requestId, capacity: _filled);
-                _buffer.AsSpan(0, _filled).CopyTo(writer.Grow(_filled));
-                send(writer);
+                SendOutput(_buffer.AsSpan(0, _filled), requestId, send);
                 _filled = 0;
             }
         }

@@ -64,11 +64,11 @@ public sealed class PageRecording
         return new PageRecording(data, width, height);
     }
 
-    /// <summary>Draws the page. The target's state is as before afterwards, except for its fill and stretch mode and miter limit.</summary>
+    /// <summary>Draws the page. Dashed lines arrive as single strokes (<see cref="DashingTarget"/>), so all pens are solid. The target's state is as before afterwards, except for its fill and stretch mode and miter limit.</summary>
     public void Play(IRecordingTarget target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
-        Walk(_data, _width, _height, target, cancellationToken);
+        Walk(_data, _width, _height, new DashingTarget(target, _width, _height, cancellationToken), cancellationToken);
     }
 
     private static void Walk(ReadOnlySpan<byte> data, int width, int height, IRecordingTarget? target, CancellationToken cancellationToken)
@@ -216,6 +216,7 @@ public sealed class PageRecording
                     return;
                 case 54: // LINETO
                     Expect(record.Is(16), "point");
+                    Expect(_path == PathState.Open || _pen != 0, "no pen");
                     target?.LineTo(record.Coordinate(0), record.Coordinate(1));
                     return;
                 case 5: // POLYBEZIERTO
@@ -249,14 +250,17 @@ public sealed class PageRecording
                     break;
                 case 63: // STROKEANDFILLPATH
                     UsePath(record, 24);
+                    Expect(_pen != 0, "no pen");
                     target?.StrokeAndFillPath();
                     break;
                 case 64: // STROKEPATH
                     UsePath(record, 24);
+                    Expect(_pen != 0, "no pen"); // Windows could not create it, e.g. with more than 16 dashes: refused, never drawn thin and black
                     target?.StrokePath();
                     break;
                 case 66: // WIDENPATH
                     UsePath(record, 8);
+                    Expect(_pen != 0, "no pen");
                     _path = PathState.Complete;
                     target?.WidenPath();
                     break;

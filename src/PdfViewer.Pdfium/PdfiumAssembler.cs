@@ -35,12 +35,47 @@ public sealed class PdfiumAssembler : IPdfAssembler
     /// <exception cref="WritingFailedException">The worker could not write the file; <paramref name="target"/> holds an incomplete one.</exception>
     public FormSavePlan Assemble(IReadOnlyList<PageRef> pages, AssembleOptions options, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
     {
+        var sw = Stopwatch.StartNew();
+        var (plan, input) = Decide(pages, options);
+        var ownPagesOnly = input.Sources.All(s => s.Document is PdfiumDocument);
+        if (ownPagesOnly)
+        {
+            PageAssembly.Run(
+                input.Sources.ToDictionary(s => s.Id, IAssemblySource (s) => new OwnSource((PdfiumDocument)s.Document, options.FormModelOf?.Invoke(s.Id), input.Values)),
+                pages, input.Annotations, input.BaseSource, input.FlattenForms, target, progress, cancellationToken);
+        }
+        else
+        {
+            SandboxedAssembly.Run(input, target, progress, cancellationToken);
+        }
+
+        AppLog.Info(LogCategory.General, $"assemble: {pages.Count} pages{(ownPagesOnly ? string.Empty : " (worker)")}, forms {plan.Mode}{(plan.Reason is null ? string.Empty : $" ({plan.Reason})")}, {sw.ElapsedMilliseconds} ms");
+        return plan;
+    }
+
+    /// <summary>
+    /// Puts pages together for printing (decision 175): always in a worker, also pages the app made from images, because the same worker
+    /// draws them afterwards. The source documents must stay open until this returns.
+    /// </summary>
+    /// <param name="cancellation">Ends the worker, also after this has returned.</param>
+    /// <exception cref="PrintingFailedException">The worker could not do it.</exception>
+    internal SandboxedPrint PreparePrint(IReadOnlyList<PageRef> pages, AssembleOptions options, IProgress<double>? progress, CancellationToken cancellation)
+    {
+        var sw = Stopwatch.StartNew();
+        var (plan, input) = Decide(pages, options);
+        var print = SandboxedPrint.Prepare(input, progress, cancellation);
+        AppLog.Info(LogCategory.General, $"print: {pages.Count} pages put together (worker), forms {plan.Mode}, {sw.ElapsedMilliseconds} ms");
+        return print;
+    }
+
+    /// <summary>What the app decides itself.</summary>
+    private (FormSavePlan Plan, AssemblyInput Input) Decide(IReadOnlyList<PageRef> pages, AssembleOptions options)
+    {
         if (pages.Count == 0)
         {
             throw new ArgumentException("Ein PDF braucht mindestens eine Seite.", nameof(pages));
         }
 
-        var sw = Stopwatch.StartNew();
         var plan = options.FormModelOf is null ? FormSavePlan.NoForms : FormSavePlanner.Plan(pages, options.FormModelOf, options.FlattenForms);
         var baseSource = plan.Mode switch
         {
@@ -51,21 +86,7 @@ public sealed class PdfiumAssembler : IPdfAssembler
         var annotations = options.AnnotationsOf is { } annotationsOf ? pages.Select(annotationsOf).ToArray() : null;
         var values = options.FormValues ?? FormFieldValueStore.Empty;
         var sources = pages.Select(p => p.SourceId).Distinct().Select(_sources.Get).ToList();
-        var flatten = plan.Mode == FormSaveMode.Flatten;
-        var ownPagesOnly = sources.All(s => s.Document is PdfiumDocument);
-        if (ownPagesOnly)
-        {
-            PageAssembly.Run(
-                sources.ToDictionary(s => s.Id, IAssemblySource (s) => new OwnSource((PdfiumDocument)s.Document, options.FormModelOf?.Invoke(s.Id), values)),
-                pages, annotations, baseSource, flatten, target, progress, cancellationToken);
-        }
-        else
-        {
-            SandboxedAssembly.Run(sources, pages, annotations, baseSource, flatten, id => options.FormModelOf?.Invoke(id) is { HasFields: true }, values, target, progress, cancellationToken);
-        }
-
-        AppLog.Info(LogCategory.General, $"assemble: {pages.Count} pages{(ownPagesOnly ? string.Empty : " (worker)")}, forms {plan.Mode}{(plan.Reason is null ? string.Empty : $" ({plan.Reason})")}, {sw.ElapsedMilliseconds} ms");
-        return plan;
+        return (plan, new AssemblyInput(sources, pages, annotations, baseSource, plan.Mode == FormSaveMode.Flatten, id => options.FormModelOf?.Invoke(id) is { HasFields: true }, values));
     }
 
     /// <summary>

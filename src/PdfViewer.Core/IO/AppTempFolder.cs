@@ -21,9 +21,9 @@ public enum TempEntryAction
 
 /// <summary>
 /// The application's own folder for temporary files (<c>%TEMP%\PdfViewer\Work</c>): PDFs created for dragging pages to
-/// Explorer, print PDFs, images pasted from the clipboard. Each use gets its own subfolder, so file names can stay
-/// readable without colliding. A drag export goes after its drag or when its document closes, a print PDF after its
-/// job; whatever is left is cleaned up when the application starts and when it exits.
+/// Explorer, images pasted from the clipboard (printing needs no file any more, decision 175). Each use gets its own subfolder, so file names can stay
+/// readable without colliding. A drag export goes after its drag or when its document closes;
+/// whatever is left is cleaned up when the application starts and when it exits.
 /// <para>
 /// Cleaning never leaves the folder (decision 116): reparse points below it are skipped (<see cref="Classify"/>), and if
 /// the folder itself or one of the app's folders above it is a reparse point, nothing is deleted at all.

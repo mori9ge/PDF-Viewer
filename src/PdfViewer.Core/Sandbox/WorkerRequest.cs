@@ -50,6 +50,9 @@ public abstract record WorkerRequest(WorkPriority Priority)
             WorkerMessage.AddSource => AddSourceRequest.ReadBody(ref reader),
             WorkerMessage.AddAnnotations => new AddAnnotationsRequest(WorkerResponse.ReadAnnotations(ref reader)),
             WorkerMessage.Assemble => AssembleRequest.ReadBody(ref reader),
+            WorkerMessage.PreparePrint => new PreparePrintRequest(AssembleRequest.ReadBody(ref reader)),
+            WorkerMessage.PrintPage => PrintPageRequest.ReadBody(ref reader),
+            WorkerMessage.PrintBand => PrintBandRequest.ReadBody(ref reader),
             _ => throw new WireFormatException("unknown request"),
         };
         reader.End();

@@ -34,7 +34,7 @@ public static class WorkerResponse
     public static WorkerError ReadError(ReadOnlySpan<byte> payload)
     {
         var reader = new WireReader(payload);
-        var error = (WorkerError)reader.Choice((int)WorkerError.NotWritten, "error");
+        var error = (WorkerError)reader.Choice((int)WorkerError.NotPrintable, "error");
         reader.End();
         return error == WorkerError.None ? throw new WireFormatException("invalid error") : error;
     }
@@ -108,6 +108,14 @@ public static class WorkerResponse
         var value = reader.Number(0, 1000, "progress") / 1000.0;
         reader.End();
         return value;
+    }
+
+    /// <summary>The prepared print must have exactly the pages of the job.</summary>
+    public static void ReadPreparedPages(ReadOnlySpan<byte> payload, int expected)
+    {
+        var reader = new WireReader(payload);
+        reader.Number(expected, expected, "page count");
+        reader.End();
     }
 
     public static bool ReadFlag(ReadOnlySpan<byte> payload)

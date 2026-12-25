@@ -10,7 +10,7 @@ using PdfViewer.Pdfium.Sandbox;
 namespace PdfViewer.Worker;
 
 /// <summary>
-/// Works for one document (decision 165), or writes one file (<see cref="AssemblyWork"/>, decision 171). A reader thread takes the messages of the app and sorts them by priority
+/// Works for one document (decision 165), writes one file (<see cref="AssemblyWork"/>, decision 171) or prints one job (<see cref="PrintDocument"/>, decision 175). A reader thread takes the messages of the app and sorts them by priority
 /// (<see cref="PendingWork"/>); the main thread runs PDFium and writes the answers, one after another. When the pipe ends, the
 /// app has closed the document or is gone: the process ends at once, also in the middle of a PDFium call.
 /// </summary>
@@ -24,6 +24,7 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
     private PdfiumDocument.Opening? _opening;
     private volatile PdfiumDocument? _document;
     private AssemblyWork? _assembly;
+    private PrintDocument? _print;
 
     /// <summary>The values that apply to requests arriving from now on (reader thread only).</summary>
     private FormFieldValueStore _values = FormFieldValueStore.Empty;
@@ -164,7 +165,9 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
         }
     }
 
-    private AssemblyWork Assembly => _document is null && _opening is null ? _assembly ??= new AssemblyWork(Send) : throw new NotSupportedException("shows a document");
+    private AssemblyWork Assembly => _document is null && _opening is null && _print is null ? _assembly ??= new AssemblyWork(Send) : throw new NotSupportedException("has other work");
+
+    private PrintDocument Print => _print ?? throw new NotSupportedException("no print");
 
     private PdfiumDocument Document => _document ?? throw new NotSupportedException("no document");
 
@@ -231,6 +234,18 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
             case AssembleRequest assemble:
                 Assembly.Run(assemble, item.RequestId, item.Token);
                 break;
+            case PreparePrintRequest prepare:
+                var file = new MemoryFile();
+                Assembly.Run(prepare.Pages, item.RequestId, file, item.Token);
+                _print = PrintDocument.Open(file);
+                answer.Number(_print.PageCount);
+                break;
+            case PrintPageRequest page:
+                AssemblyWork.SendOutput(Print.Record(page), item.RequestId, Send);
+                break;
+            case PrintBandRequest band:
+                Print.RenderBand(band, SharedBuffer(band.BufferHandle, band.BufferBytes));
+                break;
             case PageSizesRequest:
                 _document = (_opening ?? throw new NotSupportedException("no document")).Finish();
                 _opening = null;
@@ -275,19 +290,26 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
             throw new ArgumentOutOfRangeException(nameof(request)); // never written past the buffer
         }
 
-        if (!_buffers.TryGetValue(request.BufferHandle, out var memory))
+        var memory = SharedBuffer(request.BufferHandle, request.BufferBytes);
+        var forms = request.WithForms ? new FormRenderState(Source, values, request.HighlightFields) : null;
+        Document.RenderTileInto(memory, request.Page, request.Rotation, tile, forms, (TileRenderMode)request.Mode, cancellationToken);
+    }
+
+    /// <summary>A shared buffer of the app, mapped when it is used for the first time.</summary>
+    private IntPtr SharedBuffer(long handle, long bytes)
+    {
+        if (!_buffers.TryGetValue(handle, out var memory))
         {
-            memory = SandboxNative.MapViewOfFile(Native(request.BufferHandle), SandboxNative.FileMapWrite, 0, 0, (nuint)request.BufferBytes);
+            memory = SandboxNative.MapViewOfFile(Native(handle), SandboxNative.FileMapWrite, 0, 0, (nuint)bytes);
             if (memory == IntPtr.Zero)
             {
                 throw new InsufficientMemoryException();
             }
 
-            _buffers.Add(request.BufferHandle, memory);
+            _buffers.Add(handle, memory);
         }
 
-        var forms = request.WithForms ? new FormRenderState(Source, values, request.HighlightFields) : null;
-        Document.RenderTileInto(memory, request.Page, request.Rotation, tile, forms, (TileRenderMode)request.Mode, cancellationToken);
+        return memory;
     }
 
     private void ReleaseBuffer(long handle)

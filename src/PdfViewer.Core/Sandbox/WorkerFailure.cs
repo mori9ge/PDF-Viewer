@@ -94,6 +94,19 @@ public static class WorkerFailureText
         _ => "Der abgeschottete Prozess zum Schreiben wurde unerwartet beendet. Vermutlich ist das Dokument beschädigt.",
     }) + " Ihre Änderungen bleiben erhalten, Sie können es erneut versuchen.";
 
+    /// <summary>A document could not be printed (decision 176). The job was taken back as a whole.</summary>
+    public static string PrintFailed(WorkerFailure failure) => (failure switch
+    {
+        WorkerFailure.StartFailed => "Der abgeschottete Prozess zum Drucken ließ sich nicht starten. Bitte prüfen Sie, ob ein Virenschutz ihn blockiert.",
+        WorkerFailure.TimedOut => "Der abgeschottete Prozess zum Drucken hat zu lange nicht geantwortet und wurde beendet.",
+        WorkerFailure.OutOfMemory => "Zum Drucken reicht der Arbeitsspeicher nicht, den PDF-Viewer dafür erlaubt. „Als Bild drucken“ mit niedrigerer Qualität braucht weniger.",
+        WorkerFailure.InvalidResponse => "Der abgeschottete Prozess zum Drucken hat ungültige Daten geliefert. Das Dokument ist beschädigt oder präpariert.",
+        _ => "Der abgeschottete Prozess zum Drucken wurde unerwartet beendet. Vermutlich ist das Dokument beschädigt.",
+    }) + PrintAborted;
+
+    /// <summary>What every failure while printing means for the user.</summary>
+    public const string PrintAborted = " Der Druckauftrag wurde abgebrochen, Ihr Dokument ist unverändert. Sie können es erneut versuchen.";
+
     public static string Detail(WorkerFailure failure) => (failure switch
     {
         WorkerFailure.StartFailed => "PDF-Dateien liest nur ein abgeschotteter Hilfsprozess. Ohne ihn zeigt PDF-Viewer nichts an.",

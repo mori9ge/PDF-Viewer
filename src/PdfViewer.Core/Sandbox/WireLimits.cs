@@ -9,7 +9,7 @@ namespace PdfViewer.Core.Sandbox;
 public static class WireLimits
 {
     /// <summary>Both sides must have the same version; another one is an incomplete installation.</summary>
-    public const int ProtocolVersion = 2;
+    public const int ProtocolVersion = 3;
 
     public const int MaxPayload = 256 * 1024 * 1024;
 
@@ -41,7 +41,7 @@ public static class WireLimits
     /// <summary>Largest bitmap of one request (the OCR renders bands, the print preview whole pages).</summary>
     public const long MaxBitmapBytes = 1L << 30;
 
-    /// <summary>Bytes of the assembled file in one message (decision 171).</summary>
+    /// <summary>Bytes of the assembled file or of a drawn page in one message (decisions 171, 175).</summary>
     public const int MaxOutputChunk = 64 * 1024;
 
     /// <summary>What the app accepts from a worker; -1: never.</summary>
@@ -58,7 +58,7 @@ public static class WireLimits
     /// <summary>What a worker accepts from the app; -1: never.</summary>
     public static int FromApp(WorkerMessage kind) => kind switch
     {
-        >= WorkerMessage.Open and <= WorkerMessage.Assemble => MaxPayload,
+        >= WorkerMessage.Open and <= WorkerMessage.PrintBand => MaxPayload,
         >= WorkerMessage.ReleasePages and <= WorkerMessage.AddAnnotations => MaxPayload,
         _ => -1,
     };

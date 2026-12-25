@@ -20,8 +20,8 @@ internal static class PdfiumPasswords
     private static int _loadCount;
 
     /// <summary>
-    /// How often this process has handed the bytes of a document to PDFium, whatever for (every way leads through here, except the
-    /// print file). Tests: files of the user never do (decision 171).
+    /// How often this process has handed the bytes of a document to PDFium, whatever for (every way leads through here).
+    /// Tests: files of the user never do (decision 171).
     /// </summary>
     internal static int LoadCount => Volatile.Read(ref _loadCount);
 

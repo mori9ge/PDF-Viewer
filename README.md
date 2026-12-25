@@ -6982,7 +6982,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        | eine Seite, 120 MB | 823 ms | 1079 ms |
 
        Vorgabe: höchstens 300 ms länger. Fast alles davon ist der Start des Prozesses; ein Prozentwert wäre bei so kurzen Zeiten nicht einzuhalten.
-     - **Offen (Teil 2b):** das Drucken. PDFium zeichnet dabei Vektoren direkt auf den Drucker (Entscheidung 51), das kann ein Worker nicht.
+     - **Offen (Teil 2b, inzwischen erledigt, Entscheidungen 174–177):** das Drucken. PDFium zeichnet dabei Vektoren direkt auf den Drucker
+       (Entscheidung 51), das kann ein Worker nicht.
 
 174. **Drucken aus dem Worker: Prototyp und Entscheidung (Phase Y, Teil 2b).** Ein Worker erreicht keinen Drucker. Er zeichnet die Seite deshalb
      in eine EMF im Speicher, und das Programm gibt sie auf dem Drucker aus. Der Weg trägt; Vektoren bleiben Vektoren.
@@ -7005,26 +7006,53 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        rechnet, Regionen in Gerätepunkten schreibt und Transparenz mit einem 8 × 8-Muster annähert. PDFium hat einen Weg ohne GDI+: gestrichelte
        GDI-Stifte und fertig gemischte Bitmaps. Einen Schalter dafür gibt es nicht. Der Druck-Worker nimmt seinem Thread deshalb für die Dauer von
        `FPDF_InitLibrary` alle Rechte (`ImpersonateAnonymousToken`); PDFium findet GDI+ dann nicht. Gelänge das auf einem künftigen Windows nicht, würden
-       Seiten mit solchen Pfaden abgelehnt, nie falsch gedruckt. Der Druck-Worker prüft seine EMF selbst mit derselben Klasse; so
-       bekommt der Benutzer den Hinweis auf „Als Bild drucken“ statt einer Meldung über eine präparierte Datei.
+       Seiten mit solchen Pfaden als Bild gedruckt, nie falsch. Der Druck-Worker prüft seine EMF selbst mit derselben Klasse; so
+       wird eine solche Seite als Bild gedruckt, statt die Datei für präpariert zu halten.
      - **Verglichen** über „Microsoft Print to PDF“ (600 dpi), alter und neuer Weg, ganze Seiten bei 150 dpi:
 
        | Seite | Abweichung |
        |---|---|
-       | dichter Text, Formular (eingebrannt), gedreht, vier je Blatt, Scan, Clip-Pfade, gedrehte Bilder, Multiply | keine, jedes Byte gleich |
+       | Text, Striche, Textfelder, Formular (eingebrannt), gedreht, vier je Blatt, Scan, Clip-Pfade, gedrehte Bilder | keine, jedes Byte gleich |
        | „Als Bild“, farbig und grau | keine |
+       | Textmarker | im Mittel 0,01 von 255 (nur Kanten) |
        | halbtransparente Flächen und Linien | im Mittel 0,05 von 255 (nur Kanten) |
-       | gestrichelte Linien | im Mittel 0,01 von 255 (nur Kanten) |
+       | gestrichelte Linien | im Mittel 0,14 von 255 (Lage der Striche an Ecken) |
 
      - **Größe:** Formularseite 90 KB, dichte Textseite 1,8–3 MB, eine Seite mit Mischmodus im Inhalt 136 MB, weil PDFium sie dann auch bisher
-       ganz als Bild ausgibt (Entscheidung 51). Der Spooler bekommt dieselben Aufrufe wie vorher, also gleich viele Daten.
+       ganz als Bild ausgibt (Entscheidung 51). Der Spooler bekommt sonst dieselben Aufrufe wie vorher, also gleich viele Daten.
      - **Zeit:** acht dichte Seiten 11,0 s vorher, 12,4 s nachher (+13 %, Debug-Build); leichte Seiten gleich. Messung mit 100 Seiten in Entscheidung 177.
-     - **Unterschiede:** Ein Strichmuster beginnt immer am Anfang der Linie (PDFs dürfen es versetzen), und eine Linie mit mehr als 16 Strichlängen
-       wird als dünne schwarze Linie gedruckt, weil Windows-Stifte nicht mehr kennen. „Als Bild drucken“ zeigt beides genau.
+     - **Strichelung zeichnet das Programm selbst** (`DashingTarget`, Core). Beim Vergleich fiel auf, dass der Treiber „Microsoft Print to PDF“ von einem gestrichelten
+       Windows-Stift nur den ersten Strich und die erste Lücke behält: Aus Strich-Punkt-Linien wurden einfache Striche. Jetzt werden
+       gestrichelte Pfade in einzelne Striche zerlegt, bevor der Drucker sie sieht (Kurven auf ein Viertel Pixel genau, Teile weit
+       außerhalb der Seite übersprungen). Mehr als 16 Strichlängen kennt Windows nicht; eine solche Seite (und jede andere, deren Aufzeichnung der
+       Worker selbst nicht bestehen ließe) rendert derselbe Worker in Bändern als Bild.
+     - **Unterschiede:** Ein Strichmuster beginnt immer am Anfang der Linie (PDFs dürfen es versetzen) und läuft an Ecken etwas anders weiter. Textmarker und
+       andere transparente Bereiche haben jetzt die volle Auflösung des Druckers statt höchstens 300 dpi: PDFium hält die EMF für ein Gerät mit
+       Bildschirmauflösung und verkleinert nicht. Das ist schärfer, braucht für diese Bereiche bei 600 dpi aber die vierfache Datenmenge.
      - **Verworfen:** die EMF mit `PlayEnhMetaFile` abspielen (Windows müsste eine präparierte Datei lesen, Clip-Abweichung), GDI+-Sätze zulassen (Auflösung,
        viel größere Positivliste), nur noch Bitmaps drucken (133 MB je Seite, Entscheidung 51), Drucken als dauerhafte Ausnahme.
      - **Tests** (`PageRecordingTests`): jede erlaubte Satzart, jede unbekannte, jede Zahl einer Bitmap und eines Stifts einzeln verfälscht, an jeder
-       Stelle abgeschnitten, 60.000 veränderte und 2.000 zufällige Aufzeichnungen.
+       Stelle abgeschnitten, 60.000 veränderte und 2.000 zufällige Aufzeichnungen; Strichmuster auf Geraden, Ecken, Kurven und weit außerhalb der Seite.
+
+175. **Der Druck-Worker (Phase Y2).** Jeder Druckauftrag bekommt einen eigenen Worker mit denselben Rechten wie jeder andere (Entscheidung 166). Er setzt
+     die Seiten zusammen, behält sie im Speicher und zeichnet sie einzeln auf Anforderung.
+     - **Keine Druckdatei mehr.** Die temporäre Druck-PDF (Entscheidung 52) und ihr Einmal-Passwort (Entscheidung 115) entfallen: Zusammensetzen
+       und Zeichnen laufen im selben Prozess, also muss dazwischen nichts auf die Platte. Damit liegt beim Drucken auch von geschützten
+       Dokumenten nichts mehr im Temp-Ordner, auch nicht verschlüsselt. PDFium liest die Seiten wie bisher blockweise, jetzt aus dem Speicher des Workers
+       (`MemoryFile`, Blöcke von 1 MB, kein Umkopieren beim Wachsen). Die Quelldateien gibt er nach dem Zusammensetzen frei.
+     - **Speicher**, gemessen als Spitze des Workers: 500 Textseiten 11 MB nach dem Zusammensetzen und 29 MB beim Zeichnen, 500 Scanseiten 9 und
+       188 MB, eine Seite voller Transparenz bei 600 dpi 549 MB. Die Grenze ist dieselbe wie beim Schreiben (Entscheidung 171), mindestens 1 GB.
+     - **Nachrichten** (`PrintMessages`, Core; Protokoll 3): `PreparePrint` (wie `Assemble`, Antwort: Seitenzahl), `PrintPage` (die geprüfte Aufzeichnung aus
+       Entscheidung 174 in Stücken von 64 KB) und `PrintBand` (Zeilen einer Seite in gemeinsamen Speicher). Platz, Größe, Clip, Drehung und
+       Aufteilung der Bänder bestimmt das Programm; der Worker erfährt nichts über den Drucker außer der Größe des bedruckbaren Bereichs.
+     - **Bänder** druckt das Programm direkt aus dem gemeinsamen Speicher. Der Worker könnte die Pixel dabei noch ändern, aber nichts sonst: Kopf und
+       Größe des Bilds stammen vom Programm.
+     - **Zeitlimit:** 180 s je Seite oder Band ohne Antwort, 300 s fürs Zusammensetzen. Gezählt wird nur, während der Worker etwas zu tun hat; wartet der
+       Auftrag auf den Druckertreiber, läuft keine Frist.
+     - **Tests** (`SandboxPrintTests` in beiden Projekten): Nachrichten hin und zurück, abgeschnitten, 18.000-mal verändert; Bänder gleich den Pixeln von PDFium im
+       Testprozess; Aufzeichnungen in ein Bitmap gezeichnet; Auflösung; GDI+ nicht geladen; Dokument während des Drucks geschlossen.
+     - **Verworfen:** Seiten schon im Voraus zeichnen lassen (spart höchstens die unten gemessenen 13 %, braucht aber zwei Seiten im Speicher), die Aufzeichnung in gemeinsamem
+       Speicher (müsste vor der Prüfung ohnehin kopiert werden, sonst ließe sie sich nach der Prüfung ändern).
 
 ## Bekannte Einschränkungen
 

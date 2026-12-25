@@ -23,8 +23,8 @@ public sealed class PageRecordingTests
             new[]
             {
                 "save", "clip 0 0 4961 7016", "stretch smooth", "stretch nearest", "miter 10", "fill winding", "brush 1 0000FF", "select 1", "begin", "move 10 20", "line 30 -40",
-                "curve 1,2 3,4 5,6", "curve 100000,2 3,4 5,6 7,8 9,10 11,12", "close", "end", "fill", "default brush", "delete 1", "pen 2 geometric 74247 26 00FF00 [100 50]", "select 2", "begin", "move 1 1", "line 2 2",
-                "end", "stroke", "begin", "end", "widen", "clip path", "fill even-odd", "pen 1 0 1 FF0000 []", "select 1", "default pen", "delete 1", "delete 2", "begin", "end", "stroke and fill",
+                "curve 1,2 3,4 5,6", "curve 100000,2 3,4 5,6 7,8 9,10 11,12", "close", "end", "fill", "default brush", "delete 1", "pen 2 geometric 74240 26 00FF00", "select 2", "begin", "move 1 1", "line 2 2",
+                "end", "stroke", "begin", "end", "widen", "clip path", "fill even-odd", "pen 1 0 1 FF0000", "select 1", "begin", "end", "stroke and fill", "default pen", "delete 1", "delete 2",
                 "rectangle 5 6 70 80", "bitmap 24 bits 2x-2 at 10 20 30 40, palette 0, bits 16", "bitmap 8 bits 3x1 at 10 20 30 40, palette 1024, bits 4",
                 "stencil 1 bits 9x-2 at 10 20 30 40, palette 8, bits 8", "bitmap 32 bits 1x1 at 10 20 30 40, palette 0, bits 4", "restore",
             },
@@ -147,6 +147,15 @@ public sealed class PageRecordingTests
     [Fact]
     public void Paths_are_opened_closed_and_used_in_this_order()
     {
+        // Without a pen of its own nothing is stroked: Windows did not create the pen (more than 16 dashes), and it would be thin and black.
+        foreach (var type in new uint[] { 63, 64 })
+        {
+            Refused(new Emf().Add(59).Add(60).Add(type, 0, 0, 0, 0));
+        }
+
+        Refused(new Emf().Add(59).Add(60).Add(66));
+        Refused(new Emf().Add(27, 1, 1).Add(54, 5, 5));
+
         foreach (var type in new uint[] { 60, 61 })
         {
             Refused(new Emf().Add(type));
@@ -239,6 +248,97 @@ public sealed class PageRecordingTests
         Assert.Equal(new[] { "miter 1", "miter 10000" }, Play(new Emf().Add(58, -5).Add(58, int.MaxValue).Build()));
     }
 
+    // ---------------------------------------------------------------- dashed lines
+
+    /// <summary>What a dashed pen draws: only solid strokes reach the printer, because some drivers forget all but the first dash.</summary>
+    [Theory]
+    [InlineData("8 4 2 4", "0,0 30,0", "0,0 8,0|12,0 14,0|18,0 26,0")]
+    [InlineData("5", "0,0 20,0", "0,0 5,0|10,0 15,0")]
+    [InlineData("4 2 1", "0,0 14,0", "0,0 4,0|6,0 7,0|11,0 13,0")]
+    [InlineData("10 5", "0,0 8,0 8,20", "0,0 8,0 8,2|8,7 8,17")] // around a corner in one stroke
+    [InlineData("10 5", "0,0 20,0 20,10 0,10 close", "0,0 10,0|15,0 20,0 20,5|20,10 10,10|5,10 0,10 0,5")]
+    [InlineData("10 5", "0,0 12,0 move 0,50 12,50", "0,0 10,0|0,50 10,50")] // every figure begins anew
+    [InlineData("10 5", "7,7 7,7", "")]
+    public void Dashes_are_single_strokes(string dashes, string path, string expected)
+    {
+        var lengths = dashes.Split(' ').Select(int.Parse).ToArray();
+        var emf = Dashed(lengths).Add(59);
+        var move = true;
+        foreach (var step in path.Split(' '))
+        {
+            if (step == "close")
+            {
+                emf.Add(61);
+            }
+            else if (step != "move")
+            {
+                var point = step.Split(',').Select(int.Parse).ToArray();
+                emf.Add(move ? 27u : 54u, point);
+            }
+
+            move = step == "move";
+        }
+
+        Assert.Equal(expected, Strokes(emf.Add(60).Add(64, 0, 0, 0, 0)));
+    }
+
+    [Fact]
+    public void A_dashed_line_far_beyond_the_page_costs_no_more_than_the_page_is_wide()
+    {
+        var calls = Play(Dashed(3, 3).Add(59).Add(27, -PageRecording.MaxCoordinate, 50).Add(54, PageRecording.MaxCoordinate, 50).Add(27, 0, -5000).Add(54, Width, -5000).Add(60).Add(64, 0, 0, 0, 0).Build());
+        var lines = calls.Where(c => c.StartsWith("line", StringComparison.Ordinal)).Select(c => int.Parse(c.Split(' ')[1], CultureInfo.InvariantCulture)).ToList();
+        Assert.InRange(lines.Count, Width / 6, (Width + 400) / 6);
+        Assert.True(lines.Min() > -200 && lines.Max() < Width + 200);
+        Assert.Equal(calls.Count(c => c == "begin"), calls.Count(c => c == "stroke"));
+        Assert.Contains(lines, x => (x + PageRecording.MaxCoordinate) % 6 == 3); // the pattern still counts from the start of the line
+    }
+
+    [Fact]
+    public void Dashes_follow_a_curve_and_lines_outside_of_paths()
+    {
+        var circle = Dashed(20, 10).Add(59).Add(27, 1000, 0).Add(5, 0, 0, 0, 0, 3, 1000, 552, 552, 1000, 0, 1000).Add(60).Add(64, 0, 0, 0, 0);
+        var points = Play(circle.Build()).Where(c => c.StartsWith("line", StringComparison.Ordinal) || c.StartsWith("move", StringComparison.Ordinal)).Select(c => c.Split(' ')).ToList();
+        Assert.All(points, p => Assert.InRange(Math.Sqrt(Math.Pow(int.Parse(p[1], CultureInfo.InvariantCulture), 2) + Math.Pow(int.Parse(p[2], CultureInfo.InvariantCulture), 2)), 998, 1002));
+        Assert.InRange(points.Count(p => p[0] == "move"), 51, 54); // a quarter of a circle: 1571 long, 30 per dash and gap
+
+        Assert.Equal("5,5 15,5|20,5 25,5", Strokes(Dashed(10, 5).Add(27, 5, 5).Add(54, 25, 5)));
+    }
+
+    [Fact]
+    public void Filling_and_clipping_with_a_dashed_pen_use_the_right_path()
+    {
+        var path = new Func<Emf>(() => Dashed(10, 5).Add(59).Add(27, 0, 0).Add(54, 12, 0).Add(61).Add(60));
+        Assert.Equal(new[] { "begin", "move 0 0", "line 12 0", "close", "end", "fill" }, Play(path().Add(62, 0, 0, 0, 0).Build()).Skip(2));
+        Assert.Equal(new[] { "begin", "move 0 0", "line 12 0", "close", "end", "clip path" }, Play(path().Add(67, 1).Build()).Skip(2));
+        Assert.Equal(new[] { "begin", "move 0 0", "line 10 0", "move 9 0", "line 0 0", "end", "widen", "clip path" }, Play(path().Add(66).Add(67, 1).Build()).Skip(2));
+        var both = Play(path().Add(63, 0, 0, 0, 0).Build()).Skip(2).ToList();
+        Assert.Equal(new[] { "begin", "move 0 0", "line 12 0", "close", "end", "fill", "begin", "move 0 0", "line 10 0", "move 9 0", "line 0 0", "end", "stroke" }, both);
+        Assert.Equal(new[] { "save", "default pen", "restore", "begin", "move 0 0", "line 10 0", "end", "stroke" }, Play(Dashed(10, 5).Add(33).Add(37, unchecked((int)0x80000007)).Add(34, -1).Add(59).Add(27, 0, 0).Add(54, 12, 0).Add(60).Add(64, 0, 0, 0, 0).Build()).Skip(2));
+    }
+
+    /// <summary>A dashed pen, one pixel wide, selected.</summary>
+    private static Emf Dashed(params int[] lengths) =>
+        new Emf().Add(95, new[] { 1, 0, 0, 0, 0, 0x10207, 1, 0, 0, 0, lengths.Length }.Concat(lengths).Append(0).ToArray()).Add(37, 1);
+
+    /// <summary>The strokes as "x,y x,y|x,y x,y".</summary>
+    private static string Strokes(Emf emf)
+    {
+        var strokes = new List<string>();
+        foreach (var parts in Play(emf.Build()).Select(c => c.Split(' ')))
+        {
+            if (parts[0] == "move")
+            {
+                strokes.Add($"{parts[1]},{parts[2]}");
+            }
+            else if (parts[0] == "line")
+            {
+                strokes[^1] += $" {parts[1]},{parts[2]}";
+            }
+        }
+
+        return string.Join('|', strokes.Where(s => s.Contains(' ', StringComparison.Ordinal)));
+    }
+
     // ---------------------------------------------------------------- cut off, changed, random
 
     [Fact]
@@ -318,7 +418,7 @@ public sealed class PageRecordingTests
         .Add(37, unchecked((int)0x80000000)).Add(40, 1)
         .Add(95, 2, 64, 0, 64, 0, 74247, 26, 0, 0xFF00, 0, 2, 100, 50, 0).Add(37, 2).Add(59).Add(27, 1, 1).Add(54, 2, 2).Add(60).Add(64, 0, 0, 0, 0)
         .Add(59).Add(60).Add(66).Add(67, 1).Add(19, 1)
-        .Add(38, 1, 0, 1, 0, 0xFF0000).Add(37, 1).Add(37, unchecked((int)0x80000007)).Add(40, 1).Add(40, 2).Add(59).Add(60).Add(63, 0, 0, 0, 0)
+        .Add(38, 1, 0, 1, 0, 0xFF0000).Add(37, 1).Add(59).Add(60).Add(63, 0, 0, 0, 0).Add(37, unchecked((int)0x80000007)).Add(40, 1).Add(40, 2)
         .Add(76, 0, 0, 0, 0, 5, 6, 70, 80, 0x00F00021, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         .Bitmap(2, -2, 24).Bitmap(3, 1, 8).Bitmap(9, -2, 1, operation: 0x00B8074A).Bitmap(1, 1, 32)
         .Add(34, -1);
@@ -421,8 +521,8 @@ public sealed class PageRecordingTests
 
         public void CreatePen(int slot, RecordedPen pen)
         {
-            Assert.True(_slots.Add(slot) && pen.Dashes.Count <= 16 && pen.Color <= 0xFFFFFF);
-            Add($"pen {slot} {(pen.Style == 0 ? "0" : "geometric " + pen.Style)} {pen.Width} {pen.Color:X6} [{string.Join(' ', pen.Dashes)}]");
+            Assert.True(_slots.Add(slot) && pen.Dashes.Count == 0 && (pen.Style & 0xF) == 0 && pen.Color <= 0xFFFFFF);
+            Add($"pen {slot} {(pen.Style == 0 ? "0" : "geometric " + pen.Style)} {pen.Width} {pen.Color:X6}");
         }
 
         public void Select(int slot)

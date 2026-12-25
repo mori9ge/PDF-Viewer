@@ -8,10 +8,10 @@ namespace PdfViewer.Pdfium;
 /// <list type="bullet">
 /// <item>Three annotation functions whose PDFiumCore wrappers take a single point object where PDFium expects a point
 /// array (FS_POINTF*) or do not accept null. Points are pairs of floats (x, y).</item>
-/// <item>The Windows printing functions (decision 51): <c>FPDF_RenderPage</c> renders into a device context (HDC), which
+/// <item>The Windows printing functions (decisions 51, 174; only the worker calls them): <c>FPDF_RenderPage</c> renders into a device context (HDC), which
 /// PDFiumCore does not wrap because it exists only in Windows builds; <c>FPDF_SetPrintMode</c> selects how PDFium
-/// talks to printer DCs; <c>FPDF_LoadCustomDocument</c> reads the print file block by block instead of loading it
-/// into memory. A document loaded that way has no PDFiumCore wrapper object, so its few page and bitmap calls are
+/// talks to printer DCs; <c>FPDF_LoadCustomDocument</c> reads the pages of a print job block by block from the
+/// memory of the print worker (decision 175). A document loaded that way has no PDFiumCore wrapper object, so its few page and bitmap calls are
 /// declared here with raw handles as well.</item>
 /// </list>
 /// </summary>
@@ -37,13 +37,13 @@ internal static partial class NativeMethods
     // ---------------------------------------------------------------- printing (decision 51)
 
     /// <summary>
-    /// void FPDF_RenderPage(HDC dc, FPDF_PAGE page, int start_x, int start_y, int size_x, int size_y, int rotate, int flags).
+    /// FPDF_BOOL FPDF_RenderPage(HDC dc, FPDF_PAGE page, int start_x, int start_y, int size_x, int size_y, int rotate, int flags).
     /// On a printer or EMF DC PDFium uses its GDI printer driver: paths and glyph outlines stay vectors, only
     /// transparency groups (e.g. multiplied highlights) are composited into bitmaps at device resolution.
     /// </summary>
     [LibraryImport(Library, EntryPoint = "FPDF_RenderPage")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FPDFRenderPage(IntPtr dc, IntPtr page, int startX, int startY, int sizeX, int sizeY, int rotate, int flags);
+    internal static partial int FPDFRenderPage(IntPtr dc, IntPtr page, int startX, int startY, int sizeX, int sizeY, int rotate, int flags);
 
     /// <summary>FPDF_BOOL FPDF_SetPrintMode(int mode): 0 = EMF (works with every GDI driver), 1 = text only, 2/3 = PostScript.</summary>
     [LibraryImport(Library, EntryPoint = "FPDF_SetPrintMode")]
