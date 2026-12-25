@@ -36,7 +36,7 @@ public partial class MainWindow
         var sw = Stopwatch.StartNew();
         try
         {
-            if (!await MayWriteAsync(session, "Drucken"))
+            if (!await MayWriteAsync(session, "Drucken", opensHere: true))
             {
                 return;
             }

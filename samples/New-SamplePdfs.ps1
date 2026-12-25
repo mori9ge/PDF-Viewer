@@ -44,6 +44,12 @@
                   scans.tif (30 Seiten mit 3000 x 3000 Pixeln, Rueckfrage), huge-mediabox.pdf (10^9 pt, abgelehnt),
                   large-mediabox.pdf (20000 x 30000 pt, Rueckfrage), many-pages.pdf (100001 Seiten, Rueckfrage),
                   large-file.pdf (600 MB, Rueckfrage).
+  -Hostile        Statt der Beispiele oben nur beschaedigte und praeparierte Dateien in den Unterordner hostile (Entscheidung
+                  171; nicht im Repository): truncated.pdf (mitten im Inhalt abgeschnitten), cyclic-pages.pdf (Seitenbaum
+                  verweist auf sich selbst), cyclic-form.pdf (Formular-XObject zeichnet sich selbst), false-count.pdf (gibt
+                  zwei Milliarden Seiten an, hat eine), huge-size.pdf (Seite mit 10^9 pt), bad-streams.pdf (falsche Laengen,
+                  kaputte Flate-Daten), bad-references.pdf (Verweise auf fehlende und falsche Objekte), deep-nesting.pdf
+                  (100000 verschachtelte Arrays).
   -ClipboardImage Legt huge-pixels.png (mit -Oversized erzeugt) im Format "PNG" in die Zwischenablage (Strg+V-Pruefung).
 
 .PARAMETER OutDir
@@ -61,7 +67,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File samples/New-SamplePdfs.ps1 -Oversized -ClipboardImage
 #>
-param([string]$OutDir = $PSScriptRoot, [string]$Only = '', [switch]$Oversized, [switch]$ClipboardImage)
+param([string]$OutDir = $PSScriptRoot, [string]$Only = '', [switch]$Oversized, [switch]$Hostile, [switch]$ClipboardImage)
 
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -246,7 +252,12 @@ function Write-Pdf([string]$path, $pages) {
         $objects.Add("<< /Length $len >>`nstream`n$($p.Content)`nendstream")
     }
     $objects[1] = "<< /Type /Pages /Kids [$($kids -join ' ')] /Count $($kids.Count) >>"
+    Write-Objects $path $objects
+    Write-Host "$path ($($pages.Count) Seiten)"
+}
 
+# The objects 1, 2, ... with a classic cross-reference table; object 1 is the catalog.
+function Write-Objects([string]$path, $objects) {
     $sb = [Text.StringBuilder]::new()
     [void]$sb.Append("%PDF-1.4`n")
     $offsets = [Collections.Generic.List[int]]::new()
@@ -259,7 +270,34 @@ function Write-Pdf([string]$path, $pages) {
     foreach ($o in $offsets) { [void]$sb.Append(('{0:D10} 00000 n ' -f $o) + "`n") }
     [void]$sb.Append("trailer`n<< /Size $($objects.Count + 1) /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
     [IO.File]::WriteAllBytes($path, [Text.Encoding]::ASCII.GetBytes($sb.ToString()))
-    Write-Host "$path ($($pages.Count) Seiten)"
+}
+
+if ($Hostile) {
+    $dir = Join-Path $OutDir 'hostile'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $text = "BT /F1 24 Tf 72 700 Td (Hostile page) Tj ET"
+    $catalog = '<< /Type /Catalog /Pages 2 0 R >>'
+    $font = '/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>'
+    function Get-Stream([string]$data, [string]$extra = '') { "<< /Length $($data.Length) $extra >>`nstream`n$data`nendstream" }
+    function Get-Page([string]$contents, [string]$box = '0 0 595 842', [string]$resources = $font) { "<< /Type /Page /Parent 2 0 R /MediaBox [$box] /Resources << $resources >> /Contents $contents >>" }
+
+    Write-Pdf (Join-Path $dir 'truncated.pdf') @(1..20 | ForEach-Object { @{ W = 595; H = 842; Content = $text } })
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $dir 'truncated.pdf'))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'truncated.pdf'), $bytes[0..([int]($bytes.Length * 0.6))])
+
+    Write-Objects (Join-Path $dir 'cyclic-pages.pdf') @($catalog, '<< /Type /Pages /Kids [3 0 R 2 0 R 5 0 R] /Count 3 /Parent 5 0 R >>', (Get-Page '4 0 R'), (Get-Stream $text), '<< /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 /Parent 2 0 R >>')
+    Write-Objects (Join-Path $dir 'cyclic-form.pdf') @($catalog, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', (Get-Page '4 0 R' '0 0 595 842' '/XObject << /X 5 0 R >>'), (Get-Stream '/X Do'),
+        (Get-Stream '/X Do /X Do' '/Type /XObject /Subtype /Form /BBox [0 0 595 842] /Resources << /XObject << /X 5 0 R >> >>'))
+    Write-Objects (Join-Path $dir 'false-count.pdf') @($catalog, '<< /Type /Pages /Kids [3 0 R] /Count 2000000000 >>', (Get-Page '4 0 R'), (Get-Stream $text))
+    Write-Pdf (Join-Path $dir 'huge-size.pdf') @(@{ W = 1000000000; H = 1000000000; Content = $text })
+    Write-Objects (Join-Path $dir 'bad-streams.pdf') @($catalog, '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>',
+        (Get-Page '4 0 R'), "<< /Length 999999999 >>`nstream`n$text`nendstream",
+        (Get-Page '6 0 R'), (Get-Stream 'this is no deflate data at all' '/Filter /FlateDecode'),
+        (Get-Page '8 0 R'), "<< /Length -5 /Filter [/ASCIIHexDecode /LZWDecode /DCTDecode] >>`nstream`n00FFzz>`nendstream")
+    Write-Objects (Join-Path $dir 'bad-references.pdf') @($catalog, '<< /Type /Pages /Kids [3 0 R 99 0 R 1 0 R] /Count 3 >>',
+        '<< /Type /Page /Parent 77 0 R /MediaBox 1 0 R /Resources 3 0 R /Contents [4 0 R 2 0 R 88 0 R] /Annots [1 0 R 3 0 R 99 0 R] >>', (Get-Stream $text))
+    Write-Objects (Join-Path $dir 'deep-nesting.pdf') @($catalog, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', (Get-Page '4 0 R'), (Get-Stream (('[' * 100000) + $text)), (('[' * 100000) + (']' * 100000)))
+    Write-Host "$dir (8 Dateien)"
 }
 
 if ($Oversized) {
@@ -285,7 +323,7 @@ if ($ClipboardImage) {
     Write-Host "Zwischenablage: $png im Format PNG"
 }
 
-if ($Oversized -or $ClipboardImage) { return }
+if ($Oversized -or $Hostile -or $ClipboardImage) { return }
 
 $a4 = @(595, 842); $letter = @(612, 792)
 

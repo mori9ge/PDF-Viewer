@@ -12,6 +12,7 @@ using PdfViewer.Core.IO;
 using PdfViewer.Core.Security;
 using PdfViewer.Core.Sessions;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using PdfViewer.Core.Diagnostics;
 
 namespace PdfViewer.App;
@@ -114,7 +115,7 @@ public partial class MainWindow
     /// </summary>
     internal async Task<bool> ExtractPagesToAsync(DocumentSession session, IReadOnlyList<int> indices, string target)
     {
-        if (!await MayWriteAsync(session, "Seiten extrahieren"))
+        if (!await MayWriteAsync(session, "Seiten extrahieren", opensHere: false))
         {
             return false;
         }
@@ -157,7 +158,11 @@ public partial class MainWindow
             await session.WhenFormModelsLoadedAsync();
             var options = session.ExportOptions(_settings.FlattenFormsOnSave);
             var plan = FormSavePlan.NoForms;
-            await Task.Run(() => AtomicFileWriter.Write(target, (stream, ct) => plan = DocumentSaver.Assemble(assembler, pages, options, stream, security, progress, ct), operation.Token));
+            await Task.Run(() => AtomicFileWriter.Write(
+                target,
+                (stream, ct) => plan = DocumentSaver.Assemble(assembler, pages, options, stream, security, progress, ct),
+                path => SandboxedDocument.OpenWritten(path, security.Password, pages.Count).Dispose(),
+                operation.Token));
             SetStatus($"{pages.Count} Seite(n) gespeichert: {Path.GetFileName(target)}{(security.IsEncrypted ? ", passwortgeschützt (AES-256)" : string.Empty)}{FormPlanNote(plan)}");
             return true;
         }

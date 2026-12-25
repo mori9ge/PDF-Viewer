@@ -84,6 +84,16 @@ public static class WorkerFailureText
         _ => "Beim Lesen der Datei ist der abgeschottete Leseprozess abgestürzt. Vermutlich ist sie beschädigt.",
     };
 
+    /// <summary>A file could not be written (saving, extracting, dragging, preparing a print; decision 171). Nothing was changed.</summary>
+    public static string WriteFailed(WorkerFailure failure) => (failure switch
+    {
+        WorkerFailure.StartFailed => "Der abgeschottete Prozess zum Schreiben ließ sich nicht starten. Bitte prüfen Sie, ob ein Virenschutz ihn blockiert.",
+        WorkerFailure.TimedOut => "Der abgeschottete Prozess zum Schreiben hat zu lange nicht geantwortet und wurde beendet.",
+        WorkerFailure.OutOfMemory => "Zum Zusammensetzen der Seiten reicht der Arbeitsspeicher nicht, den PDF-Viewer dafür erlaubt.",
+        WorkerFailure.InvalidResponse => "Der abgeschottete Prozess zum Schreiben hat ungültige Daten geliefert. Das Dokument ist beschädigt oder präpariert.",
+        _ => "Der abgeschottete Prozess zum Schreiben wurde unerwartet beendet. Vermutlich ist das Dokument beschädigt.",
+    }) + " Ihre Änderungen bleiben erhalten, Sie können es erneut versuchen.";
+
     public static string Detail(WorkerFailure failure) => (failure switch
     {
         WorkerFailure.StartFailed => "PDF-Dateien liest nur ein abgeschotteter Hilfsprozess. Ohne ihn zeigt PDF-Viewer nichts an.",

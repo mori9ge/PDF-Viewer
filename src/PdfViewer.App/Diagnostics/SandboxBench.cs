@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using PdfViewer.App.Viewing;
 using PdfViewer.Core;
+using PdfViewer.Core.IO;
 using PdfViewer.Core.Sandbox;
 using PdfViewer.Pdfium;
 using PdfViewer.Pdfium.Sandbox;
@@ -13,7 +14,7 @@ namespace PdfViewer.App.Diagnostics;
 /// <summary>
 /// <c>PdfViewer.exe --sandboxbench file.pdf report.txt</c> (decision 169): compares PDFium in the worker process with PDFium in
 /// this process, the way before: opening until the first tile, tiles as the view renders them (two render workers, WPF
-/// bitmap) and page texts. It must run in this program and not in a test: .NET marks its programs for hardware shadow stacks,
+/// bitmap), page texts, and saving as Ctrl+S does (decision 171). It must run in this program and not in a test: .NET marks its programs for hardware shadow stacks,
 /// the test host is not marked, and PDFium draws about 40 % slower with them.
 /// </summary>
 internal static class SandboxBench
@@ -26,7 +27,7 @@ internal static class SandboxBench
         using var report = new StreamWriter(reportPath, append: true) { AutoFlush = true };
         Open(path, sandbox: false);
         Open(path, sandbox: true); // both warm: files cached, code compiled
-        var direct = Median(7, () => Open(path, sandbox: false));
+        var directly = Median(7, () => Open(path, sandbox: false));
         var worker = Median(7, () => Open(path, sandbox: true));
         var prepared = Median(5, () =>
         {
@@ -34,7 +35,7 @@ internal static class SandboxBench
             Thread.Sleep(400);
             return Open(path, sandbox: true);
         });
-        report.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}: open + first tile {direct:F0} ms, worker {worker:F0} ms, prepared worker {prepared:F0} ms"));
+        report.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}: open + first tile {directly:F0} ms, worker {worker:F0} ms, prepared worker {prepared:F0} ms"));
 
         using var before = PdfiumDocument.Open(path);
         using var after = SandboxedDocument.Open(path);
@@ -44,7 +45,28 @@ internal static class SandboxBench
         }
 
         Compare(report, "page text", () => Texts(before), () => Texts(after));
+        using var direct = new PdfiumSources();
+        using var sandboxed = new PdfiumSources();
+        var (a, b) = (direct.Add(PdfiumDocument.Open(path), "a", path).Id, sandboxed.Add(SandboxedDocument.Open(path), "b", path).Id);
+        var target = Path.ChangeExtension(reportPath, ".saved.pdf");
+        foreach (var pages in new[] { 100, int.MaxValue }.Select(n => Math.Min(n, before.PageCount)).Distinct())
+        {
+            Compare(report, $"save {pages} pages", () => Save(direct, a, pages, target), () => Save(sandboxed, b, pages, target));
+        }
+
+        File.Delete(target);
         return 0;
+    }
+
+    /// <summary>Writing the file and showing it again (always in a worker, also before).</summary>
+    private static double Save(PdfiumSources sources, int id, int pages, string target)
+    {
+        var sw = Stopwatch.StartNew();
+        AtomicFileWriter.Write(target, (stream, ct) => new PdfiumAssembler(sources).Assemble(sources.PagesOf(id).Take(pages).ToList(), stream, null, ct));
+        using (SandboxedDocument.OpenWritten(target, null, pages))
+        {
+            return sw.Elapsed.TotalMilliseconds;
+        }
     }
 
     private static double Open(string path, bool sandbox)

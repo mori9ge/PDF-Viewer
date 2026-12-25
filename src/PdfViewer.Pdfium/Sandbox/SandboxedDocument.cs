@@ -264,34 +264,11 @@ public sealed partial class SandboxedDocument : ISourceDocument
         return true;
     }
 
-    // ---------------------------------------------------------------- writing in this process (part 2 of the sandbox)
+    // ---------------------------------------------------------------- for the writing worker (decision 171)
 
-    ImportSource ISourceDocument.OpenForImport(FormModel? model)
-    {
-        var data = Reference();
-        var opened = PdfiumDocument.TryOpenShared(data.Address, data.Length, _password, data.Dispose);
-        if (opened.Document is not { } document)
-        {
-            throw new System.IO.IOException("Das Dokument konnte zum Schreiben nicht geöffnet werden.", opened.Error);
-        }
+    IReadOnlyList<FormWidgetData>? ISourceDocument.FormWidgets => Volatile.Read(ref _widgets);
 
-        if (model is not null)
-        {
-            document.UseFormModel(model);
-        }
-
-        return new ImportSource(document, isOwner: true);
-    }
-
-    WorkingCopy ISourceDocument.OpenWorkingCopy()
-    {
-        var data = Reference();
-        PdfiumLibrary.EnsureInitialized();
-        lock (PdfiumLibrary.Sync)
-        {
-            return WorkingCopy.Load(data.Address, data.Length, _password, data);
-        }
-    }
+    SharedMemory ISourceDocument.ShareFile() => Reference();
 
     /// <summary>The file data, kept alive for whoever uses it even if this document is closed meanwhile.</summary>
     private SharedMemory Reference()

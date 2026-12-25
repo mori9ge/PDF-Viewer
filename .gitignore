@@ -484,6 +484,7 @@ $RECYCLE.BIN/
 # Generated sample PDFs (samples/New-SamplePdfs.ps1)
 samples/*.pdf
 samples/oversized/
+samples/hostile/
 
 # Test results (dotnet test --results-directory, CI)
 TestResults/

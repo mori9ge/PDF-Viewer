@@ -981,12 +981,16 @@ ungesperrt.
 ## Abschottung (PDF-Worker)
 
 PDF-Dateien liest nicht das Programm selbst, sondern ein eigener Prozess je Dokument, `PdfViewer.Worker.exe` („PDF-Viewer
-Leseprozess“ im Task-Manager; Entscheidungen 164–169). Eine präparierte Datei, die einen Fehler in PDFium ausnutzt, erreicht damit
+Leseprozess“ im Task-Manager; Entscheidungen 164–173). Eine präparierte Datei, die einen Fehler in PDFium ausnutzt, erreicht damit
 nur diesen Prozess: kein Netz, keine Dateien und keine Registry des Benutzers, keine weiteren Programme, keine Fenster, begrenzter
 Speicher. Das Programm prüft jede seiner Antworten.
 
-- **Öffnen, Anzeigen, Suchen, Markieren, Links, Inhaltsverzeichnis, Formulare ausfüllen** laufen abgeschottet. **Speichern, Extrahieren, Ziehen
-  in den Explorer und Drucken** öffnen die Datei noch im Programm selbst (Teil 2 folgt; vollständige Liste in Entscheidung 167).
+- **Öffnen, Anzeigen, Suchen, Markieren, Links, Inhaltsverzeichnis, Formulare ausfüllen** laufen abgeschottet, ebenso **Speichern, Extrahieren,
+  Einfügen, Ziehen in den Explorer und der Passwortschutz**: Jeder Schreibvorgang bekommt für seine Dauer einen eigenen Prozess, der die
+  Dateien nur lesen kann und das Ergebnis dem Programm schickt (Entscheidungen 171–173). Nur beim **Drucken** öffnet das Programm die
+  zusammengesetzte Druckdatei noch selbst.
+- **Bevor eine gespeicherte Datei die alte ersetzt,** öffnet sie ein weiterer Prozess zur Probe. Geht dabei oder beim Schreiben etwas schief,
+  bleibt die alte Datei, wie sie war, die Änderungen bleiben im Tab, und Speichern lässt sich wiederholen.
 - **Stürzt der Leseprozess ab,** hängt er oder braucht er zu viel Speicher, läuft das Programm weiter. Beim ersten Mal übernimmt ein neuer
   Prozess unbemerkt, danach zeigt der Tab die Ursache und „Neu laden“. Änderungen bleiben erhalten, andere Tabs sind nicht betroffen.
 - **Lässt sich der Leseprozess nicht starten** (Virenschutz, fehlende Datei), erscheint eine Meldung, und die Datei wird nicht geöffnet.
@@ -2188,7 +2192,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
    Tabs schließen: keiner bleibt. Direkt nach dem Programmstart ohne Datei wartet einer auf das erste Dokument.
 3. **Leseprozess beenden:** Eine Seite drehen und etwas markieren. Im Task-Manager den Leseprozess beenden: Die Ansicht läuft weiter. Den neuen
    noch einmal beenden: Der Tab zeigt „Die Anzeige des Dokuments ist abgestürzt“, andere Tabs arbeiten weiter. „Neu laden“: Das Dokument ist
-   wieder da, Drehung und Markierung auch, Strg+Z funktioniert. Strg+S fragt vorher nach.
+   wieder da, Drehung und Markierung auch, Strg+Z funktioniert. Strg+S speichert ohne Rückfrage, Strg+P fragt vorher nach.
 4. **Programm beenden:** `PdfViewer.exe` im Task-Manager über „Details“ beenden: Alle Leseprozesse verschwinden mit.
 5. **Passwort und Formular:** Eine passwortgeschützte PDF öffnen (falsches, dann richtiges Passwort). `samples/form.pdf` ausfüllen, Werte ändern,
    Strg+Z, speichern, wieder öffnen.
@@ -2197,6 +2201,16 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
 8. **Anderer Ort:** ZIP in einen Ordner entpacken, den nur ein Administrator ändern darf (z. B. `C:\Werkzeuge`), als normaler Benutzer
    starten und eine PDF öffnen; ebenso von einem Netzlaufwerk. Beides öffnet, unter `%LOCALAPPDATA%\PdfViewer\Worker` liegt dann eine Kopie.
 9. **Deinstallieren:** Danach fehlen `%LOCALAPPDATA%\Packages\pdfviewer.worker` und `%LOCALAPPDATA%\PdfViewer\Worker`.
+10. **Seiten bearbeiten und speichern:** Seiten umsortieren, löschen, drehen, eine PDF und ein Bild einfügen, speichern, Tab schließen, neu öffnen:
+    alles da. Dasselbe mit Textmarker, Strich, Textfeld und einem ausgefüllten Formular; in einem anderen PDF-Programm ansehen.
+11. **Passwort:** Schutz setzen, speichern, neu öffnen; eine geschützte PDF ändern und speichern (bleibt geschützt); Schutz entfernen.
+12. **Beim Speichern abbrechen:** Eine sehr große PDF ändern (z. B. `samples/oversized/large-file.pdf`) und speichern. Im Task-Manager den zweiten
+    Leseprozess dieses Vorgangs beenden: Meldung, die Datei auf der Platte ist unverändert, der Tab zeigt das Dokument weiter, Strg+S
+    klappt danach. Noch einmal speichern und in der Statusleiste „Abbrechen“ wählen: ebenso.
+13. **Ziehen:** Seiten aus der Seitenleiste in den Explorer und in ein E-Mail-Fenster ziehen, auch aus einer geschützten PDF.
+14. **Kaputte Dateien:** `New-SamplePdfs.ps1 -Hostile` ausführen, jede Datei aus `samples/hostile` öffnen, drehen und speichern: Datei oder
+    verständliche Meldung, das Programm läuft weiter, im Task-Manager bleibt kein Leseprozess zurück. `cyclic-form.pdf` füllt dabei die
+    Speichergrenze (bis 4 GB) und braucht rund eine halbe Minute.
 
 ## Entscheidungen
 
@@ -6776,7 +6790,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Restrisiken:** Der Prozess kann lesen, was Windows allen App-Containern erlaubt (Windows- und Programmordner), hat
        aber keinen Weg, es weiterzugeben. GDI bleibt erreichbar, weil PDFium darüber nicht eingebettete Schriften findet; eine Sperre
        (`Win32k`) änderte das Schriftbild. Die .NET-Laufzeit braucht ausführbaren Speicher, „kein dynamischer Code“ ist
-       daher nicht möglich. Bis Teil 2 öffnen Speichern, Extrahieren, Ziehen und Drucken die Datei weiterhin im Programm.
+       daher nicht möglich. Bis Teil 2 öffnen Speichern, Extrahieren, Ziehen und Drucken die Datei weiterhin im Programm (seit
+       Entscheidung 171 nur noch Drucken).
 
 165. **Worker und Protokoll (Phase W2).** Neues Projekt `src/PdfViewer.Worker` (`PdfViewer.Worker.exe`, ohne WPF, ohne weitere Pakete). Es
      bedient genau ein Dokument.
@@ -6834,7 +6849,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Werte reisen vor dem Kachelauftrag durch dieselbe Pipe; so zeigt eine Kachel genau den Stand, für den sie angefordert wurde, auch
        nach Rückgängig. Drehen, Umsortieren und Einfügen betreffen nur die Seitenliste und bleiben unverändert.
      - **Außerhalb des Workers bleibt nur die Logik auf geprüften Daten:** Textlayout, Paragrafenzeichen, Markierungen, OCR.
-     - **Ausnahmen, in denen PDFium im Programm noch eine fremde Datei öffnet** (Teil 2), jeweils nur für die Dauer des Vorgangs und aus
+     - **Ausnahmen, in denen PDFium im Programm noch eine fremde Datei öffnet** (Teil 2; seit Entscheidung 171 gilt nur noch das Drucken
+       selbst in Punkt 3), jeweils nur für die Dauer des Vorgangs und aus
        demselben gemeinsamen Speicher:
        1. Speichern und Speichern unter (auch mit und ohne Passwortschutz),
        2. Seiten extrahieren und Seiten in den Explorer ziehen,
@@ -6857,7 +6873,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Änderungen bleiben erhalten,** weil Seitenliste, Annotationen, Formularwerte und Rückgängig im Programm liegen. Der Suchindex
        wartet und macht nach „Neu laden“ weiter. Eine Seite, deren Annotationen noch unbekannt sind, lässt sich in dieser Zeit nicht
        bearbeiten; sonst gingen vorhandene Markierungen beim Speichern verloren.
-     - **Schreiben nach einem Absturz:** Bis Teil 2 öffnet das Programm die Datei zum Speichern, Extrahieren und Drucken selbst. Hat sie schon einen
+     - **Schreiben nach einem Absturz** (seit Entscheidung 171 nur noch beim Drucken): Bis Teil 2 öffnet das Programm die Datei zum Speichern, Extrahieren und Drucken selbst. Hat sie schon einen
        Worker beendet, fragt es deshalb vorher (Vorgabe „Nein“). Seiten in den Explorer ziehen geht dann nicht, weil beim Ziehen keine Frage möglich ist.
      - **Ende:** Der Worker gehört zum Dokument, nicht zum Fenster; Herausziehen und Andocken ändern an ihm nichts. Beim Schließen des
        Tabs wird er sofort beendet, mit dem Programm auch dann, wenn dieses selbst abstürzt (Job Object). Eine zweite Instanz, die nur
@@ -6906,13 +6922,76 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Verworfen:** eine Sperre im Setup oder beim Start. Sie nähme Benutzern, bei denen das Programm heute läuft, ohne Not den Zugang; sie
        bleibt möglich, falls Windows 10 später Probleme macht.
 
+171. **Schreiben im Worker (Phase X, Teil 2a).** Alles, was Seiten fremder Dateien zu einer neuen Datei zusammensetzt, läuft in einem
+     eigenen, kurzlebigen Worker: Speichern, Speichern unter, Extrahieren, Ziehen in den Explorer, das Setzen und Entfernen des
+     Passwortschutzes und das Zusammensetzen der Druckdatei.
+     - **Bestandsaufnahme.** Im Programm riefen bisher PDFium für fremde Dateien auf: `PdfiumAssembler` mit `PdfiumFlattener`,
+       `PdfiumAnnotations.Replace` und `PdfiumStreamWriter` (alle oben genannten Wege), die Prüfung in `DocumentSaver.Protect` und
+       `PdfiumPrintDocument`. Löschen, Drehen, Umsortieren und Einfügen ändern nur die Seitenliste (`PageListModel`) und brauchen erst beim
+       Schreiben PDFium; eingefügte PDFs las schon Teil 1 im Worker.
+     - **Aufteilung.** Im Programm bleiben die Entscheidungen (Formular erhalten oder einbrennen, ganze Datei oder Import), alle Dateizugriffe
+       (`AtomicFileWriter`, `AppTempFolder`) und die Verschlüsselung (Entscheidung 172). Im Worker läuft `PageAssembly`, der unveränderte
+       PDFium-Teil. Das Programm schickt je Quelle ein Lese-Handle auf den gemeinsamen Speicher, die Passwort-Bytes, Formularfelder
+       und geänderte Werte, dann die Annotationen und die Seitenliste.
+     - **Ein Worker je Vorgang, nicht der des Tabs.** Ein Dokument mit eingefügten PDFs braucht beim Schreiben alle Quellen in einem Prozess; die
+       Leseprozesse kennen je nur eine. Der eigene Prozess hält sie getrennt, und ein Absturz beim Speichern lässt die Anzeige
+       unberührt. Restrisiko: In einem Dokument aus mehreren Dateien kann eine präparierte die Seiten der anderen in der neuen Datei
+       verändern. Nach außen kommt sie auch dort nicht.
+     - **Das Ergebnis** kommt in Stücken von höchstens 64 KB durch die Pipe und geht gleich in die temporäre Datei. `OutputGuard` (Core) verlangt
+       Anfang und Ende einer PDF und eine Obergrenze (512 MB plus das Zwanzigfache der Quellen, höchstens 8 GB), damit ein übernommener
+       Worker nicht die Platte füllt. Danach öffnet `SandboxedDocument.OpenWritten` die temporäre Datei in einem weiteren Worker: gleiche
+       Seitenzahl, mit Passwort nur mit Passwort. Erst dann ersetzt sie das Ziel. Beim Speichern zeigt dieser Worker danach das
+       Dokument, die Prüfung kostet dort also nichts. Beim Ziehen wird nur bei geschützten Dokumenten so geprüft, weil das Fenster wartet.
+     - **Fehler:** kein zweiter Versuch von selbst und kein anderer Weg. Es gibt eine Meldung mit der Ursache (`WritingFailedException`), Ziel,
+       Änderungen, Rückgängig und Tab bleiben, und der Vorgang lässt sich wiederholen. „Abbrechen“ beendet den Worker sofort. Die Rückfrage
+       nach einem Absturz (Entscheidung 168) entfällt außer beim Drucken; Ziehen geht auch danach. Unbekannte Formularfelder verhindern das
+       Schreiben weiterhin, sonst gingen sie verloren.
+     - **Grenzen:** Speicher wie beim Lesen, für große Quellen bis zum Doppelten ihrer Größe mehr, weil PDFium die Seiten kopiert
+       (`WorkerMemory.LimitForWriting`). Zeit: 300 s ohne Lebenszeichen; jedes Stück und jeder Fortschritt zählt. Ziehen: 30 s insgesamt.
+     - **PDFium im Programm** bleibt für Seiten aus Bildern und die eingebaute Schrift der Textfelder. Beides sind eigene Daten. Besteht ein Dokument
+       nur aus solchen Seiten, setzt es das Programm selbst zusammen. Ein `SandboxedDocument` lässt sich im Programm gar nicht mehr öffnen; ein
+       Test durchsucht den Quelltext danach, ein anderer zählt jeden Aufruf (`PdfiumPasswords.LoadCount`). Bilder dekodiert
+       weiterhin Windows (WIC) im Programm; dieses Restrisiko besteht, begrenzt durch die Prüfung vor dem Dekodieren (Entscheidungen 108, 109).
+     - **Verworfen:** Schreiben im Leseprozess des Tabs (andere Quellen kämen zur Datei, ein Absturz träfe die Anzeige), das Ergebnis in
+       gemeinsamem Speicher (seine Größe ist vorher unbekannt), ein vorgehaltener Schreib-Worker (14 MB je Fenster für 90 ms).
+
+172. **Verschlüsselung im Programm, Prüfung im Worker (Phase X).** Die eigene AES-256-Umsetzung bleibt im Programm.
+     - **Grund:** Sie ist verwalteter Code ohne Zeigerzugriffe. Im Worker könnte eine präparierte Datei, die ihn übernommen hat, die Datei
+       unverschlüsselt oder mit anderem Schlüssel zurückgeben und bekäme ein neu gesetztes Passwort zu sehen. So sieht der Schreib-Worker nur die
+       Passwörter, mit denen seine Quellen aufgehen.
+     - **Folge:** `PdfEncryptor` liest jetzt Bytes, denen nicht zu trauen ist. Dabei gefunden und behoben: Eine Objektnummer nahe zwei Milliarden hätte
+       eine Tabelle dieser Länge erzeugt, ineinander liegende Streams quadratisch viel Speicher belegt, übergroße Zahlen eine andere
+       Ausnahme als `PdfSyntaxException` geworfen. 20.000 veränderte Dateien führen im Test nur noch zu Erfolg oder dieser Ausnahme.
+     - **Passwörter** gehen wie in Entscheidung 166 nur durch die Pipe, je Quelle unmittelbar vor dem Senden erzeugt und danach überschrieben;
+       im Worker nach dem Zusammensetzen. `ProtectionPolicy` ist unverändert.
+
+173. **Tests und Messung des Schreibens (Phase X, Teil 2a).**
+     - **Gleichwertig:** acht Fälle (ganze Datei, umsortiert mit Lesezeichen, Formular erhalten und eingebrannt, Teilmenge, geschützt, mehrere
+       Quellen mit Bild) im Worker und mit PDFium im Testprozess geschrieben: Pixel, Text, Links, Annotationen, Felder sind gleich (`SandboxWritingTests`).
+     - **Ausfälle:** Worker vorher, mitten im Schreiben beendet, angehalten, mit falschen Bytes und falschem Fortschritt, nicht startbar,
+       Ziel nicht beschreibbar, Abbruch: Original unverändert, nichts bleibt liegen, Wiederholen klappt. 50 Speichervorgänge ohne
+       übrige Prozesse, Handles oder Speicher.
+     - **Präparierte Dateien** erzeugt `New-SamplePdfs.ps1 -Hostile` (acht Stück, nicht eingecheckt). Eine, deren Inhalt sich selbst zeichnet, füllt
+       beim Speichern jede Speichergrenze; vorher hätte das das Programm getroffen.
+     - **Gemessen** wie in Entscheidung 169 (`--sandboxbench`, Debug-Build; Speichern samt Prüfung und Wiederöffnen):
+
+       | | vorher | nachher |
+       |---|---|---|
+       | 100 von 500 Seiten | 86 ms | 179 ms |
+       | 500 Seiten | 106 ms | 193 ms |
+       | eine Seite, 120 MB | 823 ms | 1079 ms |
+
+       Vorgabe: höchstens 300 ms länger. Fast alles davon ist der Start des Prozesses; ein Prozentwert wäre bei so kurzen Zeiten nicht einzuhalten.
+     - **Offen (Teil 2b):** das Drucken. PDFium zeichnet dabei Vektoren direkt auf den Drucker (Entscheidung 51), das kann ein Worker nicht.
+
 ## Bekannte Einschränkungen
 
 - Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet
   noch gemessen; Fehler, die nur dort auftreten, werden nicht behoben.
 
-- Abschottung (Entscheidungen 164–169): Speichern, Extrahieren, Ziehen in den Explorer und Drucken lesen die Datei noch im Programm selbst. Stürzt
-  PDFium dabei ab, beendet das weiterhin das Programm; hat eine Datei schon einen Leseprozess beendet, fragt es vorher. Je offenem Dokument läuft
+- Abschottung (Entscheidungen 164–173): Beim Drucken liest das Programm die Druckdatei noch selbst. Stürzt PDFium dabei ab, beendet das weiterhin
+  das Programm; hat ein Dokument schon einen Leseprozess beendet, fragt es deshalb vorher. Speichern dauert rund eine Zehntelsekunde länger, weil
+  dafür ein eigener Prozess startet. Beim Ziehen in den Explorer wartet das Fenster auf die Datei (höchstens 30 s). Je offenem Dokument läuft
   ein eigener Prozess (rund 10–20 MB eigener Speicher), auch für jede eingefügte PDF; das Öffnen dauert rund 80 ms länger, viele Dateien auf einmal
   entsprechend mehr. OCR und Bilddecoder von Windows laufen im Programm.
 

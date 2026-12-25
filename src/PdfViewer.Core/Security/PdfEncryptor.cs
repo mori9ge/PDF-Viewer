@@ -17,9 +17,17 @@ namespace PdfViewer.Core.Security;
 /// them. Anything else (a cross-reference stream as the file's table, /Prev, an existing /Encrypt, a reference to a
 /// left-out object) is refused with <see cref="PdfSyntaxException"/>: nothing is guessed, the caller writes nothing then.
 /// </para>
+/// <para>
+/// The input comes from a worker process that a malicious file may have taken over (decision 172). Whatever it holds, the only
+/// error is <see cref="PdfSyntaxException"/>, and memory and time stay in proportion to its size: object numbers are bounded, and
+/// objects may not lie inside each other.
+/// </para>
 /// </summary>
 public static class PdfEncryptor
 {
+    /// <summary>Highest object number (ISO 32000-1, Annex C): the table of the result has a line for every number up to it.</summary>
+    private const int MaxObjectNumber = 8_388_607;
+
     private sealed record PdfObject(int Number, int Generation, PdfValue Value, byte[]? Stream)
     {
         /// <summary>A structure object of the original file that the cross-reference table no longer uses.</summary>
@@ -121,6 +129,11 @@ public static class PdfEncryptor
         }
 
         var version = Encoding.Latin1.GetString(source, 5, 3);
+        if (!char.IsAsciiDigit(version[0]) || version[1] != '.' || !char.IsAsciiDigit(version[2]))
+        {
+            throw new PdfSyntaxException("Unbekannte PDF-Version.");
+        }
+
         var startxref = LastIndexOf(source, "startxref"u8);
         if (startxref < 0)
         {
@@ -154,12 +167,18 @@ public static class PdfEncryptor
             var count = parser.ReadInt();
             for (var i = 0; i < count; i++)
             {
-                var offset = long.Parse(parser.ReadWord(), CultureInfo.InvariantCulture);
+                var isOffset = long.TryParse(parser.ReadWord(), NumberStyles.None, CultureInfo.InvariantCulture, out var offset);
                 var generation = parser.ReadInt();
                 var kind = parser.ReadWord();
-                if (kind == "n" && first + i > 0)
+                var number = (long)first + i;
+                if (kind == "n" && number > 0)
                 {
-                    entries[first + i] = (offset, generation);
+                    if (!isOffset || offset >= source.Length || number > MaxObjectNumber)
+                    {
+                        throw new PdfSyntaxException("Ungültiger Eintrag in der Querverweistabelle.");
+                    }
+
+                    entries[(int)number] = (offset, generation);
                 }
                 else if (kind is not ("n" or "f"))
                 {
@@ -184,10 +203,16 @@ public static class PdfEncryptor
         }
 
         var objects = new List<PdfObject>(entries.Count);
+        long used = 0;
         foreach (var (number, (offset, generation)) in entries.OrderBy(e => e.Key))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            objects.Add(ReadObject(source, number, generation, offset, entries));
+            objects.Add(ReadObject(source, number, generation, (int)offset, entries, out var end));
+            used += end - offset;
+            if (used > source.Length)
+            {
+                throw new PdfSyntaxException("Objekte liegen ineinander."); // each would be a copy of the same bytes
+            }
         }
 
         return (WithoutLeftovers(objects, trailer), trailer, version);
@@ -222,9 +247,9 @@ public static class PdfEncryptor
         _ => false,
     };
 
-    private static PdfObject ReadObject(byte[] source, int number, int generation, long offset, Dictionary<int, (long Offset, int Generation)> entries)
+    private static PdfObject ReadObject(byte[] source, int number, int generation, int offset, Dictionary<int, (long Offset, int Generation)> entries, out int end)
     {
-        var parser = new PdfParser(source, checked((int)offset));
+        var parser = new PdfParser(source, offset);
         if (parser.ReadInt() != number || parser.ReadInt() != generation)
         {
             throw new PdfSyntaxException($"Objekt {number} steht nicht an der angegebenen Stelle.");
@@ -257,7 +282,7 @@ public static class PdfEncryptor
                 PdfRef r when entries.TryGetValue(r.Number, out var e) => ReadInteger(source, r.Number, e.Offset),
                 _ => throw new PdfSyntaxException($"Stream ohne gültige Länge in Objekt {number}."),
             };
-            if (length < 0 || p + length > source.Length)
+            if (length < 0 || length > source.Length - p)
             {
                 throw new PdfSyntaxException($"Stream-Länge außerhalb der Datei in Objekt {number}.");
             }
@@ -266,10 +291,12 @@ public static class PdfEncryptor
             parser.Position = p + length;
             parser.Expect("endstream");
             parser.Expect("endobj");
+            end = parser.Position;
             return new PdfObject(number, generation, value, data);
         }
 
         parser.Expect("endobj");
+        end = parser.Position;
         return new PdfObject(number, generation, value, null);
     }
 

@@ -285,6 +285,9 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- drag source, clipboard
 
+    /// <summary>The window and the drop target wait for a dragged file: a document that hangs its worker must not hold them for long.</summary>
+    private static readonly TimeSpan DragExportLimit = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// Whether dragged pages are offered as a file (asked when a drag starts, decision 114): unprotected documents always;
     /// protected ones only if the file can be protected without a question (owner rights, password known). Otherwise
@@ -297,10 +300,9 @@ public partial class MainWindow
             return false;
         }
 
-        if (session.HasLostWorker || session.Unavailable is not null)
+        if (session.IsFormMissing)
         {
-            // Writing opens the file in this process, and a drag cannot ask (decision 168).
-            SetStatus("Dieses Dokument hat den Leseprozess zum Absturz gebracht: Seiten daraus lassen sich nicht als Datei ziehen, nur über „Seiten extrahieren“ speichern.");
+            SetStatus("Die Formularfelder des Dokuments sind noch nicht gelesen: Seiten daraus lassen sich gerade nicht als Datei ziehen.");
             return false;
         }
 
@@ -338,9 +340,15 @@ public partial class MainWindow
             }
 
             var security = OutputSecurity.For(verdict, ProtectionPolicy.IsEncrypted(verdict) ? session.ProtectionPassword : null);
-            var path = DragExport.Create(session.Sources, pages, indices, session.FilePath, options: session.ExportOptions(_settings.FlattenFormsOnSave), security: security);
+            using var limit = new CancellationTokenSource(DragExportLimit);
+            var path = DragExport.Create(session.Sources, pages, indices, session.FilePath, options: session.ExportOptions(_settings.FlattenFormsOnSave), security: security, cancellationToken: limit.Token);
             DragExportCleanup.Register(session.Token, path);
             return path;
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("Die Seiten ließen sich nicht schnell genug als Datei bereitstellen. Bitte „Seiten extrahieren“ verwenden.");
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ObjectDisposedException)
         {

@@ -63,7 +63,7 @@ public class PasswordProtectTests
         new PdfiumAssembler(sources).Assemble(sources.PagesOf(source.Id), saved, null, CancellationToken.None);
         Assert.Contains("/XRef", System.Text.Encoding.Latin1.GetString(saved.ToArray()), StringComparison.Ordinal);
 
-        var protectedFile = DocumentSaver.Protect(saved.ToArray(), "Pässwört", 1, CancellationToken.None);
+        var protectedFile = DocumentSaver.Protect(saved.ToArray(), "Pässwört", CancellationToken.None);
 
         Assert.DoesNotContain("/XRef", System.Text.Encoding.Latin1.GetString(protectedFile), StringComparison.Ordinal);
         Assert.Equal(PdfOpenError.PasswordRequired, PdfiumDocument.TryOpen(protectedFile).Error?.Error);

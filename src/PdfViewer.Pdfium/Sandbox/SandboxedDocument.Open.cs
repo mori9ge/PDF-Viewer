@@ -94,6 +94,42 @@ public sealed partial class SandboxedDocument
         return Open(file, password, consent, Task.Run(WorkerPool.Take));
     }
 
+    /// <summary>
+    /// Opens a file this app has just written, before it takes the place of another one (decision 171): a worker of its own must
+    /// read it with exactly <paramref name="expectedPages"/> pages, and with a <paramref name="password"/> it must be encrypted and
+    /// refuse to open without one. No limits: the user has already accepted the sources. Worker threads only.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The file is not what was to be written.</exception>
+    public static SandboxedDocument OpenWritten(string path, string? password, int expectedPages)
+    {
+        var isProtected = !string.IsNullOrEmpty(password);
+        if (isProtected)
+        {
+            var open = TryOpen(path);
+            open.Document?.Dispose();
+            if (open.Error?.Error != PdfOpenError.PasswordRequired)
+            {
+                throw new InvalidOperationException(open.Document is not null
+                    ? "Prüfung fehlgeschlagen: Die verschlüsselte Datei ließ sich ohne Passwort öffnen."
+                    : $"Prüfung fehlgeschlagen: {open.Error?.Message}");
+            }
+        }
+
+        var written = TryOpen(path, password);
+        if (written.Document is not { } document)
+        {
+            throw new InvalidOperationException($"Prüfung fehlgeschlagen: Die geschriebene Datei ließ sich nicht öffnen ({written.Error?.Message}).");
+        }
+
+        if (document.PageCount == expectedPages && document.IsEncrypted == isProtected)
+        {
+            return document;
+        }
+
+        document.Dispose();
+        throw new InvalidOperationException("Prüfung fehlgeschlagen: Die geschriebene Datei enthält nicht dieselben Seiten.");
+    }
+
     /// <summary>Takes over the file and the worker: both end here if the document cannot be opened.</summary>
     private static SandboxOpenResult Open(SharedMemory file, string? password, ResourceConsent? consent, Task<WorkerConnection> starting)
     {

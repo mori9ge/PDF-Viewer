@@ -32,7 +32,7 @@ internal sealed partial class UiTest
         var source = Path.Combine(dir, "links.pdf");
         var plain = PlainCopy(File.Exists(source) ? source : _firstPdf!, out var pageCount);
         var secret = Path.Combine(folder, "vertraulich-privacy.pdf");
-        File.WriteAllBytes(secret, DocumentSaver.Protect(plain, TestPassword, pageCount, CancellationToken.None));
+        File.WriteAllBytes(secret, DocumentSaver.Protect(plain, TestPassword, CancellationToken.None));
         var store = new SettingsStore(Path.Combine(folder, "settings.json"));
 
         var window = _window.OpenNewWindow();

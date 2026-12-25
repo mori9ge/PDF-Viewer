@@ -34,7 +34,7 @@ public static class WorkerResponse
     public static WorkerError ReadError(ReadOnlySpan<byte> payload)
     {
         var reader = new WireReader(payload);
-        var error = (WorkerError)reader.Choice((int)WorkerError.Other, "error");
+        var error = (WorkerError)reader.Choice((int)WorkerError.NotWritten, "error");
         reader.End();
         return error == WorkerError.None ? throw new WireFormatException("invalid error") : error;
     }
@@ -98,6 +98,17 @@ public static class WorkerResponse
 
     /// <summary>An answer without content (a tile lies in the shared buffer, a page was loaded).</summary>
     public static void ReadEmpty(ReadOnlySpan<byte> payload) => new WireReader(payload).End();
+
+    /// <summary>Progress of an assembly from 0 to 1, in thousandths.</summary>
+    public static void WriteProgress(WireWriter writer, double value) => writer.Number((int)(Math.Clamp(double.IsFinite(value) ? value : 0, 0, 1) * 1000));
+
+    public static double ReadProgress(ReadOnlySpan<byte> payload)
+    {
+        var reader = new WireReader(payload);
+        var value = reader.Number(0, 1000, "progress") / 1000.0;
+        reader.End();
+        return value;
+    }
 
     public static bool ReadFlag(ReadOnlySpan<byte> payload)
     {
@@ -359,9 +370,12 @@ public static class WorkerResponse
     private const byte KindInk = 2;
     private const byte KindTextBox = 3;
 
-    public static void WriteAnnotations(WireWriter writer, int pageIndex, IReadOnlyList<Annotation> annotations)
+    public static void WriteAnnotations(WireWriter writer, int pageIndex, IReadOnlyList<Annotation> annotations) =>
+        WriteAnnotations(writer.Number(pageIndex), annotations);
+
+    internal static void WriteAnnotations(WireWriter writer, IReadOnlyList<Annotation> annotations)
     {
-        writer.Number(pageIndex).Number(annotations.Count);
+        writer.Number(annotations.Count);
         foreach (var annotation in annotations)
         {
             var color = annotation.Color;
@@ -407,6 +421,13 @@ public static class WorkerResponse
     {
         var reader = new WireReader(payload);
         var page = reader.Number(0, pageCount - 1, "annotation page");
+        var result = ReadAnnotations(ref reader);
+        reader.End();
+        return (page, result);
+    }
+
+    internal static List<Annotation> ReadAnnotations(ref WireReader reader)
+    {
         var count = reader.Count(WireLimits.MaxAnnotationsPerPage, 8, "annotation");
         var result = new List<Annotation>(count);
         for (var i = 0; i < count; i++)
@@ -422,8 +443,7 @@ public static class WorkerResponse
             });
         }
 
-        reader.End();
-        return (page, result);
+        return result;
     }
 
     private static HighlightAnnotation ReadHighlight(ref WireReader reader, AnnotationColor color)

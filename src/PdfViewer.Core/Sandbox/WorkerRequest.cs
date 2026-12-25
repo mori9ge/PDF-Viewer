@@ -47,6 +47,9 @@ public abstract record WorkerRequest(WorkPriority Priority)
             WorkerMessage.SetFormValues => new SetFormValuesRequest(FormCodec.ReadValues(ref reader)),
             WorkerMessage.ReleaseBuffer => new ReleaseBufferRequest(reader.LongNumber()),
             WorkerMessage.Cancel => new CancelRequest(),
+            WorkerMessage.AddSource => AddSourceRequest.ReadBody(ref reader),
+            WorkerMessage.AddAnnotations => new AddAnnotationsRequest(WorkerResponse.ReadAnnotations(ref reader)),
+            WorkerMessage.Assemble => AssembleRequest.ReadBody(ref reader),
             _ => throw new WireFormatException("unknown request"),
         };
         reader.End();
@@ -65,7 +68,7 @@ public abstract record WorkerRequest(WorkPriority Priority)
             : throw new WireFormatException("bitmap does not fit into its buffer");
     }
 
-    private static List<byte[]> ReadPasswords(ref WireReader reader)
+    private protected static List<byte[]> ReadPasswords(ref WireReader reader)
     {
         var count = reader.Count(WireLimits.MaxPasswords, 4, "password");
         var result = new List<byte[]>(count);

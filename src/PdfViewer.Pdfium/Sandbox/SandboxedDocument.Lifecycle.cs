@@ -178,7 +178,7 @@ public sealed partial class SandboxedDocument
         throw new DocumentUnavailableException(failure);
     }
 
-    private static void LogStartFailure(SandboxStartException ex) =>
+    internal static void LogStartFailure(SandboxStartException ex) =>
         AppLog.Error(LogCategory.General, $"sandbox: worker not started: {ex.Step}, 0x{ex.Code:X8}");
 
     /// <summary>A request whose priority decides how it behaves while the document is unavailable (<see cref="Run{T}"/>).</summary>

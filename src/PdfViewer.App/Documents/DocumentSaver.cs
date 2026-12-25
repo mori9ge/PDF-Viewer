@@ -17,9 +17,13 @@ namespace PdfViewer.App.Documents;
 /// the target, which then replaces it in one step (<see cref="AtomicFileWriter"/>); the saved file becomes the session's
 /// only source and the session is clean again. Only this session changes, whichever tab is active meanwhile.
 /// <para>
+/// PDFium runs only in worker processes (decision 171): one puts the pages together, another one opens the temporary file before it
+/// replaces the target and must find the same number of pages; it then shows the saved document. If either fails, the
+/// target stays as it was and nothing of the document is lost.
+/// </para>
+/// <para>
 /// PDFium writes without encryption (<c>FPDF_REMOVE_SECURITY</c>). With a password (L4c, decision 94) the assembled file
-/// is encrypted with AES-256 (<see cref="PdfEncryptor"/>) and checked before it replaces the target: PDFium must refuse it
-/// without the password and open it with the password with the same number of pages; otherwise nothing is written.
+/// is encrypted here with AES-256 (<see cref="PdfEncryptor"/>), and the check also requires that it does not open without it.
 /// </para>
 /// </summary>
 internal static class DocumentSaver
@@ -41,10 +45,24 @@ internal static class DocumentSaver
         var annotations = options.AnnotationsOf!;
         var plan = FormSavePlan.NoForms;
         var assembler = new PdfiumAssembler(session.Sources);
-        await Task.Run(() =>
+        var document = await Task.Run(() =>
         {
-            AtomicFileWriter.CleanUpLeftovers(target, TimeSpan.FromHours(1));
-            AtomicFileWriter.Write(target, (stream, ct) => plan = Assemble(assembler, pages, options, stream, security, progress, ct), cancellationToken);
+            SandboxedDocument? written = null;
+            try
+            {
+                AtomicFileWriter.CleanUpLeftovers(target, TimeSpan.FromHours(1));
+                AtomicFileWriter.Write(
+                    target,
+                    (stream, ct) => plan = Assemble(assembler, pages, options, stream, security, progress, ct),
+                    path => written = SandboxedDocument.OpenWritten(path, password, pages.Count),
+                    cancellationToken);
+                return written!;
+            }
+            catch
+            {
+                written?.Dispose(); // checked, but the target could not be replaced
+                throw;
+            }
         }, CancellationToken.None);
 
         // The saved file becomes the new source (from memory, so the file stays replaceable). Pages with annotations
@@ -52,7 +70,6 @@ internal static class DocumentSaver
         var annotated = Enumerable.Range(0, pages.Count).Where(i => annotations(pages[i]) is { Count: > 0 }).ToArray();
         var saved = await Task.Run(() =>
         {
-            var document = SandboxedDocument.Open(target, password);
             try
             {
                 foreach (var i in annotated.Where(i => i < document.PageCount))
@@ -80,7 +97,7 @@ internal static class DocumentSaver
 
     /// <summary>
     /// Assembles <paramref name="pages"/> into <paramref name="destination"/> (worker thread): directly, or for encrypted
-    /// output first into memory, then encrypted and checked (<see cref="Protect"/>), so only the encrypted file is ever
+    /// output first into memory, then encrypted (<see cref="Protect"/>), so only the encrypted file is ever
     /// written (decision 115). The plain bytes exist only in this process's memory.
     /// </summary>
     internal static FormSavePlan Assemble(PdfiumAssembler assembler, IReadOnlyList<PageRef> pages, AssembleOptions options, Stream destination, OutputSecurity security, IProgress<double>? progress, CancellationToken cancellationToken)
@@ -92,15 +109,17 @@ internal static class DocumentSaver
 
         using var plain = new MemoryStream();
         var plan = assembler.Assemble(pages, options, plain, progress, cancellationToken);
-        destination.Write(Protect(plain.ToArray(), password, pages.Count, cancellationToken));
+        destination.Write(Protect(plain.ToArray(), password, cancellationToken));
         return plan;
     }
 
     /// <summary>
-    /// Encrypts a file PDFium wrote and checks the result with PDFium (worker thread): refused without the password,
-    /// opened with it, same page count. Throws <see cref="InvalidOperationException"/> if the check fails.
+    /// Encrypts a file a worker wrote (worker thread). It happens in this process, so a worker taken over by a malicious file can
+    /// neither weaken nor skip it and never gets the new password (decision 172); <see cref="PdfEncryptor"/> reads the file with
+    /// managed code that refuses what it does not know. Whoever writes the result checks it (<see cref="SandboxedDocument.OpenWritten"/>).
     /// </summary>
-    internal static byte[] Protect(byte[] plain, string password, int expectedPages, CancellationToken cancellationToken)
+    /// <exception cref="InvalidOperationException">The file cannot be encrypted.</exception>
+    internal static byte[] Protect(byte[] plain, string password, CancellationToken cancellationToken)
     {
         using var encrypted = new MemoryStream();
         try
@@ -113,24 +132,6 @@ internal static class DocumentSaver
             throw new InvalidOperationException($"Die Datei konnte nicht verschlüsselt werden: {ex.Message}", ex);
         }
 
-        var bytes = encrypted.ToArray();
-        var withoutPassword = PdfiumDocument.TryOpen(bytes);
-        withoutPassword.Document?.Dispose();
-        if (withoutPassword.Error?.Error != PdfOpenError.PasswordRequired)
-        {
-            throw new InvalidOperationException(withoutPassword.Document is not null
-                ? "Prüfung fehlgeschlagen: Die verschlüsselte Datei ließ sich ohne Passwort öffnen."
-                : $"Prüfung fehlgeschlagen: {withoutPassword.Error?.Message}");
-        }
-
-        var withPassword = PdfiumDocument.TryOpen(bytes, password);
-        using var check = withPassword.Document
-            ?? throw new InvalidOperationException($"Prüfung fehlgeschlagen: Die verschlüsselte Datei ließ sich mit dem Passwort nicht öffnen ({withPassword.Error?.Message}).");
-        if (!check.IsEncrypted || check.PageCount != expectedPages)
-        {
-            throw new InvalidOperationException("Prüfung fehlgeschlagen: Die verschlüsselte Datei enthält nicht dieselben Seiten.");
-        }
-
-        return bytes;
+        return encrypted.ToArray();
     }
 }
