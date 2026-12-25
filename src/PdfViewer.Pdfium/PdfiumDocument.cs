@@ -106,18 +106,31 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
     /// <summary>The document has a form environment (an /AcroForm, possibly with XFA): widgets are drawn.</summary>
     public bool HasForm => _form is not null;
 
-    /// <inheritdoc cref="ISourceDocument.OpenWorkingCopy"/>
-    WorkingCopy ISourceDocument.OpenWorkingCopy()
+    /// <summary>A second, independent document on the same file data (<see cref="IAssemblySource.OpenWorkingCopy"/>); this one stays open meanwhile.</summary>
+    internal WorkingCopy OpenWorkingCopy()
     {
         lock (PdfiumLibrary.Sync)
         {
             ThrowIfDisposed();
-            return WorkingCopy.Load(_fileBuffer, _fileLength, _password, null);
+            return WorkingCopy.Of(PdfiumPasswords.LoadMemDocument(_fileBuffer, _fileLength, _password));
         }
     }
 
-    /// <summary>The document itself: it is open in this process anyway.</summary>
-    ImportSource ISourceDocument.OpenForImport(FormModel? model) => new(this, isOwner: false);
+    IReadOnlyList<FormWidgetData>? ISourceDocument.FormWidgets => Volatile.Read(ref _widgets);
+
+    private IReadOnlyList<FormWidgetData>? _widgets;
+
+    /// <summary>A copy: the worker only gets shared memory.</summary>
+    unsafe Sandbox.SharedMemory ISourceDocument.ShareFile()
+    {
+        lock (PdfiumLibrary.Sync)
+        {
+            ThrowIfDisposed();
+            var file = Sandbox.SharedMemory.Create(_fileLength);
+            Buffer.MemoryCopy((void*)_fileBuffer, (void*)file.Address, _fileLength, _fileLength);
+            return file;
+        }
+    }
 
     /// <summary>Open documents in the process (native handles not yet closed); diagnostics for leak checks.</summary>
     public static int LiveCount => Volatile.Read(ref _liveCount);
@@ -205,13 +218,6 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
     }
 
     /// <summary>
-    /// Opens a document on memory of someone else (the shared memory of a <see cref="Sandbox.SandboxedDocument"/>);
-    /// <paramref name="release"/> is called exactly once, when it is closed or if it cannot be opened. No limits: the file was
-    /// checked when the user opened it.
-    /// </summary>
-    internal static PdfOpenResult TryOpenShared(IntPtr buffer, long length, string? password, Action release) => OpenBuffer(buffer, length, password, null, release);
-
-    /// <summary>
     /// Reads <paramref name="length"/> bytes of the file into one buffer from <see cref="NativeMemory.Alloc(nuint)"/>,
     /// in chunks of at most 1 GB (no managed copy, files over 2 GB work). The caller owns the buffer.
     /// </summary>
@@ -247,7 +253,7 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
     /// Opens the document in <paramref name="buffer"/> (from <see cref="NativeMemory.Alloc(nuint)"/>), which the document
     /// takes over; on every failure the buffer is freed and an opened PDFium document closed here.
     /// </summary>
-    private static unsafe PdfOpenResult OpenBuffer(IntPtr buffer, long length, string? password, ResourceConsent? consent, Action? release = null)
+    private static unsafe PdfOpenResult OpenBuffer(IntPtr buffer, long length, string? password, ResourceConsent? consent)
     {
         PdfiumLibrary.EnsureInitialized();
         FpdfDocumentT? doc = null;
@@ -282,7 +288,7 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
 
             lock (PdfiumLibrary.Sync)
             {
-                var opened = new PdfiumDocument(doc, buffer, length, password, sizes, release);
+                var opened = new PdfiumDocument(doc, buffer, length, password, sizes);
                 (doc, ownsBuffer) = (null, false); // closed and freed by the document from now on
                 try
                 {
@@ -310,14 +316,7 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
 
             if (ownsBuffer)
             {
-                if (release is not null)
-                {
-                    release();
-                }
-                else
-                {
-                    NativeMemory.Free((void*)buffer);
-                }
+                NativeMemory.Free((void*)buffer);
             }
         }
     }
@@ -1249,6 +1248,7 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
             widgets.AddRange(ReadFormWidgets(i));
         }
 
+        Volatile.Write(ref _widgets, widgets);
         var model = FormModelBuilder.Build(sourceId, FormKind, widgets);
         UseFormModel(model);
         return model;

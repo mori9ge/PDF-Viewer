@@ -10,7 +10,7 @@ using PdfViewer.Pdfium.Sandbox;
 namespace PdfViewer.Worker;
 
 /// <summary>
-/// Works for one document (decision 165). A reader thread takes the messages of the app and sorts them by priority
+/// Works for one document (decision 165), or writes one file (<see cref="AssemblyWork"/>, decision 171). A reader thread takes the messages of the app and sorts them by priority
 /// (<see cref="PendingWork"/>); the main thread runs PDFium and writes the answers, one after another. When the pipe ends, the
 /// app has closed the document or is gone: the process ends at once, also in the middle of a PDFium call.
 /// </summary>
@@ -23,6 +23,7 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
     private readonly Dictionary<long, IntPtr> _buffers = new();
     private PdfiumDocument.Opening? _opening;
     private volatile PdfiumDocument? _document;
+    private AssemblyWork? _assembly;
 
     /// <summary>The values that apply to requests arriving from now on (reader thread only).</summary>
     private FormFieldValueStore _values = FormFieldValueStore.Empty;
@@ -136,6 +137,10 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
         {
             error = WorkerError.Canceled;
         }
+        catch (PdfAssemblyException ex)
+        {
+            error = ex.Error; // before IOException: PDFium failed, not the pipe
+        }
         catch (ArgumentOutOfRangeException)
         {
             error = WorkerError.TooLarge;
@@ -158,6 +163,8 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
             Send(writer);
         }
     }
+
+    private AssemblyWork Assembly => _document is null && _opening is null ? _assembly ??= new AssemblyWork(Send) : throw new NotSupportedException("shows a document");
 
     private PdfiumDocument Document => _document ?? throw new NotSupportedException("no document");
 
@@ -214,6 +221,15 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
                     PdfiumPasswords.Clear(open.Passwords);
                 }
 
+                break;
+            case AddSourceRequest source:
+                Assembly.Add(source);
+                break;
+            case AddAnnotationsRequest annotations:
+                Assembly.Add(annotations);
+                break;
+            case AssembleRequest assemble:
+                Assembly.Run(assemble, item.RequestId, item.Token);
                 break;
             case PageSizesRequest:
                 _document = (_opening ?? throw new NotSupportedException("no document")).Finish();

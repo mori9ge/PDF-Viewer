@@ -13,8 +13,16 @@ public static class AtomicFileWriter
 
     /// <param name="targetPath">File to create or replace.</param>
     /// <param name="write">Writes the complete content into the stream (called on the calling thread).</param>
+    /// <param name="check">Judges the finished temporary file (its path) before it replaces the target; if it throws, the target stays.</param>
     /// <param name="cancellationToken">Checked before replacing; also passed to <paramref name="write"/>.</param>
-    public static void Write(string targetPath, Action<Stream, CancellationToken> write, CancellationToken cancellationToken = default)
+    public static void Write(string targetPath, Action<Stream, CancellationToken> write, Action<string> check, CancellationToken cancellationToken) =>
+        WriteCore(targetPath, write, check, cancellationToken);
+
+    /// <inheritdoc cref="Write(string, Action{Stream, CancellationToken}, Action{string}, CancellationToken)"/>
+    public static void Write(string targetPath, Action<Stream, CancellationToken> write, CancellationToken cancellationToken = default) =>
+        WriteCore(targetPath, write, null, cancellationToken);
+
+    private static void WriteCore(string targetPath, Action<Stream, CancellationToken> write, Action<string>? check, CancellationToken cancellationToken)
     {
         var fullPath = Path.GetFullPath(targetPath);
         var directory = Path.GetDirectoryName(fullPath) ?? throw new ArgumentException("Kein Zielordner.", nameof(targetPath));
@@ -28,6 +36,8 @@ public static class AtomicFileWriter
                 stream.Flush(flushToDisk: true);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            check?.Invoke(tempPath);
             cancellationToken.ThrowIfCancellationRequested();
             ReplaceWithRetry(tempPath, fullPath, cancellationToken);
         }

@@ -5,6 +5,7 @@ using PdfViewer.Core.Links;
 using PdfViewer.Core.Rendering;
 using PdfViewer.Core.Sandbox;
 using PdfViewer.Core.Text;
+using PdfViewer.Pdfium.Sandbox;
 
 namespace PdfViewer.Pdfium;
 
@@ -78,18 +79,11 @@ public interface ISourceDocument : IDisposable
     /// <summary>Closes the pages kept open for rendering (the tab was left).</summary>
     void ReleaseOpenPages();
 
-    // Writing still happens in this process (part 2 of the sandbox, decision 167). Only the assembler calls these.
+    // For the writing worker (decision 171). Only SandboxedAssembly calls these.
 
-    /// <summary>
-    /// The document opened in this process for importing its pages. <paramref name="model"/>: the form fields, needed to flatten
-    /// edited values. The caller disposes it.
-    /// </summary>
-    internal ImportSource OpenForImport(FormModel? model);
+    /// <summary>The form fields as the worker gets them: what <see cref="ReadFormModel"/> read, or null while it has not run.</summary>
+    internal IReadOnlyList<FormWidgetData>? FormWidgets { get; }
 
-    /// <summary>
-    /// A second, independent document in this process on the same file data: the file as it is on disk, without the changes of
-    /// this session (taken-over annotations, form values). The base of a save that keeps the form fillable (decision 43). The
-    /// caller disposes it.
-    /// </summary>
-    internal WorkingCopy OpenWorkingCopy();
+    /// <summary>The bytes of the file as it was opened, kept alive also if this document is closed meanwhile. The caller disposes them.</summary>
+    internal SharedMemory ShareFile();
 }

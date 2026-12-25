@@ -1,0 +1,162 @@
+using PdfViewer.Core.Annotations;
+using PdfViewer.Core.Documents;
+using PdfViewer.Core.Forms;
+using PdfViewer.Core.Sandbox;
+using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
+
+namespace PdfViewer.Worker;
+
+/// <summary>
+/// The other job of a worker (decision 171): it shows no document but puts pages of several files together into a new one. The files
+/// are mapped read-only, the result goes back through the pipe; this process could not write a file anywhere.
+/// </summary>
+internal sealed class AssemblyWork(Action<WireWriter> send)
+{
+    private readonly Dictionary<int, IAssemblySource> _sources = new();
+    private readonly List<PageAnnotations> _annotations = new();
+
+    public void Add(AddSourceRequest request)
+    {
+        var data = SandboxNative.MapViewOfFile(checked((IntPtr)request.DocumentHandle), SandboxNative.FileMapRead, 0, 0, (nuint)request.Length);
+        if (data == IntPtr.Zero)
+        {
+            throw new InsufficientMemoryException();
+        }
+
+        SandboxNative.CloseHandle(checked((IntPtr)request.DocumentHandle));
+        var id = _sources.Count;
+        var values = FormFieldValueStore.Empty;
+        foreach (var (name, value) in request.Values)
+        {
+            values = values.Set(id, name, value);
+        }
+
+        _sources.Add(id, new MappedSource(data, request.Length, request.Passwords, request.Widgets is null ? null : FormModelBuilder.Build(id, request.FormKind, request.Widgets), values));
+    }
+
+    public void Add(AddAnnotationsRequest request) => _annotations.Add(PageAnnotations.Create(request.Items));
+
+    public void Run(AssembleRequest request, int requestId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var pages = request.Pages.Select(p => new PageRef(p.Source, p.Page, p.Rotation)).ToArray();
+            var annotations = request.Pages.Select(p => p.Annotations < 0 ? null : _annotations[p.Annotations]).ToArray();
+            using var output = new OutputPipe(requestId, send);
+            PageAssembly.Run(_sources, pages, annotations, request.BaseSource < 0 ? null : request.BaseSource, request.FlattenForms, output, new ProgressPipe(requestId, send), cancellationToken);
+            output.Flush();
+        }
+        finally
+        {
+            foreach (var source in _sources.Values.Cast<MappedSource>())
+            {
+                PdfiumPasswords.Clear(source.Passwords);
+            }
+        }
+    }
+
+    /// <summary>A file of the user, opened when it is needed.</summary>
+    private sealed class MappedSource(IntPtr data, long length, IReadOnlyList<byte[]> passwords, FormModel? model, FormFieldValueStore values) : IAssemblySource
+    {
+        public IReadOnlyList<byte[]> Passwords => passwords;
+
+        public FormModel? Model => model;
+
+        public FormFieldValueStore Values => values;
+
+        public ImportSource OpenForImport()
+        {
+            var document = (PdfiumDocument.Opening.Load(data, length, passwords, out _)
+                ?? throw new PdfAssemblyException(WorkerError.SourceUnreadable, "source not opened")).Finish();
+            if (model is not null)
+            {
+                document.UseFormModel(model);
+            }
+
+            return new ImportSource(document, isOwner: true);
+        }
+
+        public WorkingCopy OpenWorkingCopy()
+        {
+            lock (PdfiumLibrary.Sync)
+            {
+                return WorkingCopy.Of(PdfiumPasswords.LoadMemDocument(data, length, passwords));
+            }
+        }
+    }
+
+    /// <summary>At most a hundred messages, however many steps there are.</summary>
+    private sealed class ProgressPipe(int requestId, Action<WireWriter> send) : IProgress<double>
+    {
+        private double _last = -1;
+
+        public void Report(double value)
+        {
+            if (value - _last < 0.01)
+            {
+                return;
+            }
+
+            _last = value;
+            using var writer = new WireWriter(WorkerMessage.Progress, requestId);
+            WorkerResponse.WriteProgress(writer, value);
+            send(writer);
+        }
+    }
+
+    /// <summary>Collects what PDFium writes, often a few bytes at a time, into messages of <see cref="WireLimits.MaxOutputChunk"/>.</summary>
+    private sealed class OutputPipe(int requestId, Action<WireWriter> send) : Stream
+    {
+        private readonly byte[] _buffer = new byte[WireLimits.MaxOutputChunk];
+        private int _filled;
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            while (!buffer.IsEmpty)
+            {
+                var count = Math.Min(buffer.Length, _buffer.Length - _filled);
+                buffer[..count].CopyTo(_buffer.AsSpan(_filled));
+                _filled += count;
+                buffer = buffer[count..];
+                if (_filled == _buffer.Length)
+                {
+                    Flush();
+                }
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Flush()
+        {
+            if (_filled > 0)
+            {
+                using var writer = new WireWriter(WorkerMessage.Output, requestId, capacity: _filled);
+                _buffer.AsSpan(0, _filled).CopyTo(writer.Grow(_filled));
+                send(writer);
+                _filled = 0;
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+}

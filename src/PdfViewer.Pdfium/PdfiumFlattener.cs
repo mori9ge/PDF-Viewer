@@ -36,7 +36,7 @@ internal static class PdfiumFlattener
                 var index = pageIndex;
                 if (fpdf_ppo.FPDF_ImportPagesByIndex(scratch, document, ref index, 1, 0) == 0)
                 {
-                    throw new IOException($"Seite {pageIndex + 1}: Formularfelder konnten nicht eingebrannt werden.");
+                    throw new PdfAssemblyException(Core.Sandbox.WorkerError.PagesNotCopied, $"Seite {pageIndex + 1}: Formularfelder konnten nicht eingebrannt werden.");
                 }
 
                 var copy = fpdfview.FPDF_LoadPage(scratch, 0);
@@ -66,7 +66,7 @@ internal static class PdfiumFlattener
                     fpdf_edit.FPDFPageInsertObject(page, fpdf_ppo.FPDF_NewFormObjectFromXObject(xobject));
                     if (fpdf_edit.FPDFPageGenerateContent(page) == 0)
                     {
-                        throw new IOException($"Seite {pageIndex + 1}: Seiteninhalt konnte nicht geschrieben werden.");
+                        throw new PdfAssemblyException(Core.Sandbox.WorkerError.PagesNotCopied, $"Seite {pageIndex + 1}: Seiteninhalt konnte nicht geschrieben werden.");
                     }
 
                     RemoveAnnotations(page, widgets: true);

@@ -8,7 +8,7 @@ namespace PdfViewer.App;
 
 /// <summary>
 /// A document whose PDF worker is gone (decision 168): the view shows why, with "Neu laden". Other tabs go on, nothing the user
-/// changed is lost. Before such a document is written the user is asked, because writing still opens it in this process.
+/// changed is lost. Before such a document is printed the user is asked, because printing still opens its pages in this process.
 /// </summary>
 public partial class MainWindow
 {
@@ -93,10 +93,11 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Whether <paramref name="what"/> (save, extract, print) may open the document in this process. Asks if it has ended a worker
-    /// before; refuses while its form fields are unknown, because they would be lost.
+    /// Whether the document can be written now for <paramref name="what"/> (save, extract, print). Refuses while its form fields are
+    /// unknown, because they would be lost. Writing itself runs in a worker of its own (decision 171) and needs no question; what
+    /// <paramref name="opensHere"/> (printing, until its rendering moves to a worker as well) asks if the document has ended a worker before.
     /// </summary>
-    private async Task<bool> MayWriteAsync(DocumentSession session, string what)
+    private async Task<bool> MayWriteAsync(DocumentSession session, string what, bool opensHere)
     {
         if (!session.HasLostWorker && session.Unavailable is null)
         {
@@ -110,7 +111,7 @@ public partial class MainWindow
             return false;
         }
 
-        if (Confirm($"{what} trotzdem versuchen?", "Dieses Dokument hat den abgeschotteten Leseprozess schon einmal beendet. Zum Schreiben öffnet es das Programm selbst: Stürzt es dabei ab, gehen ungespeicherte Änderungen in allen Tabs verloren.\n\n"
+        if (!opensHere || Confirm($"{what} trotzdem versuchen?", "Dieses Dokument hat den abgeschotteten Leseprozess schon einmal beendet. Zum Drucken öffnet es das Programm selbst: Stürzt es dabei ab, gehen ungespeicherte Änderungen in allen Tabs verloren.\n\n"
             + "Speichern Sie andere Dokumente am besten vorher.\n\nTrotzdem fortfahren?"))
         {
             return true;

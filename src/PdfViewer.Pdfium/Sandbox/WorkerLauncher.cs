@@ -20,10 +20,11 @@ internal static class WorkerLauncher
 
     /// <exception cref="SandboxStartException">The worker could not be started; nothing runs without restrictions instead.</exception>
     /// <param name="lessPrivileged">As LPAC, else in the ordinary app container.</param>
-    public static SandboxedProcess Start(bool lessPrivileged)
+    /// <param name="memoryLimit">Most private memory; null: the usual limit of a document (<see cref="WorkerMemory.LimitFor"/>).</param>
+    public static SandboxedProcess Start(bool lessPrivileged, long? memoryLimit = null)
     {
         var folder = WorkerFiles.Prepare(ProgramFolder, AppContainer.Sid);
-        var info = new SandboxStartInfo(Path.Combine(folder, WorkerFiles.ExeName), string.Empty, WorkerMemory.LimitFor(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes))
+        var info = new SandboxStartInfo(Path.Combine(folder, WorkerFiles.ExeName), string.Empty, memoryLimit ?? WorkerMemory.LimitFor(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes))
         {
             LessPrivileged = lessPrivileged,
             Environment = new Dictionary<string, string>

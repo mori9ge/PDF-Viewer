@@ -27,6 +27,7 @@ internal sealed class WorkerConnection : IDisposable
     private readonly Timer _timer;
     private int _nextId;
     private bool _disposed;
+    private bool _receiving;
     private WorkerFailure? _failure;
 
     private WorkerConnection(SandboxedProcess process)
@@ -46,6 +47,12 @@ internal sealed class WorkerConnection : IDisposable
 
     /// <summary>Annotations of a page, in the order the worker loads pages; on the reader thread, before the answer they belong to.</summary>
     public AnswerReader<bool>? AnnotationsRead { get; set; }
+
+    /// <summary>
+    /// Parts and progress of a file a writing worker puts together (decision 171), on the reader thread, before the answer. What it
+    /// returns becomes the error of the request. Null: the worker may not send any.
+    /// </summary>
+    public Func<WireFrame, Exception?>? OutputReceived { get; set; }
 
     /// <summary>What the worker was told last (form model and values); guarded by the write lock, see <see cref="Request{T}"/>.</summary>
     public object? SentState { get; set; }
@@ -67,26 +74,27 @@ internal sealed class WorkerConnection : IDisposable
 
     /// <summary>Starts a worker; returns once it runs with PDFium loaded.</summary>
     /// <exception cref="SandboxStartException">It could not be started with its restrictions.</exception>
-    public static WorkerConnection Start()
+    /// <param name="memoryLimit">See <see cref="WorkerLauncher.Start"/>.</param>
+    public static WorkerConnection Start(long? memoryLimit = null)
     {
         var lessPrivileged = WorkerLauncher.IsLessPrivileged;
         try
         {
-            return Start(lessPrivileged);
+            return Start(lessPrivileged, memoryLimit);
         }
         catch (SandboxStartException ex) when (lessPrivileged && ex.Step == StepWorkerEnded && ex.Code is not (WorkerExit.NoPdfium or WorkerExit.BadRequest))
         {
             // This Windows does not run it as LPAC: the ordinary app container, also without network and files of the user
             // (decision 166). No document was involved yet, so no file can cause this.
-            var connection = Start(lessPrivileged: false);
+            var connection = Start(lessPrivileged: false, memoryLimit);
             WorkerLauncher.UseAppContainer();
             return connection;
         }
     }
 
-    private static WorkerConnection Start(bool lessPrivileged)
+    private static WorkerConnection Start(bool lessPrivileged, long? memoryLimit)
     {
-        var connection = new WorkerConnection(WorkerLauncher.Start(lessPrivileged));
+        var connection = new WorkerConnection(WorkerLauncher.Start(lessPrivileged, memoryLimit));
         try
         {
             connection._ready.Task.GetAwaiter().GetResult();
@@ -267,6 +275,9 @@ internal sealed class WorkerConnection : IDisposable
             case WorkerMessage.AnnotationsRead when AnnotationsRead is { } handler:
                 handler(frame.Payload);
                 break;
+            case WorkerMessage.Progress or WorkerMessage.Output when OutputReceived is { } receive:
+                Receive(frame, receive);
+                break;
             case WorkerMessage.Done or WorkerMessage.Failed:
                 PendingRequest? pending;
                 lock (_gate)
@@ -287,6 +298,33 @@ internal sealed class WorkerConnection : IDisposable
                 break;
             default:
                 throw new WireFormatException("unexpected message");
+        }
+    }
+
+    /// <summary>Hands on a part of a file. While it is being written (a slow drive) the worker waits for this process, not the other way round.</summary>
+    private void Receive(WireFrame frame, Func<WireFrame, Exception?> receive)
+    {
+        PendingRequest? pending;
+        lock (_gate)
+        {
+            if (!_pending.TryGetValue(frame.RequestId, out pending))
+            {
+                throw new WireFormatException("output of an unknown request");
+            }
+
+            _receiving = true;
+        }
+
+        var error = receive(frame);
+        lock (_gate)
+        {
+            _receiving = false;
+            _watchdog.OnProgress(_clock.Elapsed);
+        }
+
+        if (error is not null)
+        {
+            pending.Fail(error);
         }
     }
 
@@ -315,7 +353,7 @@ internal sealed class WorkerConnection : IDisposable
         bool expired;
         lock (_gate)
         {
-            if (_disposed || _failure is not null)
+            if (_disposed || _failure is not null || _receiving)
             {
                 return;
             }

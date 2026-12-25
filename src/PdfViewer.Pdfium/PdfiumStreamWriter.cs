@@ -55,7 +55,7 @@ internal static class PdfiumStreamWriter
 
         if (!ok)
         {
-            throw new IOException("PDFium konnte das Dokument nicht speichern.");
+            throw new PdfAssemblyException(Core.Sandbox.WorkerError.NotWritten, "PDFium konnte das Dokument nicht speichern.");
         }
     }
 

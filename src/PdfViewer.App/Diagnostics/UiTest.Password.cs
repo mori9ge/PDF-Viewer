@@ -36,7 +36,7 @@ internal sealed partial class UiTest
 
         var plain = PlainCopy(source, out var pageCount);
         var protectedPath = Path.Combine(folder, "geschuetzt.pdf");
-        File.WriteAllBytes(protectedPath, DocumentSaver.Protect(plain, TestPassword, pageCount, CancellationToken.None));
+        File.WriteAllBytes(protectedPath, DocumentSaver.Protect(plain, TestPassword, CancellationToken.None));
         var ownerPath = Path.Combine(folder, "besitzer.pdf");
         using (var target = new MemoryStream())
         {

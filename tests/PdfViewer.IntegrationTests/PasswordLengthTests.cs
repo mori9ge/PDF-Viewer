@@ -33,7 +33,7 @@ public class PasswordLengthTests
         var original = LinkPdf.Create();
 
         // Before decision 131 the check in Protect gave PDFium the unprepared password and refused the file.
-        var protectedFile = DocumentSaver.Protect(original, password, PageCount(original), CancellationToken.None);
+        var protectedFile = DocumentSaver.Protect(original, password, CancellationToken.None);
 
         Assert.True(Opens(protectedFile, password));
         Assert.True(Opens(protectedFile, PasswordRules.Prepare(password)));
@@ -48,7 +48,7 @@ public class PasswordLengthTests
         var original = LinkPdf.Create();
         var password = new string('x', length);
 
-        var protectedFile = DocumentSaver.Protect(original, password, PageCount(original), CancellationToken.None);
+        var protectedFile = DocumentSaver.Protect(original, password, CancellationToken.None);
 
         Assert.True(Opens(protectedFile, password));
         Assert.False(Opens(protectedFile, password[..^1])); // nothing cut: one character less is wrong
@@ -60,7 +60,7 @@ public class PasswordLengthTests
         var original = LinkPdf.Create();
         var password = new string('ä', 64); // 64 characters, 128 bytes
 
-        var refused = Assert.Throws<PasswordTooLongException>(() => DocumentSaver.Protect(original, password, PageCount(original), CancellationToken.None));
+        var refused = Assert.Throws<PasswordTooLongException>(() => DocumentSaver.Protect(original, password, CancellationToken.None));
 
         Assert.Equal(128, refused.ByteCount);
         Assert.Contains("höchstens 127 Bytes", refused.Message, StringComparison.Ordinal);

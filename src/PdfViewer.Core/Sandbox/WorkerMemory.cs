@@ -14,6 +14,16 @@ public static class WorkerMemory
 
     public static long LimitFor(long physicalBytes) => Math.Clamp(physicalBytes / 2, Minimum, Maximum);
 
+    /// <summary>
+    /// The limit of a writing worker (decision 171): PDFium holds copies of the pages it puts together, about as large as the
+    /// sources, so large files get more, but never more than the computer has.
+    /// </summary>
+    public static long LimitForWriting(long physicalBytes, long sourceBytes)
+    {
+        var usual = LimitFor(physicalBytes);
+        return Math.Max(usual, Math.Min(physicalBytes, usual + (2 * Math.Clamp(sourceBytes, 0, long.MaxValue / 4))));
+    }
+
     /// <summary>A worker that ended after using this much of its limit ran out of memory.</summary>
     public static bool LooksExhausted(long peakBytes, long limitBytes) => limitBytes > 0 && peakBytes >= limitBytes / 10 * 9;
 }

@@ -20,7 +20,7 @@ public static class WorkerPool
         {
             if (!_stopped)
             {
-                _waiting ??= Task.Run(WorkerConnection.Start);
+                _waiting ??= Task.Run(static () => WorkerConnection.Start());
             }
         }
     }

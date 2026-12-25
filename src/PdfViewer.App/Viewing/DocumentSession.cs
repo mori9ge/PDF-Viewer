@@ -96,8 +96,8 @@ public sealed class DocumentSession : DocumentSessionBase
     public WorkerFailure? Unavailable => SandboxedSources.Select(d => d.Unavailable).FirstOrDefault(f => f is not null);
 
     /// <summary>
-    /// The document has already ended a worker. Whatever writes it opens it in this process (part 2 of the sandbox is still to come),
-    /// so the user is asked first.
+    /// The document has already ended a worker. Printing still opens its pages in this process (decision 171), so the user is asked
+    /// first; saving, extracting and dragging run in a worker of their own.
     /// </summary>
     public bool HasLostWorker => SandboxedSources.Any(d => d.FailureCount > 0);
 

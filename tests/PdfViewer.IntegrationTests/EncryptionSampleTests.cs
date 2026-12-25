@@ -53,7 +53,7 @@ public class EncryptionSampleTests
             var manifest = new StringBuilder();
             foreach (var (file, password) in Samples)
             {
-                var encrypted = DocumentSaver.Protect(CreatePlainPdf(file), password, 2, CancellationToken.None);
+                var encrypted = DocumentSaver.Protect(CreatePlainPdf(file), password, CancellationToken.None);
                 var path = Path.Combine(folder, file);
                 File.WriteAllBytes(path, encrypted);
                 manifest.Append(file).Append('\t').Append(password).Append('\n');

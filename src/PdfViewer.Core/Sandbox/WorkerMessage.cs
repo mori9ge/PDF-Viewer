@@ -17,12 +17,17 @@ public enum WorkerMessage : byte
     VerifyOwner = 9,
     Annotations = 10,
 
+    /// <summary>Puts pages of the sources together into a new file (a writing worker, decision 171).</summary>
+    Assemble = 11,
+
     // App to worker, without an answer.
     ReleasePages = 20,
     SetFormModel = 21,
     SetFormValues = 22,
     ReleaseBuffer = 23,
     Cancel = 24,
+    AddSource = 25,
+    AddAnnotations = 26,
 
     // Worker to app.
     /// <summary>First message: the worker runs and PDFium is loaded.</summary>
@@ -36,6 +41,12 @@ public enum WorkerMessage : byte
 
     /// <summary>Annotations the viewer took over from a page that was loaded for the first time (sent before the answer).</summary>
     AnnotationsRead = 43,
+
+    /// <summary>How far an assembly is; also the sign that the worker is alive.</summary>
+    Progress = 44,
+
+    /// <summary>The next bytes of the assembled file (sent before the answer).</summary>
+    Output = 45,
 
     /// <summary>
     /// Never sent as a message: <see cref="WireFrame.Read"/> reports it when plain text comes instead. The worker's error output is
@@ -58,6 +69,15 @@ public enum WorkerError : byte
 
     /// <summary>Any other error of this request; the worker goes on.</summary>
     Other = 4,
+
+    /// <summary>Assembling: a source cannot be opened.</summary>
+    SourceUnreadable = 5,
+
+    /// <summary>Assembling: PDFium could not copy, order or change pages.</summary>
+    PagesNotCopied = 6,
+
+    /// <summary>Assembling: PDFium could not write the file.</summary>
+    NotWritten = 7,
 }
 
 /// <summary>What the worker does first (lower first, decision 165): the tiles in view before everything else.</summary>

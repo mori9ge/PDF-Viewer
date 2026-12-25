@@ -17,6 +17,14 @@ internal static class PdfiumPasswords
     /// <summary>FPDF_ERR_PASSWORD: the document needs a (different) password.</summary>
     private const ulong ErrorPassword = 4;
 
+    private static int _loadCount;
+
+    /// <summary>
+    /// How often this process has handed the bytes of a document to PDFium, whatever for (every way leads through here, except the
+    /// print file). Tests: files of the user never do (decision 171).
+    /// </summary>
+    internal static int LoadCount => Volatile.Read(ref _loadCount);
+
     /// <summary>
     /// The opened document, or null (then <c>FPDF_GetLastError</c> tells why, as after a single attempt). Without a password
     /// (null or empty) PDFium is called once without one. Caller holds <see cref="PdfiumLibrary.Sync"/>.
@@ -25,6 +33,7 @@ internal static class PdfiumPasswords
     {
         if (string.IsNullOrEmpty(password))
         {
+            Interlocked.Increment(ref _loadCount);
             return Wrap(NativeMethods.FPDFLoadMemDocument64(buffer, (nuint)length, IntPtr.Zero));
         }
 
@@ -79,6 +88,7 @@ internal static class PdfiumPasswords
 
     private static unsafe IntPtr Load(IntPtr buffer, long length, byte[] password)
     {
+        Interlocked.Increment(ref _loadCount);
         var size = (nuint)password.Length + 1;
         var native = (byte*)NativeMemory.Alloc(size);
         try

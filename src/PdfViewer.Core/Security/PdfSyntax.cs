@@ -198,7 +198,9 @@ public sealed class PdfParser
                     var second = ReadWord();
                     if (IsUnsignedInt(second) && ReadWord() == "R")
                     {
-                        return new PdfRef(int.Parse(word, CultureInfo.InvariantCulture), int.Parse(second, CultureInfo.InvariantCulture));
+                        return int.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && int.TryParse(second, NumberStyles.None, CultureInfo.InvariantCulture, out var generation)
+                            ? new PdfRef(number, generation)
+                            : throw new PdfSyntaxException($"Ungültiger Verweis (Position {Position}).");
                     }
 
                     Position = saved;

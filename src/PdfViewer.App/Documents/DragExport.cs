@@ -6,6 +6,7 @@ using PdfViewer.Core.Documents;
 using PdfViewer.Core.IO;
 using PdfViewer.Core.Security;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using PdfViewer.Core.Diagnostics;
 
 namespace PdfViewer.App.Documents;
@@ -38,8 +39,9 @@ internal static class DragExport
     /// <param name="annotationsOf">Annotations of the pages as shown (highlights, ink, text boxes); null keeps those of the sources.</param>
     /// <param name="options">Annotations and form values as shown (decision 43: forms stay fillable if the export holds the whole form, else they are flattened); replaces <paramref name="annotationsOf"/>.</param>
     /// <param name="security">Encryption of the file (null: none; protected documents pass their decision, decision 114).</param>
+    /// <param name="cancellationToken">Ends a worker that takes too long: the drop target and the window wait for the file.</param>
     /// <returns>Full path of the created PDF.</returns>
-    public static string Create(PdfiumSources sources, IReadOnlyList<PageRef> pages, IReadOnlyCollection<int> displayIndices, string documentName, AppTempFolder? temp = null, Func<PageRef, PageAnnotations?>? annotationsOf = null, AssembleOptions? options = null, OutputSecurity? security = null)
+    public static string Create(PdfiumSources sources, IReadOnlyList<PageRef> pages, IReadOnlyCollection<int> displayIndices, string documentName, AppTempFolder? temp = null, Func<PageRef, PageAnnotations?>? annotationsOf = null, AssembleOptions? options = null, OutputSecurity? security = null, CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
         security ??= OutputSecurity.NotProtected;
@@ -49,8 +51,16 @@ internal static class DragExport
         var path = Path.Combine(folder, PageRangeFormatter.ExportFileName(baseName, displayIndices.Select(i => i + 1).ToList()));
         try
         {
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-            DocumentSaver.Assemble(new PdfiumAssembler(sources), pages, options ?? new AssembleOptions(annotationsOf), stream, security, null, CancellationToken.None);
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            {
+                DocumentSaver.Assemble(new PdfiumAssembler(sources), pages, options ?? new AssembleOptions(annotationsOf), stream, security, null, cancellationToken);
+            }
+
+            if (security.Password is { } password)
+            {
+                // Protected content must be protected; the check costs two more workers, so only here (the window waits).
+                SandboxedDocument.OpenWritten(path, password, pages.Count).Dispose();
+            }
         }
         catch
         {
