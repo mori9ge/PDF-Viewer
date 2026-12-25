@@ -351,7 +351,10 @@ public sealed partial class PrintJobTests
 
         static (int Workers, int Memory) Count() => (SandboxedDocument.WorkerCount, SharedMemory.LiveCount);
 
-        static string[] Files() => Directory.Exists(Core.IO.AppTempFolder.Default.Root) ? Directory.GetFileSystemEntries(Core.IO.AppTempFolder.Default.Root) : Array.Empty<string>();
+        // Without the folders other parts of the app make: another test process may be at work.
+        static string[] Files() => Directory.Exists(Core.IO.AppTempFolder.Default.Root)
+            ? Directory.GetFileSystemEntries(Core.IO.AppTempFolder.Default.Root).Where(f => !Path.GetFileName(f).StartsWith("drag", StringComparison.Ordinal) && !Path.GetFileName(f).StartsWith("clipboard", StringComparison.Ordinal)).ToArray()
+            : Array.Empty<string>();
 
         static (int Handles, int Gdi) Measure()
         {

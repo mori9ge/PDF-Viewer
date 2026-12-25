@@ -44,6 +44,7 @@ internal sealed class SandboxedPrint : IDisposable
     private readonly WorkerConnection _connection;
     private readonly CancellationToken _cancellation;
     private readonly CancellationTokenRegistration _ending;
+    private readonly RecordingBuffer _buffer = new();
 
     private SandboxedPrint(WorkerConnection connection, CancellationToken cancellation)
     {
@@ -108,13 +109,13 @@ internal sealed class SandboxedPrint : IDisposable
 
     /// <summary>
     /// A page as vectors, checked completely; null if it cannot be drawn that way (decision 174: something the app does not accept, a dash
-    /// pattern Windows has no pen for, too large). Then the same worker renders it (<see cref="RenderBand"/>).
+    /// pattern Windows has no pen for, too large). Then the same worker renders it (<see cref="RenderBand"/>). Valid until the next call.
     /// </summary>
     /// <exception cref="PrintingFailedException">The worker is gone or cannot draw the page.</exception>
     public PageRecording? RecordPage(int page, PrintTarget target, bool annotations)
     {
         var limit = PageRecording.LimitFor(target.SurfaceWidth, target.SurfaceHeight);
-        var buffer = new RecordingBuffer(limit);
+        _buffer.Begin(limit);
         _connection.OutputReceived = received =>
         {
             var frame = ForgeForTests?.Invoke(received) ?? received;
@@ -123,7 +124,7 @@ internal sealed class SandboxedPrint : IDisposable
                 throw new WireFormatException("unexpected progress");
             }
 
-            buffer.Add(frame.Payload); // a violation ends the worker
+            _buffer.Add(frame.Payload); // a violation ends the worker
             return null;
         };
         try
@@ -131,7 +132,7 @@ internal sealed class SandboxedPrint : IDisposable
             return Ask(() => _connection.Request(new PrintPageRequest(page, target, annotations, limit), payload =>
             {
                 WorkerResponse.ReadEmpty(payload);
-                return PageRecording.Read(buffer.ToArray(), target.SurfaceWidth, target.SurfaceHeight);
+                return PageRecording.Read(_buffer.Content, target.SurfaceWidth, target.SurfaceHeight);
             }, _cancellation));
         }
         catch (PrintingFailedException ex) when (ex.InnerException is WorkerRequestException { Error: WorkerError.NotPrintable or WorkerError.TooLarge })

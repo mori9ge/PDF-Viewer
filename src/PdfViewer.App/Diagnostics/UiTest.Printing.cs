@@ -90,6 +90,7 @@ internal sealed partial class UiTest
         var job = _window.PrintForTest(settings, caps);
         var scrolls = 0;
         // How long the user interface is busy at a stretch: every piece of work of its thread while the job runs.
+        var (pauses, full) = (GC.GetTotalPauseDuration(), GC.CollectionCount(2));
         var (busy, work, operations) = (new Stopwatch(), new List<(double Milliseconds, long At)>(), 0);
         void Started(object? sender, System.Windows.Threading.DispatcherHookEventArgs e) => busy.Restart();
         void Completed(object? sender, System.Windows.Threading.DispatcherHookEventArgs e) 
@@ -129,7 +130,7 @@ internal sealed partial class UiTest
 
         Log($"print job: 12 pages to {printer} in {sw.ElapsedMilliseconds} ms, {scrolls} scroll steps meanwhile, max OnRender {Session.Perf.MaxFrameMilliseconds:F2} ms, result {pages} pages, error \"{_window.LastPrintError}\", print workers {Pdfium.Sandbox.SandboxedDocument.WorkerCount - 1} (expected 0)");
 
-        Log($"print job: work of the user interface thread over 8 ms, {operations} operations: {string.Join(", ", work.Select(w => $"{w.Milliseconds:F0} ms at {w.At} ms"))}");
+        Log($"print job: work of the user interface thread over 8 ms, {operations} operations: {string.Join(", ", work.Select(w => $"{w.Milliseconds:F0} ms at {w.At} ms"))}; garbage collection paused {(GC.GetTotalPauseDuration() - pauses).TotalMilliseconds:F0} ms, {GC.CollectionCount(2) - full} full");
 
         // Cancel right away: nothing complete arrives, the print worker is gone.
         var canceledFile = System.IO.Path.Combine(_outDir, "print-canceled.pdf");

@@ -91,7 +91,8 @@ public sealed class SandboxPrintTests
     public void A_page_is_collected_up_to_its_limit()
     {
         var data = Enumerable.Range(0, 700_000).Select(i => (byte)(i * 7)).ToArray();
-        var buffer = new RecordingBuffer(data.Length);
+        var buffer = new RecordingBuffer();
+        buffer.Begin(data.Length);
         foreach (var part in data.Chunk(WireLimits.MaxOutputChunk))
         {
             buffer.Add(part);
@@ -99,9 +100,15 @@ public sealed class SandboxPrintTests
 
         Assert.Throws<WireFormatException>(() => buffer.Add(new byte[1]));
         Assert.Throws<WireFormatException>(() => buffer.Add(ReadOnlySpan<byte>.Empty));
-        Assert.Equal(data, buffer.ToArray());
-        Assert.Empty(new RecordingBuffer(10).ToArray());
-        Assert.Throws<WireFormatException>(() => new RecordingBuffer(10).Add(new byte[11]));
+        Assert.Equal(data, buffer.Content.ToArray());
+
+        // The next page: nothing of the one before, and its own limit.
+        buffer.Begin(10);
+        Assert.True(buffer.Content.IsEmpty);
+        Assert.Throws<WireFormatException>(() => buffer.Add(new byte[11]));
+        buffer.Add(new byte[] { 1, 2 });
+        Assert.Equal(new byte[] { 1, 2 }, buffer.Content.ToArray());
+        Assert.Throws<WireFormatException>(() => new RecordingBuffer().Add(new byte[1]));
     }
 
     [Fact]

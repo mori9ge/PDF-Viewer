@@ -7097,8 +7097,11 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        | Zusammensetzen | 140–170 ms | 115–130 ms | – |
 
        Fast die ganze Zeit braucht der Druckertreiber.
-     - **UI-Thread:** Während des Drucks dauert keine Arbeit länger als 12 ms (Vorgabe 16 ms), „Abbrechen“ 1 ms. Danach schließt WPF das Fortschrittsfenster;
-       das belegt den Thread einmal 110–180 ms, vorher ebenso (145 ms). Das Beenden des Workers hat daran 2 ms Anteil.
+     - **UI-Thread:** Er macht beim Drucken nur Fortschritt und Anzeige. Im einzelnen Lauf (12 Seiten, dabei dauernd gescrollt) dauerte kein Schritt länger als
+       12 ms, „Abbrechen“ 1 ms. In langen UI-Test-Läufen kommen einzelne Schritte von 16 bis 63 ms vor, mit dem alten Druckweg genauso: Das sind ganze
+       Zeitscheiben von Windows, in denen Treiber und Tests alle Kerne belegen, keine Arbeit des Programms (Speicherbereinigung: rund 4 ms je
+       Durchgang). Nach dem Auftrag schließt WPF das Fortschrittsfenster; das belegt den Thread einmal 110–210 ms, vorher 145–160 ms. Das Beenden des
+       Workers hat daran 2 ms Anteil. Der Empfangspuffer gilt für den ganzen Auftrag, damit nicht jede Seite mehrere MB Abfall hinterlässt.
      - **Offen:** echte Drucker. Automatisch gedruckt wird nur in eine Datei; Druckbild und Linienmuster auf Papier stehen in der manuellen Liste
        im Abschnitt „Drucken“.
 

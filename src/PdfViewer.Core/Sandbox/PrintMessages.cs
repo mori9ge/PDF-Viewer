@@ -98,33 +98,36 @@ public sealed record PrintBandRequest(int Page, int Width, int Height, int Quart
     }
 }
 
-/// <summary>Collects a page while it arrives from the print worker: never more than the app has agreed to.</summary>
-public sealed class RecordingBuffer(long limit)
+/// <summary>
+/// Collects a page while it arrives from the print worker: never more than the app has agreed to. One buffer serves all pages of a job, so
+/// printing leaves no large garbage behind, whose collection would stop the user interface.
+/// </summary>
+public sealed class RecordingBuffer
 {
-    private byte[] _data = new byte[Math.Min(limit, 1 << 18)];
+    private byte[] _data = Array.Empty<byte>();
+    private long _limit;
     private int _length;
+
+    /// <summary>The next page; what was there before is gone.</summary>
+    public void Begin(long limit) => (_limit, _length) = (limit, 0);
 
     /// <exception cref="WireFormatException">Nothing in the part, or too much.</exception>
     public void Add(ReadOnlySpan<byte> part)
     {
-        if (part.IsEmpty || part.Length > limit - _length)
+        if (part.IsEmpty || part.Length > _limit - _length)
         {
             throw new WireFormatException(part.IsEmpty ? "empty output" : "output too large");
         }
 
         if (_length + part.Length > _data.Length)
         {
-            Array.Resize(ref _data, (int)Math.Min(Math.Min(limit, Array.MaxLength), Math.Max(_length + (long)part.Length, 2L * _data.Length)));
+            Array.Resize(ref _data, (int)Math.Min(Math.Min(_limit, Array.MaxLength), Math.Max(Math.Max(_length + (long)part.Length, 1 << 20), 2L * _data.Length)));
         }
 
         part.CopyTo(_data.AsSpan(_length));
         _length += part.Length;
     }
 
-    /// <summary>Everything that arrived.</summary>
-    public byte[] ToArray()
-    {
-        Array.Resize(ref _data, _length);
-        return _data;
-    }
+    /// <summary>Everything that arrived, until the next <see cref="Begin"/>.</summary>
+    public ReadOnlyMemory<byte> Content => _data.AsMemory(0, _length);
 }

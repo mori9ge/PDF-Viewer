@@ -37,11 +37,11 @@ public sealed class PageRecording
     private const uint DashedPen = 7;
     private const int MaxDashes = 16;
 
-    private readonly byte[] _data;
+    private readonly ReadOnlyMemory<byte> _data;
     private readonly int _width;
     private readonly int _height;
 
-    private PageRecording(byte[] data, int width, int height) => (_data, _width, _height) = (data, width, height);
+    private PageRecording(ReadOnlyMemory<byte> data, int width, int height) => (_data, _width, _height) = (data, width, height);
 
     public int Length => _data.Length;
 
@@ -57,10 +57,9 @@ public sealed class PageRecording
     /// <param name="width">Width of the printable area the worker was told, in device pixels.</param>
     /// <param name="height">Its height.</param>
     /// <exception cref="WireFormatException">Anything in it is not exactly as expected.</exception>
-    public static PageRecording Read(byte[] data, int width, int height)
+    public static PageRecording Read(ReadOnlyMemory<byte> data, int width, int height)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        Walk(data, width, height, null, CancellationToken.None);
+        Walk(data.Span, width, height, null, CancellationToken.None);
         return new PageRecording(data, width, height);
     }
 
@@ -68,7 +67,7 @@ public sealed class PageRecording
     public void Play(IRecordingTarget target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
-        Walk(_data, _width, _height, new DashingTarget(target, _width, _height, cancellationToken), cancellationToken);
+        Walk(_data.Span, _width, _height, new DashingTarget(target, _width, _height, cancellationToken), cancellationToken);
     }
 
     private static void Walk(ReadOnlySpan<byte> data, int width, int height, IRecordingTarget? target, CancellationToken cancellationToken)
