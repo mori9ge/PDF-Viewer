@@ -31,6 +31,65 @@ internal sealed partial class UiTest
         await RenderFrameAsync();
     }
 
+    /// <summary>
+    /// Writing runs in a worker of its own (decision 171): it needs no question after a crash. If that worker is ended, the file stays
+    /// as it was and saving again works. Printing asks first, because it still opens the print file in this process.
+    /// </summary>
+    private async Task WorkerWritingAsync(string file)
+    {
+        await _window.InsertFilesAsync(new[] { _firstPdf! }, 1);
+        await WaitIdleAsync();
+        var (confirm, questions, pages, original) = (_window.Confirm, new List<string>(), Session.PageCount, await File.ReadAllBytesAsync(file));
+        try
+        {
+            _window.Confirm = (title, _) =>
+            {
+                questions.Add(title);
+                return false;
+            };
+            SandboxedAssembly.StartedForTests = worker => worker.Process.Kill();
+            var lost = await _window.SaveAsync(saveAs: false);
+            SandboxedAssembly.StartedForTests = null;
+            var now = await File.ReadAllBytesAsync(file);
+            var same = original.AsSpan().SequenceEqual(now);
+            Log($"worker ended while saving: saved {lost} (expected False), file unchanged {same}, dirty {Session.IsDirty}, pages {Session.PageCount} (was {pages}), error shown {_window.FailedStateVisibleForTest} (expected False), status \"{_window.StatusTextForTest}\"");
+
+            var before = Session.HasLostWorker;
+            var saved = await _window.SaveAsync(saveAs: false);
+            await WaitIdleAsync();
+            Log($"worker save after crashes ({before}): saved {saved}, dirty {Session.IsDirty}, pages {Session.PageCount} (was {pages}), questions {questions.Count} (expected 0), processes {SandboxedDocument.WorkerCount} (expected 1)");
+
+            // The page is dragged out and printed while the document has just lost its worker again.
+            await KillWorkerAsync();
+            var dragged = _window.CanExportDraggedPages() ? _window.CreateDragExportFile(FirstPage, new[] { Session.Model.Pages[0] }) : null;
+            Log($"worker drag export after a crash: file {dragged is not null && File.Exists(dragged)} (expected True), questions {questions.Count} (expected 0)");
+            var caps = await Task.Run(() => Printing.PrinterCatalog.LoadCapabilities("Microsoft Print to PDF"));
+            if (caps.IsValid)
+            {
+                var printed = Path.Combine(Path.GetDirectoryName(file)!, "druck.pdf");
+                File.Delete(printed);
+                var settings = new Printing.PrintJobSettings("Microsoft Print to PDF", caps.DefaultPaper, Core.Printing.PrintOrientation.Auto, Core.Printing.PrintDuplex.None, true, 1, true,
+                    new Core.Printing.PrintSelection(Core.Printing.PrintRangeKind.Custom, "1-2"), new Core.Printing.PrintLayoutOptions(), Annotations: true, AsImage: false, Printing.PrintQuality.Standard, OutputFile: printed);
+                await _window.PrintForTest(settings, caps);
+                var refused = !File.Exists(printed) && questions.Count == 1;
+                _window.Confirm = (_, _) => true;
+                await _window.PrintForTest(settings, caps);
+                await WaitForAsync(() => File.Exists(printed));
+                Log($"worker print after a crash: asks and No prints nothing {refused}, Yes prints {File.Exists(printed)}, error \"{_window.LastPrintError}\"");
+            }
+        }
+        finally
+        {
+            SandboxedAssembly.StartedForTests = null;
+            _window.Confirm = confirm;
+        }
+
+        await KillWorkerAsync();
+        await WaitForAsync(() => _window.FailedStateVisibleForTest);
+        Log($"worker reloaded after saving and printing: {await _window.ReloadDocumentAsync()}, pages {Session.PageCount} (was {pages}), error shown {_window.FailedStateVisibleForTest} (expected False)");
+        await WaitIdleAsync();
+    }
+
     private async Task WorkerScenarioAsync()
     {
         var folder = Path.Combine(_outDir, "worker");
@@ -79,23 +138,7 @@ internal sealed partial class UiTest
         await Session.Indexer.WhenCompleteAsync().WaitAsync(TimeSpan.FromSeconds(60));
         Log($"worker index complete after the reload: {Session.SearchIndex.Count} pages");
 
-        // Writing asks first after a crash (default No), then works.
-        var (confirm, questions) = (_window.Confirm, new List<string>());
-        try
-        {
-            _window.Confirm = (title, _) =>
-            {
-                questions.Add(title);
-                return questions.Count > 1;
-            };
-            var refused = await _window.SaveAsync(saveAs: false);
-            var saved = await _window.SaveAsync(saveAs: false);
-            Log($"worker save after a crash: questions {string.Join(" | ", questions)}; answered No: saved {refused}, dirty kept; answered Yes: saved {saved}, dirty {Session.IsDirty}, asks again {Session.HasLostWorker}");
-        }
-        finally
-        {
-            _window.Confirm = confirm;
-        }
+        await WorkerWritingAsync(copy);
 
         // The worker belongs to the document, not to the window: tear the tab off and dock it back.
         await _window.OpenFilesHereAsync(new[] { _firstPdf! });
@@ -112,8 +155,8 @@ internal sealed partial class UiTest
         await WaitForAsync(() => SandboxedDocument.WorkerCount == 1);
         var afterOne = SandboxedDocument.WorkerCount;
         await _window.TabsManager.CloseAllAsync();
-        await WaitForAsync(() => SandboxedDocument.WorkerCount == 0);
-        Log($"worker processes after closing one tab {afterOne} (expected 1), after closing all {SandboxedDocument.WorkerCount} (expected 0), documents open {OpenDocuments}");
+        await WaitForAsync(() => SandboxedDocument.WorkerCount == 0 && OpenDocuments == 0);
+        Log($"worker processes after closing one tab {afterOne} (expected 1), after closing all {SandboxedDocument.WorkerCount} (expected 0), documents open {OpenDocuments} (expected 0)");
         await _window.OpenFileForTestAsync(_firstPdf!);
         await WaitIdleAsync();
     }

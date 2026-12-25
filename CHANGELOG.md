@@ -15,8 +15,10 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   bleiben unverändert. Steht Windows auf „Dunkel“, startet das Programm nach dem Update dunkel.
 - **Kontrastdesigns:** Ist in Windows ein Kontrastdesign eingeschaltet, nimmt das Programm dessen Farben an.
 - **PDF-Dateien werden abgeschottet gelesen:** Jedes Dokument öffnet ein eigener Leseprozess (`PdfViewer.Worker.exe`), der weder ins Netz noch an
-  Ihre Dateien kommt. Nutzt eine präparierte PDF beim Ansehen eine Lücke aus, erreicht sie nur diesen Prozess. Speichern, Extrahieren und Drucken folgen in
-  einer späteren Version.
+  Ihre Dateien kommt. Nutzt eine präparierte PDF eine Lücke aus, erreicht sie nur diesen Prozess. Das gilt auch beim Speichern, Extrahieren, Einfügen, Ziehen in
+  den Explorer und beim Passwortschutz. Drucken folgt in einer späteren Version.
+- **Geprüftes Speichern:** Bevor eine gespeicherte Datei die alte ersetzt, wird sie zur Probe geöffnet. Geht beim Schreiben etwas schief, bleibt die alte
+  Datei unverändert, Ihre Änderungen bleiben im Tab, und Sie können es erneut versuchen.
 - **„Neu laden“ statt Absturz:** Bringt eine beschädigte PDF den Leseprozess zum Absturz, läuft das Programm weiter. Der Tab zeigt die Ursache und
   „Neu laden“; Ihre Änderungen und alle anderen Tabs bleiben erhalten.
 
@@ -25,8 +27,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 - **Voraussetzung ist jetzt Windows 11.** Unter Windows 10 startet das Programm weiterhin, wird dort aber nicht mehr getestet;
   Fehler, die nur unter Windows 10 auftreten, werden nicht mehr behoben. Microsoft unterstützt Windows 10 seit Oktober 2025 nicht mehr.
 - Meldungen und Rückfragen erscheinen im Aussehen des Programms statt als Meldungsfenster von Windows.
-- Im Task-Manager erscheint je offenem Dokument ein „PDF-Viewer Leseprozess“. Er endet mit dem Schließen des Tabs. Das Öffnen dauert dadurch
-  rund eine Zehntelsekunde länger.
+- Im Task-Manager erscheint je offenem Dokument ein „PDF-Viewer Leseprozess“. Er endet mit dem Schließen des Tabs; beim Speichern läuft kurz ein weiterer.
+  Öffnen und Speichern dauern dadurch rund eine Zehntelsekunde länger.
 - Ausgewählte Eingabefelder haben keinen blauen Balken mehr, die Seitenvorschau in der Seitenleiste keinen gestrichelten Rahmen.
 
 ### Behoben

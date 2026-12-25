@@ -59,7 +59,16 @@ internal static class DragExport
             if (security.Password is { } password)
             {
                 // Protected content must be protected; the check costs two more workers, so only here (the window waits).
-                SandboxedDocument.OpenWritten(path, password, pages.Count).Dispose();
+                var check = Task.Run(() => SandboxedDocument.OpenWritten(path, password, pages.Count).Dispose(), CancellationToken.None);
+                try
+                {
+                    check.WaitAsync(cancellationToken).GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException)
+                {
+                    check.Forget("check of a dragged file"); // ends by its own time limit
+                    throw;
+                }
             }
         }
         catch

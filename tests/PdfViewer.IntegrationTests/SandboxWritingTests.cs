@@ -413,20 +413,26 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
     public async Task Fifty_saves_leave_no_processes_handles_or_memory()
     {
         using var session = await OpenTextAsync(Write("form.pdf", FormPdf.CreateForm()));
+
+        // Counted before the first save: afterwards the replaced document may still be closing in the background.
+        var expected = Count();
         for (var i = 0; i < 5; i++)
         {
             await SaveAsync(); // warm
         }
 
-        var (workers, memory, open) = (SandboxedDocument.WorkerCount, SharedMemory.LiveCount, OpenDocuments.Count);
+        report.WriteLine($"expected {expected}, right after a save {Count()}");
+        await WaitAsync(() => Count() == expected);
         var before = Measure();
         for (var i = 0; i < 50; i++)
         {
             await SaveAsync();
         }
 
-        await WaitAsync(() => SandboxedDocument.WorkerCount == workers && SharedMemory.LiveCount <= memory && OpenDocuments.Count == open);
+        report.WriteLine($"after 50 more {Count()}");
+        await WaitAsync(() => Count() == expected);
         var after = Measure();
+        report.WriteLine($"{before} -> {after}");
         Assert.True(after.Handles - before.Handles < 40, $"handles {before.Handles} -> {after.Handles}");
         Assert.True(after.Bytes - before.Bytes < 40L << 20, $"private memory {before.Bytes >> 20} -> {after.Bytes >> 20} MB");
 
@@ -436,6 +442,8 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
             session.Model.Rotate(First, 90);
             await DocumentSaver.SaveAsync(session, session.FilePath, false, null, CancellationToken.None);
         }
+
+        static (int Workers, int Memory, int Documents) Count() => (SandboxedDocument.WorkerCount, SharedMemory.LiveCount, OpenDocuments.Count);
 
         static (int Handles, long Bytes) Measure()
         {
