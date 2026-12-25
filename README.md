@@ -477,7 +477,9 @@ PDF“ als Datei ab)
    im Task-Manager läuft nur noch der Leseprozess des Dokuments. Während des Drucks scrollen und bearbeiten: flüssig.
 5. **Fehlerfälle:** Drucker offline schalten (Warteschlange → „Drucker offline verwenden“): Status „Offline“, Rückfrage beim
    Drucken. Dienst „Druckwarteschlange“ beenden und Strg+P: verständliche Meldung, die App bleibt stabil.
-. **Druckbild auf echtem Drucker** (Windows 11): eine Zeichnung mit Strich-Punkt-Linien, ein Prospekt mit Verläufen und Transparenz und eine PDF ohne
+6. **Mehrere Seiten pro Blatt:** 4 und 6 Seiten pro Blatt, zeilen- und spaltenweise, mit Rahmen: Vorschau und Ausdruck
+   stimmen überein.
+7. **Druckbild auf echtem Drucker** (Windows 11): eine Zeichnung mit Strich-Punkt-Linien, ein Prospekt mit Verläufen und Transparenz und eine PDF ohne
    eingebettete Schriften drucken: Linienmuster, Farben und Schrift wie in der Vorschau; bei 600 dpi keine Treppen am Text.
 8. **Druck-Worker beenden:** `samples/sample-500.pdf` drucken und währenddessen im Task-Manager den zuletzt gestarteten Leseprozess beenden: Der Auftrag
    verschwindet aus der Warteschlange, eine Meldung nennt die Ursache, der Tab arbeitet weiter, erneutes Drucken klappt.
