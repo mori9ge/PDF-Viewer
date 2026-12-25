@@ -6984,6 +6984,48 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Vorgabe: höchstens 300 ms länger. Fast alles davon ist der Start des Prozesses; ein Prozentwert wäre bei so kurzen Zeiten nicht einzuhalten.
      - **Offen (Teil 2b):** das Drucken. PDFium zeichnet dabei Vektoren direkt auf den Drucker (Entscheidung 51), das kann ein Worker nicht.
 
+174. **Drucken aus dem Worker: Prototyp und Entscheidung (Phase Y, Teil 2b).** Ein Worker erreicht keinen Drucker. Er zeichnet die Seite deshalb
+     in eine EMF im Speicher, und das Programm gibt sie auf dem Drucker aus. Der Weg trägt; Vektoren bleiben Vektoren.
+     - **Maßstab ohne Drucker:** Die EMF hat den unsichtbaren Desktop des Workers als Bezug (1920 × 1080 Pixel). Setzt man ihre Einheiten auf die
+       Druckerpixel (`MM_ANISOTROPIC`, Fenstergröße = bedruckbarer Bereich), zeichnet PDFium in voller Druckerauflösung und
+       beschneidet auf das Blatt. Die Kacheln der bisherigen EMF-Tests (Entscheidung 53) sind nicht nötig. Rechte des Workers und
+       nicht eingebettete Schriften sind unverändert: Beides ging schon beim Anzeigen durch dieselbe Sandbox.
+     - **Windows spielt die EMF nicht ab.** Sie gilt als präpariert. `PageRecording` (Core) liest sie Satz für Satz nach einer Positivliste, und
+       `RecordingPlayer` (Programm) ruft für jeden Satz genau eine GDI-Funktion auf dem Drucker auf. Das sind dieselben Aufrufe, die PDFium
+       dort bisher selbst machte. Damit entfällt auch die Abweichung bei Clip-Regionen aus Entscheidung 53, die beim Abspielen durch
+       Windows entsteht.
+     - **Positivliste** (25 Satzarten, dazu Kopf, Einheiten und Ende), aus dem Quelltext von PDFium 8100 abgeleitet: Pfade (Linien, Kurven, Füllen, Umranden,
+       Verbreitern), Clip als Rechteck oder Pfad (nur verkleinernd), einfarbige Pinsel und Stifte, Zustand sichern und wiederherstellen,
+       gefüllte Rechtecke, unkomprimierte Bitmaps mit 1, 8, 24 oder 32 Bit. Alles andere wird abgelehnt: Escape-Sätze, Kommentare (EMF+), Text und
+       Schriften, Regionen, Transformationen, Farbprofile, JPEG und PNG.
+     - **Geprüft wird** vor dem ersten Aufruf die ganze Seite: Kopf, Gesamtgröße und Zahl der Sätze, jede Satzlänge genau, Einheiten, Nummern der
+       Stifte und Pinsel (nur vorhandene, nie ein benutzter gelöscht), Reihenfolge der Pfade, Tiefe der gesicherten Zustände, bei Bitmaps Maße, Offsets und
+       Länge gegeneinander. Koordinaten jenseits von 27 Bit werden begrenzt. Obergrenze je Seite: 256 MB und zwei volle Seitenbilder, höchstens 1 GB.
+     - **Ohne GDI+.** Gestrichelte und halbtransparente Pfade zeichnet PDFium über GDI+, das in einer EMF mit der Auflösung des Bildschirms
+       rechnet, Regionen in Gerätepunkten schreibt und Transparenz mit einem 8 × 8-Muster annähert. PDFium hat einen Weg ohne GDI+: gestrichelte
+       GDI-Stifte und fertig gemischte Bitmaps. Einen Schalter dafür gibt es nicht. Der Druck-Worker nimmt seinem Thread deshalb für die Dauer von
+       `FPDF_InitLibrary` alle Rechte (`ImpersonateAnonymousToken`); PDFium findet GDI+ dann nicht. Gelänge das auf einem künftigen Windows nicht, würden
+       Seiten mit solchen Pfaden abgelehnt, nie falsch gedruckt. Der Druck-Worker prüft seine EMF selbst mit derselben Klasse; so
+       bekommt der Benutzer den Hinweis auf „Als Bild drucken“ statt einer Meldung über eine präparierte Datei.
+     - **Verglichen** über „Microsoft Print to PDF“ (600 dpi), alter und neuer Weg, ganze Seiten bei 150 dpi:
+
+       | Seite | Abweichung |
+       |---|---|
+       | dichter Text, Formular (eingebrannt), gedreht, vier je Blatt, Scan, Clip-Pfade, gedrehte Bilder, Multiply | keine, jedes Byte gleich |
+       | „Als Bild“, farbig und grau | keine |
+       | halbtransparente Flächen und Linien | im Mittel 0,05 von 255 (nur Kanten) |
+       | gestrichelte Linien | im Mittel 0,01 von 255 (nur Kanten) |
+
+     - **Größe:** Formularseite 90 KB, dichte Textseite 1,8–3 MB, eine Seite mit Mischmodus im Inhalt 136 MB, weil PDFium sie dann auch bisher
+       ganz als Bild ausgibt (Entscheidung 51). Der Spooler bekommt dieselben Aufrufe wie vorher, also gleich viele Daten.
+     - **Zeit:** acht dichte Seiten 11,0 s vorher, 12,4 s nachher (+13 %, Debug-Build); leichte Seiten gleich. Messung mit 100 Seiten in Entscheidung 177.
+     - **Unterschiede:** Ein Strichmuster beginnt immer am Anfang der Linie (PDFs dürfen es versetzen), und eine Linie mit mehr als 16 Strichlängen
+       wird als dünne schwarze Linie gedruckt, weil Windows-Stifte nicht mehr kennen. „Als Bild drucken“ zeigt beides genau.
+     - **Verworfen:** die EMF mit `PlayEnhMetaFile` abspielen (Windows müsste eine präparierte Datei lesen, Clip-Abweichung), GDI+-Sätze zulassen (Auflösung,
+       viel größere Positivliste), nur noch Bitmaps drucken (133 MB je Seite, Entscheidung 51), Drucken als dauerhafte Ausnahme.
+     - **Tests** (`PageRecordingTests`): jede erlaubte Satzart, jede unbekannte, jede Zahl einer Bitmap und eines Stifts einzeln verfälscht, an jeder
+       Stelle abgeschnitten, 60.000 veränderte und 2.000 zufällige Aufzeichnungen.
+
 ## Bekannte Einschränkungen
 
 - Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet
