@@ -136,7 +136,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
 
     // ---------------------------------------------------------------- state survives the move
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_moved_session_keeps_dirty_flag_undo_stack_and_view_state_and_nothing_is_opened_or_rendered_again()
     {
         var factory = new Factory();
@@ -159,7 +159,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         session.Search = new SearchState("Umzug", Array.Empty<SearchHit>(), -1, Complete: true);
         var pages = session.Model.Pages.ToArray();
         var undo = session.Model.UndoDescription;
-        var (sources, live, opened) = (session.SourceIds.ToArray(), PdfiumDocument.LiveCount, factory.Opened);
+        var (sources, live, opened) = (session.SourceIds.ToArray(), OpenDocuments.Count, factory.Opened);
         var stateA = 0;
         var stateB = 0;
         a.Tabs.TabStateChanged += (_, _) => stateA++;
@@ -180,7 +180,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(new SelectionSnapshot(new TextPosition(0, 3), new TextPosition(0, 12), 0), session.TextSelection);
         Assert.Equal("Umzug", session.Search.Query);
         Assert.Equal(sources, session.SourceIds);
-        Assert.Equal(live, PdfiumDocument.LiveCount);
+        Assert.Equal(live, OpenDocuments.Count);
         Assert.Equal(opened, factory.Opened);
 
         // Activation and positions: A shows its right neighbor, B the moved tab at the drop position.
@@ -215,7 +215,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
 
     // ---------------------------------------------------------------- everything works after the move
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task After_the_move_selection_annotations_forms_search_printing_and_saving_work()
     {
         var factory = new Factory();
@@ -316,7 +316,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         Assert.True(session.IsDisposed);
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_form_moved_to_another_window_is_filled_there_and_stays_fillable_when_saved()
     {
         var factory = new Factory();
@@ -350,7 +350,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
 
     // ---------------------------------------------------------------- the source window loses its last tab
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task The_last_tab_leaving_a_window_leaves_it_empty_and_the_session_alive()
     {
         var factory = new Factory();
@@ -359,7 +359,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         var tab = (await a.Tabs.OpenAsync(Write("einzeln.pdf", PdfiumSourcesTests.CreateTextPdf("Einzeln"))))!;
         var session = tab.Session!;
         Assert.True(session.Model.Rotate(SecondPage, 180));
-        var live = PdfiumDocument.LiveCount;
+        var live = OpenDocuments.Count;
 
         a.MoveTo(b, tab, 0);
 
@@ -370,13 +370,13 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         Assert.False(session.IsDisposed);
         Assert.True(session.IsDirty);
         Assert.Same(session, b.Tabs.ActiveSession);
-        Assert.Equal(live, PdfiumDocument.LiveCount);
+        Assert.Equal(live, OpenDocuments.Count);
 
         await b.Tabs.CloseWindowAsync(); // "Nicht speichern" in the fake dialogs
         Assert.True(session.IsDisposed);
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_file_open_in_the_target_window_does_not_prevent_the_drop()
     {
         var factory = new Factory();
@@ -400,7 +400,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
 
     // ---------------------------------------------------------------- a whole window into another one (J5.5)
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_window_of_three_docked_into_a_window_of_two_keeps_everything_and_everything_works()
     {
         var factory = new Factory();
@@ -434,7 +434,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         s2.Search = new SearchState("Zwei", Array.Empty<SearchHit>(), -1, Complete: true);
         var undo = new[] { s1.Model.UndoDescription, s2.Model.UndoDescription, s3.Model.UndoDescription };
         var sessions = new[] { s1, s2, s3 };
-        var (live, opened) = (PdfiumDocument.LiveCount, factory.Opened);
+        var (live, opened) = (OpenDocuments.Count, factory.Opened);
         var closeRequests = 0;
         a.Tabs.CloseRequested += (_, _) => closeRequests++;
 
@@ -455,7 +455,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(view, s1.View);
         Assert.Equal(new[] { 0, 2 }, s1.Sidebar.SelectedPages);
         Assert.Equal("Zwei", s2.Search.Query);
-        Assert.Equal(live, PdfiumDocument.LiveCount);
+        Assert.Equal(live, OpenDocuments.Count);
         Assert.Equal(opened, factory.Opened);
         Assert.True(await a.Tabs.CloseWindowAsync()); // the empty source closes without a question
         Assert.Empty(a.Tabs.Tabs);
@@ -542,7 +542,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         Assert.All(sessions, s => Assert.True(s.IsDisposed));
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_window_with_a_document_being_saved_is_not_docked_and_keeps_its_tabs()
     {
         var factory = new Factory();
@@ -566,7 +566,7 @@ public sealed class TabTransferTests(ITestOutputHelper output) : IDisposable
         await a.Tabs.CloseWindowAsync();
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_session_being_saved_may_not_leave_its_window()
     {
         var factory = new Factory();

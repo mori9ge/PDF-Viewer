@@ -44,7 +44,7 @@ internal sealed partial class UiTest
             await _window.OpenFileForTestAsync(_firstPdf!);
             await WaitIdleAsync();
             var model = Session.Model;
-            var (pages, tabs, canUndo, live) = (model.Count, _window.TabCountForTest, model.CanUndo, PdfiumDocument.LiveCount);
+            var (pages, tabs, canUndo, live) = (model.Count, _window.TabCountForTest, model.CanUndo, OpenDocuments);
             string State() => $"pages {Session.Model.Count} (before {pages}), tabs {_window.TabCountForTest} (before {tabs}), undo {Session.Model.CanUndo} (before {canUndo})";
 
             // An image beyond 100 megapixels, dropped onto the thumbnails: rejected on its header, nothing inserted.
@@ -95,8 +95,8 @@ internal sealed partial class UiTest
 
             // Every document of the scenario is closed with its tab (the refused ones were never kept).
             _window.DiscardAllTabsForTest();
-            await WaitForAsync(() => PdfiumDocument.LiveCount <= live - 1);
-            Log($"P limits documents open after closing all tabs: {PdfiumDocument.LiveCount} (at the start {live} with one tab)");
+            await WaitForAsync(() => OpenDocuments <= live - 1);
+            Log($"P limits documents open after closing all tabs: {OpenDocuments} (at the start {live} with one tab)");
             await _window.OpenFileForTestAsync(_firstPdf!);
 
             // The question as the user sees it.

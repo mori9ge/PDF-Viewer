@@ -1,12 +1,13 @@
 # PDF-Viewer
 
-Performanter PDF-Viewer für Windows (WPF, .NET 10 LTS) mit einer selbst entwickelten, kachelbasierten
+Performanter PDF-Viewer für Windows 11 (WPF, .NET 10 LTS) mit einer selbst entwickelten, kachelbasierten
 Rendering-Pipeline und Textauswahl. Gerendert und Text extrahiert wird mit PDFium (BSD-3/Apache-2.0)
 über den Wrapper PDFiumCore (Apache-2.0). Alle Abhängigkeiten sind kostenlos und permissiv lizenziert. Einzige
 dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Windows-OCR (Entscheidung 33), siehe
 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md). Die Originaltexte aller mitgelieferten Lizenzen liegen in
 [licenses/](licenses/README.md) und werden mit dem Programm ausgeliefert (Entscheidung 106).
 
+Voraussetzung ist Windows 11 (x64) mit der .NET 10 Desktop Runtime; das Setup installiert sie bei Bedarf mit (Entscheidung 170).
 Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Der eigene Code steht unter der
 [MIT-Lizenz](LICENSE).
 
@@ -122,7 +123,15 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
 │   · PrintDevMode · PrintJob · PrintJobRunner (STA, PrintDocument) · PrintProgressWindow         │
 │   · PrintAssembly (Druck-PDF im Temp-Ordner) · PrintErrors · GdiNative                          │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────── PdfViewer.Worker (eigener Prozess je Dokument, ohne WPF) ───────────────┐
+│ WorkerHost: liest Aufträge aus einer Pipe, PDFium auf einem Thread, Antworten in die andere │
+│   LPAC ohne Fähigkeiten · Job Object · eigener Desktop · keine Kindprozesse (Entscheidung 166) │
+└────────────────────────────────────────────────────────────────────────────────────────────┘
+      ▲ zwei anonyme Pipes, gemeinsamer Speicher (Datei nur lesbar, Kacheln)
 ┌──────────────────────────── PdfViewer.Pdfium (ohne WPF) ───────────────────────────────────┐
+│ ISourceDocument: SandboxedDocument (Dateien des Benutzers) oder PdfiumDocument (hier)       │
+│ Sandbox: SandboxedDocument · WorkerConnection · WorkerPool · WorkerLauncher · SandboxedProcess │
+│   · AppContainer · WorkerFiles (Leserecht oder Kopie) · SharedMemory · BitmapBuffers          │
 │ PdfiumDocument (Rendern + FFLDraw, Text, Drehung, Annotationen übernehmen, Formular-Umgebung)│
 │ PdfiumSources : IPageSource, IAnnotationSource · PdfiumAnnotations (Highlight/Ink/FreeText)  │
 │ PdfiumForms (Felder lesen, Werte setzen) · PdfiumGlyphOutlines · PdfiumFlattener             │
@@ -153,6 +162,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
 │             SearchIndexStore (Index auf der Platte)                                         │
 │ IO          AtomicFileWriter · AppTempFolder (Classify, MayClean: nie durch Links)          │
 │ Limits      ResourceLimits (Grenzwerte) · ResourceVerdict · ResourceConsent (Rückfrage)     │
+│ Sandbox     WireWriter/WireReader · WireFrame · WorkerRequest · WorkerResponse (Prüfung)     │
+│             PendingWork · WorkerWatchdog · WorkerRestartPolicy · WorkerMemory · WireLimits  │
 │ Security    PdfParser · PdfWriter · PdfEncryptor · Aes256Encryption · PasswordRules (L4c)  │
 │             ProtectionPolicy · ProtectionState (geschützte Ausgaben, Q2)                   │
 │ Scrolling   ScrollSpeedCalculator · ScrollAnimation (Mausrad, Easing) · HorizontalScroll    │
@@ -177,8 +188,8 @@ dokumentierte Ausnahme ist die Windows-SDK-Projektion für die eingebaute Window
 │             LinkText                                                                        │
 │ About       ProductVersion · ThirdPartyLicenses (Lizenzdateien, Pflichthinweise, Kodierung)  │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
-PdfViewer.Tests (xUnit, nur Core): 1459 Tests
-PdfViewer.IntegrationTests (xUnit, net10.0-windows10.0.19041.0): 268 Tests gegen echtes PDFium, WIC, Windows-OCR
+PdfViewer.Tests (xUnit, nur Core): 2549 Tests
+PdfViewer.IntegrationTests (xUnit, net10.0-windows10.0.19041.0): 478 Tests gegen echtes PDFium, WIC, Windows-OCR
   und den Windows-Spooler („Microsoft Print to PDF“)
 ```
 
@@ -199,7 +210,7 @@ Scroll/Zoom ─▶ PdfCanvas.InvalidateVisual ─▶ OnRender: zeichnet Kacheln 
      │
      └─(gedrosselt, 30 ms)─▶ ViewportCalculator (sichtbar + Vorlauf, nach Priorität)
                               ─▶ TileScheduler.Update (bricht nicht mehr Benötigtes ab, dedupliziert)
-                                  ─▶ Worker: PdfiumDocument.RenderTile (unter Sperre) ─▶ BGRA-Puffer
+                                  ─▶ SandboxedDocument.RenderTile ─▶ PDF-Worker (eigener Prozess) ─▶ BGRA im gemeinsamen Speicher
                                       ─▶ BitmapSource.Create + Freeze (Worker) ─▶ TileCache.Add
                                           ─▶ Dispatcher: ein gebündeltes InvalidateVisual pro Frame
 ```
@@ -947,7 +958,8 @@ Hintergrundfehler“](#manuelle-prüfung-verschlüsselung-passwörter-und-hinter
 
 ## Große und präparierte Dateien
 
-Keine Datei darf das Programm beenden und damit alle Tabs und ungespeicherten Änderungen mitnehmen. Bilder und PDFs
+Keine Datei darf das Programm beenden und damit alle Tabs und ungespeicherten Änderungen mitnehmen. PDFs liest deshalb ein
+eigener, abgeschotteter Prozess (Abschnitt „Abschottung“). Bilder und PDFs
 werden deshalb vor dem Entpacken an ihren Metadaten gemessen (`ResourceLimits` im Core, Entscheidungen 107–110):
 
 | | ohne Rückfrage | mit Rückfrage „Große Datei öffnen?“ | abgelehnt mit Meldung |
@@ -965,6 +977,22 @@ zuletzt geöffnete Dateien. Bei „Nein“ oder einer Ablehnung bleiben Tabs, Se
 mehreren Dateien werden die übrigen trotzdem geöffnet bzw. eingefügt. Bilder aus der Zwischenablage werden im Hintergrund
 geprüft und dekodiert. Eine geöffnete PDF liegt einmal im Arbeitsspeicher (ihre Dateigröße) und bleibt auf der Platte
 ungesperrt.
+
+## Abschottung (PDF-Worker)
+
+PDF-Dateien liest nicht das Programm selbst, sondern ein eigener Prozess je Dokument, `PdfViewer.Worker.exe` („PDF-Viewer
+Leseprozess“ im Task-Manager; Entscheidungen 164–169). Eine präparierte Datei, die einen Fehler in PDFium ausnutzt, erreicht damit
+nur diesen Prozess: kein Netz, keine Dateien und keine Registry des Benutzers, keine weiteren Programme, keine Fenster, begrenzter
+Speicher. Das Programm prüft jede seiner Antworten.
+
+- **Öffnen, Anzeigen, Suchen, Markieren, Links, Inhaltsverzeichnis, Formulare ausfüllen** laufen abgeschottet. **Speichern, Extrahieren, Ziehen
+  in den Explorer und Drucken** öffnen die Datei noch im Programm selbst (Teil 2 folgt; vollständige Liste in Entscheidung 167).
+- **Stürzt der Leseprozess ab,** hängt er oder braucht er zu viel Speicher, läuft das Programm weiter. Beim ersten Mal übernimmt ein neuer
+  Prozess unbemerkt, danach zeigt der Tab die Ursache und „Neu laden“. Änderungen bleiben erhalten, andere Tabs sind nicht betroffen.
+- **Lässt sich der Leseprozess nicht starten** (Virenschutz, fehlende Datei), erscheint eine Meldung, und die Datei wird nicht geöffnet.
+- **Spuren auf dem Rechner:** ein Leserecht für den Leseprozess an seinen eigenen Programmdateien, sein leerer Ordner unter
+  `%LOCALAPPDATA%\Packages\pdfviewer.worker` und, nur wenn sich das Leserecht dort nicht setzen lässt, eine Kopie seiner Dateien unter
+  `%LOCALAPPDATA%\PdfViewer\Worker`. Die Deinstallation entfernt sie; beim ZIP von Hand löschen.
 
 ## Oberfläche
 
@@ -1119,7 +1147,7 @@ und `docs/screenshots/nachher/`; dazu für die Suchmarkierung `docs/screenshots/
 
 ## Build und Start (nur dotnet CLI)
 
-Voraussetzung: .NET SDK 10.0 unter Windows 10 (ab 1809) oder 11 (Zielplattform `net10.0` bzw.
+Voraussetzung: .NET SDK 10.0 unter Windows 11 (Entscheidung 170; Zielplattform `net10.0` bzw.
 `net10.0-windows10.0.19041.0`, Entscheidung 104). `global.json` legt das neueste installierte SDK 10.0.x fest, auch wenn
 ein neueres SDK daneben liegt (Entscheidung 140). Zur Laufzeit wird die .NET 10 Desktop
 Runtime (`Microsoft.WindowsDesktop.App` 10.0) benötigt; .NET 10 ist eine LTS-Version.
@@ -1137,7 +1165,7 @@ erzeugte Beispiele …), werden mit Grund übersprungen (Entscheidung 138). Der 
 dauern, weil der Virenscanner die frisch kopierte `pdfium.dll` prüft.
 
 **Debug und Release** (Entscheidung 122): Der Debug-Build (Standard) enthält den Diagnose- und Testcode (`--uitest`,
-`--selftest`, `--searchbench`, `--loadprobe`, UI-Test, `OleDropSimulator`, Eingabe- und Drop-Diagnose) und schreibt ein ausführliches
+`--selftest`, `--searchbench`, `--loadprobe`, `--sandboxbench`, UI-Test, `OleDropSimulator`, Eingabe- und Drop-Diagnose) und schreibt ein ausführliches
 Log; der Release-Build enthält nichts davon, ignoriert diese Startparameter und loggt nur Warnungen und Fehler ohne
 Inhalte (Entscheidungen 119–120). Vor einem Commit beide Konfigurationen bauen und testen:
 
@@ -1179,6 +1207,16 @@ nichts, Ergebnis in `%TEMP%\PdfViewer-package`, Netz nur beim ersten `dotnet too
 
 ```bash
 powershell -ExecutionPolicy Bypass -File samples/Test-Package.ps1
+```
+
+Zum Programm gehört der Leseprozess: `PdfViewer.Worker.exe`, `.dll`, `.deps.json` und `.runtimeconfig.json` liegen nach jedem Build und jeder
+Veröffentlichung neben `PdfViewer.exe` (Projektverweis, Entscheidung 169). Ohne sie öffnet das Programm keine Datei.
+
+Läuft gerade ein PDF-Viewer aus dem Ausgabeordner, sind dessen DLLs gesperrt. Dann in einen eigenen, von Git ignorierten Ordner bauen; die
+Tests finden Beispiele und Skripte auch dort:
+
+```bash
+dotnet build -c Release --artifacts-path artifacts/release
 ```
 
 Ein Start ohne Installation (Debug, `dotnet run`, ZIP) ruft Velopack nicht auf und verhält sich wie bisher.
@@ -1531,6 +1569,11 @@ Weitere Stellschrauben als Konstanten im Code:
 - **`PdfViewer.exe --loadprobe datei bericht.txt`** (nur Debug-Build, Entscheidung 122) öffnet eine PDF oder ein Bild wie die App, rendert Seite 1 (Kacheln
   bei 100 und 400 %, eingepasst, Miniatur), liest ihren Text und schreibt nach jedem Schritt Zeit und Prozessspeicher in
   den Bericht (Entscheidung 107). Die letzte Zeile zeigt, wie weit ein abgestürzter Prozess kam.
+- **`PdfViewer.exe --sandboxbench datei.pdf bericht.txt`** (nur Debug-Build) vergleicht den PDF-Worker mit PDFium im eigenen Prozess: Öffnen
+  bis zur ersten Kachel, Kacheln wie in der Ansicht, Seitentexte (Entscheidung 169). Für Zahlen ohne Debug-Aufschlag:
+  `dotnet build src/PdfViewer.App -c Release -p:PdfViewerDiagnostics=true --artifacts-path artifacts/bench`.
+- **Log und Worker:** Fällt ein Leseprozess aus, steht im Log nur `sandbox: worker lost: <Art>` (Crashed, TimedOut, OutOfMemory,
+  InvalidResponse, StartFailed), nie Name oder Inhalt des Dokuments.
 - **`samples/Run-UiTest.ps1`** baut die App in Debug (`-NoBuild`: vorhandenen Debug-Build nehmen) und führt einen
   skriptgesteuerten UI-Test aus: Fenster außerhalb des Bildschirms,
   Springen, Zoom, schnelles Scrollen, Mausrad (DIP pro Raste, Touchpad-Deltas, Easing, Faktorgrenzen), waagerechtes
@@ -1553,7 +1596,8 @@ Weitere Stellschrauben als Konstanten im Code:
   Bericht) und Inhaltsverzeichnis („toc“, braucht `toc.pdf`), sowie die Gestaltung („design“, Phase M7: Aufnahmen aller
   Bereiche nach `%TEMP%\PdfViewer-uitest\design` bei 100 %, 150 % und 200 %, Prüfung Feld- gleich Schaltflächenhöhe,
   „von N“, kein Überlauf der Werkzeugleiste bei 1000 DIP, Such-Panel mit Zähler „n / m“, Radius und Schatten).
-  Große Dateien („limits“, Entscheidung 111: Ablehnung, Rückfrage, Tabs, Seiten und Undo unverändert).
+  Große Dateien („limits“, Entscheidung 111: Ablehnung, Rückfrage, Tabs, Seiten und Undo unverändert) und der Leseprozess („worker“,
+  Entscheidung 168: während der Anzeige beenden, automatischer Neustart, Fehleranzeige, „Neu laden“, Herausziehen, Andocken, Schließen).
   Ergebnis sind Screenshots und ein Messbericht. Benutzereinstellungen werden dabei nicht verändert.
 
 Gemessen auf der Entwicklungsmaschine (`sample-500.pdf`, 125 % DPI):
@@ -2132,7 +2176,27 @@ vorhanden ein eigener Scan mit Textebene.
 7. Dunkel: eine Seite drucken („Microsoft Print to PDF“) und ein Dokument speichern: Ergebnis wie im hellen Design.
 8. Windows-Einstellungen → Barrierefreiheit → Kontrastdesigns: ein Design einschalten. Die App nimmt dessen Farben an, bleibt
    bedienbar, Seiten haben einen Rand; nach dem Ausschalten gilt wieder die Einstellung.
-9. Falls vorhanden, Windows 10 vor Version 2004: Das dunkle Design funktioniert, die Titelleiste ist dunkel oder bleibt hell.
+
+## Manuelle Prüfung: Abschottung (PDF-Worker)
+
+Unter Windows 11 (Entscheidung 170), mit dem Setup oder dem ZIP eines Release, nicht aus dem Build-Ordner. Die
+automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Server 2025 (CI).
+
+1. **Große PDF:** `samples/sample-500.pdf` und eine eigene große Datei öffnen, schnell scrollen (Mausrad, Bildlaufleiste, Seitenleiste), zwischen
+   50 % und 800 % zoomen: flüssig, keine Lücken zwischen den Kacheln, Text scharf.
+2. **Task-Manager:** Je offenem Dokument läuft ein „PDF-Viewer Leseprozess“ (`PdfViewer.Worker.exe`). Tab schließen: Er verschwindet. Alle
+   Tabs schließen: keiner bleibt. Direkt nach dem Programmstart ohne Datei wartet einer auf das erste Dokument.
+3. **Leseprozess beenden:** Eine Seite drehen und etwas markieren. Im Task-Manager den Leseprozess beenden: Die Ansicht läuft weiter. Den neuen
+   noch einmal beenden: Der Tab zeigt „Die Anzeige des Dokuments ist abgestürzt“, andere Tabs arbeiten weiter. „Neu laden“: Das Dokument ist
+   wieder da, Drehung und Markierung auch, Strg+Z funktioniert. Strg+S fragt vorher nach.
+4. **Programm beenden:** `PdfViewer.exe` im Task-Manager über „Details“ beenden: Alle Leseprozesse verschwinden mit.
+5. **Passwort und Formular:** Eine passwortgeschützte PDF öffnen (falsches, dann richtiges Passwort). `samples/form.pdf` ausfüllen, Werte ändern,
+   Strg+Z, speichern, wieder öffnen.
+6. **Tabs:** Einen Tab in ein eigenes Fenster ziehen und wieder andocken: Der Leseprozess bleibt derselbe (PID im Task-Manager), nichts lädt neu.
+7. **Schriften:** Eine PDF ohne eingebettete Schriften (z. B. Arial, Calibri) sieht aus wie in der Version davor.
+8. **Anderer Ort:** ZIP in einen Ordner entpacken, den nur ein Administrator ändern darf (z. B. `C:\Werkzeuge`), als normaler Benutzer
+   starten und eine PDF öffnen; ebenso von einem Netzlaufwerk. Beides öffnet, unter `%LOCALAPPDATA%\PdfViewer\Worker` liegt dann eine Kopie.
+9. **Deinstallieren:** Danach fehlen `%LOCALAPPDATA%\Packages\pdfviewer.worker` und `%LOCALAPPDATA%\PdfViewer\Worker`.
 
 ## Entscheidungen
 
@@ -6669,7 +6733,188 @@ vorhanden ein eigener Scan mit Textebene.
      Hebt Strg+Klick die Auswahl einer Seite auf, ist nicht mehr zu sehen, dass die Tastatur dort weitermacht. Schaltflächen,
      Listen und Tabs behalten ihren Fokusrahmen.
 
+164. **PDFium in einem eigenen Prozess mit minimalen Rechten: Bestandsaufnahme und Entwurf (Phase W1).** Ziel der Phase W: Fremde
+     Dateien liest nicht mehr das Programm selbst, sondern ein abgeschotteter Hilfsprozess. Teil 1 von 2: Öffnen, Rendern, Lesen. Teil 2
+     (Speichern, Seitenimport, Extrahieren, Verschlüsselung prüfen, Drucken) folgt.
+     - **Bedrohungsmodell:** Der Angreifer liefert eine präparierte PDF, die einen Fehler in PDFium oder seinen Bibliotheken (Schriften,
+       JPEG 2000, JBIG2, ICC) ausnutzt. Bisher liefe sein Code mit allen Rechten des Benutzers, und schon ein Absturz beendete
+       alle Tabs samt ungespeicherter Arbeit. Künftig gilt der Hilfsprozess nach dem Öffnen als übernommen: Er darf nichts
+       erreichen als seine eigene Datei, und keine seiner Antworten wird geglaubt. Nicht im Modell: ein Angreifer, der schon mit den
+       Rechten des Benutzers läuft, Lücken im Windows-Kernel, OCR und Bilddecoder von Windows (nicht im Umfang).
+     - **Lesende PDFium-Aufrufe** (Teil 1): `PdfiumDocument` mit `PdfiumPasswords` (Laden, Seitenzahl, Seitenmaße, Sicherheit,
+       Besitzer-Passwort, Seiten laden, Kacheln, `FPDF_FFLDraw`, Text und Zeichenpositionen, Scan-Erkennung), `PdfiumLinks`,
+       `PdfiumOutline`, `PdfiumForms.ReadPage`, `PdfiumAnnotations.ReadAndRemove`. Dazu zwei Fälle, die zum Anzeigen ändern:
+       `PdfiumForms.SetValue` (ungespeicherte Formularwerte) und das Entfernen übernommener Annotationen, beide nur an der Kopie
+       im Arbeitsspeicher.
+     - **Schreibende PDFium-Aufrufe** (Teil 2, bleiben im Programm): `PdfiumAssembler` (Seitenimport, Arbeitskopie, Drehen,
+       Speichern), `PdfiumFlattener`, `PdfiumAnnotations.Replace`, `PdfiumStreamWriter`, `PdfiumPrintDocument` (Drucken) und die Prüfung der
+       eigenen Verschlüsselung in `DocumentSaver`. Ohne fremde Datei und deshalb unkritisch: `PdfiumPdfBuilder` (Bilder als
+       Seiten) und `PdfiumGlyphOutlines` (eingebaute Schrift für Textfelder).
+     - **Optionen**, die ersten beiden an einem Prototyp gemessen (.NET-Prozess, PDFium, Windows 11), das Token nach Dokumentation:
+
+       | | AppContainer ohne Fähigkeiten | LPAC (AppContainer mit noch weniger Rechten) | Eingeschränktes Token, niedrige Integrität |
+       |---|---|---|---|
+       | Dateien des Benutzers lesen | gesperrt | gesperrt | offen; gesperrt erst mit einschränkenden SIDs, dann startet .NET nicht |
+       | Netzwerk | gesperrt (`WSAEACCES`, Loopback verworfen) | gesperrt, schon das Anlegen eines Sockets scheitert | offen |
+       | Registry des Benutzers | in Teilen lesbar | gesperrt | offen |
+       | Schreiben | nur eigener Profilordner | nur eigener Profilordner | nur Orte mit niedriger Integrität |
+       | Windows 10 1809 | ja (ab Windows 8) | ja (ab 1703), hier nicht prüfbar | ja |
+       | Startet .NET | ja | ja, mit dem Pfad der Laufzeit in der Umgebung | ja, solange fast alles lesbar bleibt |
+       | Bis `Main` | 95–200 ms | 75–135 ms | 80–120 ms (gemessen ohne jede Einschränkung) |
+       | Aufwand | Profil, Leserecht auf den Programmordner | wie links, dazu ein Startattribut | Token umschalten wie Chromium |
+       | Testbar | mit jedem Programm aus `System32` | wie links | wie links |
+
+     - **Entscheidung:** LPAC ohne jede Fähigkeit. Startet er auf einer Windows-Version nicht, gilt der normale AppContainer ohne
+       Fähigkeiten, nie ein ungeschützter Weg. Dazu ein Job Object (Speichergrenze, höchstens ein Prozess, Ende mit dem Programm,
+       keine Zwischenablage, keine fremden Fenster), das Verbot von Kindprozessen, ein eigener unsichtbarer Desktop und Prozess-Mitigations (DEP,
+       ASLR, Heap-Abbruch, strenge Handle-Prüfung, keine Erweiterungspunkte, keine DLLs vom Netz). Verworfen: das eingeschränkte Token
+       (schützt weder Dateien noch Netz).
+     - **Ein Prozess je Quelldokument.** Kriterien: Eine Datei soll keine andere lesen können, ein Absturz soll nur einen Tab treffen, die
+       Speichergrenze soll je Datei gelten. Alles drei leistet ein gemeinsamer Prozess nicht. Preis: rund 14 MB privater Speicher und
+       100–200 ms Start je Dokument; beides ist vertretbar. Nebeneffekt: Dokumente rendern nebeneinander, weil die
+       PDFium-Sperre nur noch je Prozess gilt. Aus Bildern erzeugte Seiten sind eigene Daten und bekommen keinen Prozess.
+     - **Restrisiken:** Der Prozess kann lesen, was Windows allen App-Containern erlaubt (Windows- und Programmordner), hat
+       aber keinen Weg, es weiterzugeben. GDI bleibt erreichbar, weil PDFium darüber nicht eingebettete Schriften findet; eine Sperre
+       (`Win32k`) änderte das Schriftbild. Die .NET-Laufzeit braucht ausführbaren Speicher, „kein dynamischer Code“ ist
+       daher nicht möglich. Bis Teil 2 öffnen Speichern, Extrahieren, Ziehen und Drucken die Datei weiterhin im Programm.
+
+165. **Worker und Protokoll (Phase W2).** Neues Projekt `src/PdfViewer.Worker` (`PdfViewer.Worker.exe`, ohne WPF, ohne weitere Pakete). Es
+     bedient genau ein Dokument.
+     - **Übertragung:** zwei anonyme Pipes, die nur der eigene Worker erbt; sie haben keinen Namen, niemand sonst kann sich
+       verbinden. Jede Nachricht hat Länge, Art und Auftragsnummer, danach feste Felder in Little Endian. Keine Typnamen, keine
+       Objektgraphen, kein JSON. Verworfen: benannte Pipe (Zugriffsliste nötig), COM und RPC (viel mehr Angriffsfläche).
+     - **Datei und Kacheln** liegen in gemeinsamem Speicher ohne Namen. Der Worker bekommt für die Datei nur ein Lese-Handle; so liegt sie
+       weiterhin einmal im Speicher (Entscheidung 110), und er kann nicht ändern, was das Programm später speichert. Dafür trägt der Speicher
+       eine leere Zugriffsliste; ohne sie könnte er sein Handle zum Schreiben hochstufen. Kacheln schreibt er in
+       einen Puffer, dessen Größe und Aufteilung das Programm selbst bestimmt. Das WPF-Bild entsteht ohne Zwischenkopie daraus.
+     - **Der Worker gilt als nicht vertrauenswürdig.** `WorkerResponse` (Core) prüft jede Antwort gegen das, was das Programm selbst
+       weiß: Länge vor dem Reservieren von Speicher, Anzahl, Seitenindex, Seitenmaße, Koordinaten (endlich, höchstens 10⁹ pt), Aufzählungen,
+       Rechtecke, Verschachtelung des Inhaltsverzeichnisses, überzählige Bytes. Jeder Verstoß beendet den Worker. Er schickt nie
+       Fehlertexte, nur eine Fehlerart; Links gehen durch `LinkPolicy` wie bisher. Werte, die eine beschädigte Datei liefert (keine Zahl, zu
+       groß), macht schon der Worker unschädlich, damit solche Dateien weiter aufgehen.
+     - **Reihenfolge:** sichtbare Kacheln, dann Text und Links, dann Miniaturen, zuletzt der Suchindex (`PendingWork`). Ein Abbruch entfernt
+       wartende Aufträge sofort; laufende enden, wo PDFium es zulässt (Text). Formularfelder werden Seite für Seite gelesen, damit
+       dazwischen Kacheln entstehen.
+     - **Zeitlimits** (`WorkerWatchdog`): 60 s für den Start, 180 s fürs Öffnen, sonst 60 s ohne irgendeine Antwort, während etwas wartet.
+       Gezählt wird ab der letzten Antwort, weil der Worker Aufträge nacheinander abarbeitet; Standby des Rechners zählt nicht mit.
+     - **Tests** (`SandboxProtocolTests`): jede Nachricht hin und zurück, an jeder Stelle abgeschnitten, 48.000 veränderte und zufällige
+       Nachrichten. Dabei gefunden und behoben: `LinkPolicy` warf bei Hostnamen mit unzulässigen Unicode-Zeichen eine Ausnahme; eine solche
+       Adresse in einer PDF ließ bisher alle Links ihrer Seite ausfallen.
+
+166. **Rechte des Workers (Phase W3).** Alles gilt, bevor seine erste Anweisung läuft (`SandboxedProcess`): LPAC ohne Fähigkeiten, Job Object,
+     Verbot von Kindprozessen, eigener Desktop, Mitigations, genau zwei geerbte Handles, eine eigene kleine Umgebung und eine Zugriffsliste,
+     mit der auch andere Worker den Prozess nicht öffnen können.
+     - **Speicher:** halber Arbeitsspeicher des Rechners, mindestens 1 GB, höchstens 4 GB je Worker. Datei und Kacheln zählen nicht mit.
+     - **Leserecht auf die Programmdateien:** Ein App-Container liest nur, was ihn nennt. Liegt das Programm im Benutzerprofil (Setup,
+       entpacktes ZIP), bekommen beim ersten Start die acht Dateien des Workers einen Eintrag „Lesen und Ausführen“ für genau diesen Container.
+       Der Ordner selbst nicht: Wer das ZIP direkt in „Downloads“ entpackt, gäbe sonst alles darin frei. Darf das Programm die Rechte
+       nicht ändern (Ordner eines Administrators, Netzlaufwerk), kopiert es die Dateien nach
+       `%LOCALAPPDATA%\PdfViewer\Worker`. Unter „Programme“ ist nichts nötig. Verworfen: immer kopieren (doppelte Dateien, zweiter
+       Stand nach Updates).
+     - **Profil:** Windows verlangt einmal je Benutzer ein registriertes Container-Profil (leerer Ordner in `%LOCALAPPDATA%\Packages`). Die
+       Deinstallation entfernt Profil und Kopien.
+     - **Passwörter** gehen nur durch die Pipe, nie über Befehlszeile oder Umgebung. Beide Seiten überschreiben ihre Puffer nach
+       Gebrauch; der Worker bekommt nur die Byte-Formen und behält keine. Nicht überschreibbar bleiben der Puffer der Pipe im Kernel und
+       der .NET-String im Programm (Entscheidung 133).
+     - **Kein stiller Rückfall:** Startet der Worker nicht, erscheint eine Meldung mit Ursache und Abhilfe, und die Datei wird nicht geöffnet.
+       Der einzige Ersatz ist der normale App-Container statt LPAC, auch er ohne Netz und Benutzerdateien; das steht als Warnung im Log.
+     - **LPAC und Abstürze:** Nach einem Absturz wartete der Prozess über eine Minute auf Dienste von Windows, die er nicht erreicht
+       (Ereignisprotokoll, Fehlerberichterstattung). Das Protokoll ist abgeschaltet, und die Fehlerausgabe liegt auf der Antwort-Pipe: Der erste
+       Text der Laufzeit („Fatal error“) meldet den Absturz sofort. Fehlerberichte mit Teilen des Dokuments entstehen so auch nicht.
+     - **Tests** (`SandboxRightsTests`): `cmd`, `curl` und `reg` von Windows laufen in derselben Sandbox und scheitern an Benutzerdateien,
+       Schreiben, Registry, Netz und Kindprozessen, jeweils mit Gegenprobe. Der ausgelieferte Worker braucht dafür keinen Prüfcode.
+
+167. **Lesende Funktionen im Worker (Phase W4).** `ISourceDocument` ist jetzt die Sicht des Programms auf ein Quelldokument. Dateien des
+     Benutzers sind ein `SandboxedDocument` (Worker), `PdfiumDocument` ist PDFium im eigenen Prozess: im Worker, für Seiten aus Bildern und in
+     Tests.
+     - **Über den Worker laufen:** Öffnen (auch mit Passwort und nach dem Speichern), Seitenmaße, Kacheln, Miniaturen, Druckvorschau, Text mit
+       Zeichenpositionen, Suchindex, OCR-Vorlage, Inhaltsverzeichnis, Links und ihre Ziele, Formularfelder, übernommene Annotationen und die
+       Prüfung des Besitzer-Passworts.
+     - **Formulare:** Das Programm liest die Felder und gibt sie dem Worker zurück, weil er sie zum Setzen von Werten braucht. Ungespeicherte
+       Werte reisen vor dem Kachelauftrag durch dieselbe Pipe; so zeigt eine Kachel genau den Stand, für den sie angefordert wurde, auch
+       nach Rückgängig. Drehen, Umsortieren und Einfügen betreffen nur die Seitenliste und bleiben unverändert.
+     - **Außerhalb des Workers bleibt nur die Logik auf geprüften Daten:** Textlayout, Paragrafenzeichen, Markierungen, OCR.
+     - **Ausnahmen, in denen PDFium im Programm noch eine fremde Datei öffnet** (Teil 2), jeweils nur für die Dauer des Vorgangs und aus
+       demselben gemeinsamen Speicher:
+       1. Speichern und Speichern unter (auch mit und ohne Passwortschutz),
+       2. Seiten extrahieren und Seiten in den Explorer ziehen,
+       3. Zusammensetzen der Druckdatei und das Drucken selbst,
+       4. Prüfen einer gerade verschlüsselten Datei.
+     - **Keine Ausnahme, weil nichts Fremdes gelesen wird:** aus Bildern erzeugte Seiten (nur vom Programm geschriebene Pixel) und die
+       eingebaute Schrift für Textfelder. Die Diagnosemodi `--selftest` und `--searchbench` des Debug-Builds messen PDFium selbst und öffnen
+       ihre Datei direkt.
+     - **Tests** (`SandboxedDocumentTests`, `SandboxSessionTests`): für zwölf Beispiele und bearbeitete Dokumente sind Pixel, Zeichen,
+       Boxen, Links, Gliederung, Felder und gespeicherte Dateien gleich wie beim bisherigen Weg; beim Lesen öffnet das Programm selbst
+       kein natives Dokument. Tests, die den Worker brauchen, tragen `TestRequirement.Sandbox`.
+
+168. **Absturz und Lebenszyklus des Workers (Phase W5).** Was nach einem Ausfall geschieht, entscheidet `WorkerRestartPolicy` (Core).
+     - **Ausfallarten:** abgestürzt, hängt (Zeitlimit), Speichergrenze erreicht, ungültige Antwort, Start gescheitert. Ins Log kommt nur
+       die Art, nie Name, Inhalt oder Fehlertext des Workers.
+     - **Ein automatischer Neustart:** Beim ersten Ausfall übernimmt ein neuer Worker unbemerkt und wiederholt die wartenden Aufträge; er
+       bekommt dieselben Bytes aus dem gemeinsamen Speicher, nicht die womöglich geänderte Datei. Danach zeigt der Tab die Ursache
+       mit „Neu laden“. Erst „Neu laden“ erlaubt wieder einen automatischen Neustart. Nach einer ungültigen Antwort gibt es keinen: Eine
+       Datei, die den Worker übernimmt, bekommt ungefragt keinen zweiten Versuch.
+     - **Änderungen bleiben erhalten,** weil Seitenliste, Annotationen, Formularwerte und Rückgängig im Programm liegen. Der Suchindex
+       wartet und macht nach „Neu laden“ weiter. Eine Seite, deren Annotationen noch unbekannt sind, lässt sich in dieser Zeit nicht
+       bearbeiten; sonst gingen vorhandene Markierungen beim Speichern verloren.
+     - **Schreiben nach einem Absturz:** Bis Teil 2 öffnet das Programm die Datei zum Speichern, Extrahieren und Drucken selbst. Hat sie schon einen
+       Worker beendet, fragt es deshalb vorher (Vorgabe „Nein“). Seiten in den Explorer ziehen geht dann nicht, weil beim Ziehen keine Frage möglich ist.
+     - **Ende:** Der Worker gehört zum Dokument, nicht zum Fenster; Herausziehen und Andocken ändern an ihm nichts. Beim Schließen des
+       Tabs wird er sofort beendet, mit dem Programm auch dann, wenn dieses selbst abstürzt (Job Object). Eine zweite Instanz, die nur
+       ihre Dateien übergibt, startet keinen.
+     - **Vorbereiteter Worker:** Einer startet mit dem Programm und gehört dem ersten geöffneten Dokument; das spart dort rund 50 ms.
+       Weitere laufen nicht auf Vorrat, damit nach dem Schließen des letzten Tabs keiner übrig ist.
+     - **Tests** (`SandboxLifecycleTests`, `SandboxCrashTests`, UI-Szenario „worker“): Worker abschießen, anhalten, bei der Arbeit schließen, echter
+       Zugriffsfehler in PDFium, 50-mal öffnen und schließen ohne übrige Prozesse, Handles oder Speicher.
+
+169. **Auslieferung, Tests und Messung der Abschottung (Phase W6).**
+     - **Build und Release:** Das App-Projekt verweist auf `PdfViewer.Worker`; dadurch liegt der Worker nach jedem Build und jeder Veröffentlichung neben
+       `PdfViewer.exe`. Der Workflow „Release“ und `Test-ReleasePackage.ps1` verlangen seine Dateien, dieselbe Version und dass er startet. Neue
+       Abhängigkeiten gibt es nicht; das .NET-Startprogramm steckt jetzt in zwei EXE (Lizenzhinweise ergänzt).
+     - **CI:** Tests mit Worker tragen `TestRequirement.Sandbox` und werden mit Grund übersprungen, wo Windows ihn nicht startet. Die Protokolltests
+       im Core laufen überall.
+     - **Gemessen** auf dem Entwicklungsrechner (`--sandboxbench`, Release, Windows 11, PDFium vorher im Programm gegen Worker):
+
+       | | vorher | nachher | Vorgabe |
+       |---|---|---|---|
+       | Öffnen bis zur ersten Kachel (`sample-500.pdf`) | 9 ms | 87 ms, erstes Dokument 36 ms | höchstens +300 ms |
+       | Kachel 256 px (fünf Beispiele) | 0,21–2,97 ms | 0,22–3,00 ms (−6 bis +11 %) | höchstens +20 % |
+       | Kachel 512 px | 0,45–4,31 ms | 0,34–4,05 ms (−27 bis −5 %) | höchstens +20 % |
+       | Seitentext | 1,96 ms | 2,68 ms (+36 %) | – |
+       | 30 Dateien auf einmal | 0,1 s | 1,6 s | – |
+       | Tabwechsel, UI-Zeit im Mittel | 8,4 ms | 7,3 ms | 16 ms |
+
+       Der Seitentext kostet rund 0,7 ms mehr je Seite (Übertragen und Prüfen); der Suchindex braucht für 500 Seiten etwa 0,3 s länger.
+     - **Messfalle:** Im Testläufer schien der Worker 25–40 % langsamer. Ursache war nicht die Abschottung: .NET markiert eigene EXE seit Version 9 für
+       Hardware-Schattenstapel (CET), den Testläufer nicht, und PDFium zeichnet mit ihnen langsamer (nachgemessen: dasselbe Programm ohne die
+       Markierung 0,79 statt 1,08 ms je Kachel). `PdfViewer.exe` lief seit der Umstellung auf .NET 10 damit. Gemessen wird deshalb nur im Programm selbst. Der Schutz bleibt in beiden Programmen eingeschaltet.
+     - **Verworfen:** Kacheln aus dem gemeinsamen Speicher erst umkopieren (bei großen Kacheln langsamer), zwei PDFium-Threads im Worker (langsamer).
+     - **Offen:** Die Installation über das Setup und der Start von einem Netzlaufwerk sind nur von Hand zu prüfen (Liste
+       „Manuelle Prüfung: Abschottung“).
+
+170. **Windows 11 als Voraussetzung.** Bisher galten Windows 10 ab 1809 und Windows 11, ab jetzt gilt Windows 11 (x64).
+     - **Grund:** Microsoft unterstützt Windows 10 seit dem 14. Oktober 2025 nicht mehr (nur noch mit bezahlten Sicherheitsupdates). Die
+       Abschottung (Entscheidungen 164–169) ist nur unter Windows 11 und Windows Server 2025 (CI) geprüft; ob der Worker unter Windows 10 als LPAC
+       startet, hängt von der Version ab und wurde nie gemessen. Ein Programm, das PDFs aus dem Netz liest, soll auf einem System laufen, das
+       noch Sicherheitsupdates bekommt.
+     - **Was sich ändert:** Dokumentation und Prüfung. Getestet, gemessen und von Hand geprüft wird nur unter Windows 11; Fehler, die nur unter
+       Windows 10 auftreten, werden nicht mehr behoben.
+     - **Was bleibt:** Das Programm sperrt Windows 10 nicht. Setup, `SupportedOSPlatformVersion` (10.0.17763.0) und die Zielplattform
+       `net10.0-windows10.0.19041.0` (Windows-SDK-Projektion für die OCR, Entscheidung 33) bleiben, ebenso die Rückfälle im Code (Segoe MDL2
+       Assets statt Segoe Fluent Icons, Attribut 19 der Titelleiste, normaler App-Container statt LPAC). Sie kosten nichts und werden nicht
+       entfernt, aber auch nicht mehr geprüft.
+     - **Verworfen:** eine Sperre im Setup oder beim Start. Sie nähme Benutzern, bei denen das Programm heute läuft, ohne Not den Zugang; sie
+       bleibt möglich, falls Windows 10 später Probleme macht.
+
 ## Bekannte Einschränkungen
+
+- Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet
+  noch gemessen; Fehler, die nur dort auftreten, werden nicht behoben.
+
+- Abschottung (Entscheidungen 164–169): Speichern, Extrahieren, Ziehen in den Explorer und Drucken lesen die Datei noch im Programm selbst. Stürzt
+  PDFium dabei ab, beendet das weiterhin das Programm; hat eine Datei schon einen Leseprozess beendet, fragt es vorher. Je offenem Dokument läuft
+  ein eigener Prozess (rund 10–20 MB eigener Speicher), auch für jede eingefügte PDF; das Öffnen dauert rund 80 ms länger, viele Dateien auf einmal
+  entsprechend mehr. OCR und Bilddecoder von Windows laufen im Programm.
 
 - Installer und Updates (Entscheidungen 143–152): Setup und Programm sind nicht signiert (SmartScreen-Warnung beim ersten
   Setup). Updates kommen nur an, solange das Repository öffentlich ist. Wird die App in den
@@ -6694,9 +6939,8 @@ vorhanden ein eigener Scan mit Textebene.
   und hängen nicht vom freien Speicher des Rechners ab. Nach „Ja“ braucht ein großer Bild-Import weiterhin rund 4 Byte
   je Pixel (PDFium hält die Bilder bis zum Speichern unkomprimiert). Bilddaten aus Zwischenablage und Drop werden auf
   dem UI-Thread kopiert, bevor ihre Maße bekannt sind (dekodiert wird dort nichts). Geprüft werden Metadaten vor dem
-  Entpacken; was PDFium erst beim Rendern einer Seite anfordert (Inhalte einzelner Seiten), ist nicht begrenzt, und
-  eine fehlgeschlagene native Anforderung in PDFium beendet den Prozess weiterhin (ein eigener Render-Prozess war nicht
-  im Umfang). Eingebettete Riesenbilder dekodiert PDFium verkleinert (gemessen unkritisch).
+  Entpacken; was PDFium erst beim Rendern einer Seite anfordert (Inhalte einzelner Seiten), begrenzt der Speicher des Leseprozesses
+  (Entscheidung 166): Er endet dann, das Programm läuft weiter. Eingebettete Riesenbilder dekodiert PDFium verkleinert (gemessen unkritisch).
 - Gescannte Seiten **ohne** Textebene bekommen keine OCR und bieten keine Auswahl. OCR läuft nur auf Scans, die
   schon eine unsichtbare OCR-Ebene haben (Entscheidung 33).
 - Spalten werden nur an Weißraum über die ganze Spaltenhöhe erkannt (Entscheidung 102): Eine Überschrift direkt über
@@ -6709,8 +6953,8 @@ vorhanden ein eigener Scan mit Textebene.
   (Zeichen gleichmäßig verteilt), die Markierung innerhalb eines Worts ist daher nur ungefähr. Ohne installierte
   OCR-Sprache in Windows bleibt die Textebene der Datei.
 - Dunkles Design (Entscheidung 162): Dateiauswahl von Windows, Einstellungsdialoge der Druckertreiber und die Meldung über einen unerwarteten
-  Fehler zeichnet Windows; sie folgen dem Modus von Windows, nicht der Einstellung der App. Vor Windows 10 1809 bleibt die
-  Titelleiste hell. Seiten werden nicht invertiert.
+  Fehler zeichnet Windows; sie folgen dem Modus von Windows, nicht der Einstellung der App. Seiten werden
+  nicht invertiert.
 - Beim Speichern gehen Lesezeichen, Anhänge, benannte Ziele, XMP-Metadaten und eine Verschlüsselung verloren
   (Entscheidung 29); bei einem Formular, das ausfüllbar bleibt, und beim Speichern eines vollständigen Dokuments (alle
   Seiten genau einer Datei, beliebig umsortiert und gedreht) bleibt alles außer der Verschlüsselung erhalten

@@ -114,6 +114,11 @@ public partial class MainWindow
     /// </summary>
     internal async Task<bool> ExtractPagesToAsync(DocumentSession session, IReadOnlyList<int> indices, string target)
     {
+        if (!await MayWriteAsync(session, "Seiten extrahieren"))
+        {
+            return false;
+        }
+
         var pages = indices.Select(i => session.Model.Pages[i]).ToList(); // as shown, including unsaved changes
         if (await ResolveProtectionAsync(session, ProtectionOperation.Extract, target) is not { } security)
         {

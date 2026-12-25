@@ -6,7 +6,8 @@ namespace PdfViewer.App.Diagnostics;
 /// <summary>
 /// The diagnostic start modes (decision 122), compiled only into the debug build like everything in this folder:
 /// <c>--uitest datei.pdf ausgabe [zweite.pdf]</c> (scripted UI test, <c>samples/Run-UiTest.ps1</c>),
-/// <c>--selftest datei.pdf ausgabe [seiten]</c> and <c>--searchbench datei.pdf ausgabe [begriff]</c> and <c>--loadprobe datei bericht.txt</c>. The release build
+/// <c>--selftest datei.pdf ausgabe [seiten]</c> and <c>--searchbench datei.pdf ausgabe [begriff]</c>,
+/// <c>--loadprobe datei bericht.txt</c> and <c>--sandboxbench datei.pdf bericht.txt</c>. The release build
 /// has no such switches: there <see cref="Core.Sessions.StartArguments"/> treats a command line that starts with an option
 /// as no files, i.e. a normal start.
 /// </summary>
@@ -37,7 +38,10 @@ internal static class DiagnosticModes
                 app.Shutdown(RunHeadless(args[2], "searchbench.txt", () => SearchBench.Run(args[1], args[2], optional)));
                 return true;
             case "--loadprobe":
-                app.Shutdown(RunLoadProbe(args[1], args[2]));
+                app.Shutdown(RunReport(args[2], () => LoadProbe.Run(args[1], args[2])));
+                return true;
+            case "--sandboxbench":
+                app.Shutdown(RunReport(args[2], () => SandboxBench.Run(args[1], args[2])));
                 return true;
             default:
                 return false;
@@ -49,13 +53,13 @@ internal static class DiagnosticModes
         app.Shutdown(await UiTest.RunAsync(pdf, output, second));
 
     /// <summary>
-    /// <c>--loadprobe datei bericht.txt</c> (decision 107): a failure is appended to the report.
+    /// Modes that write one report file (<c>--loadprobe</c>, decision 107, and <c>--sandboxbench</c>, decision 169): a failure is appended to it.
     /// </summary>
-    private static int RunLoadProbe(string path, string reportPath)
+    private static int RunReport(string reportPath, Func<int> run)
     {
         try
         {
-            return LoadProbe.Run(path, reportPath);
+            return run();
         }
 #pragma warning disable CA1031 // Headless mode: report every failure as exit code, never show a dialog.
         catch (Exception ex)

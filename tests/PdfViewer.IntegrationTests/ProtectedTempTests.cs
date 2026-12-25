@@ -39,7 +39,7 @@ public sealed class ProtectedTempTests : IDisposable
         }
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void A_drag_export_of_a_protected_document_is_encrypted_with_the_open_password()
     {
         using var session = Open(Owner);
@@ -60,7 +60,7 @@ public sealed class ProtectedTempTests : IDisposable
         Assert.Equal(0, ReadablePdfs());
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void Without_owner_rights_a_drag_export_is_blocked_and_never_written_plain()
     {
         using var session = Open(User);
@@ -74,7 +74,7 @@ public sealed class ProtectedTempTests : IDisposable
         Assert.Empty(Directory.Exists(_temp.Root) ? Directory.EnumerateFiles(_temp.Root, "*", SearchOption.AllDirectories) : Array.Empty<string>());
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Drag_exports_go_after_the_drag_and_when_the_document_closes()
     {
         var grace = DragExportCleanup.Grace;
@@ -117,7 +117,7 @@ public sealed class ProtectedTempTests : IDisposable
         }
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void The_print_pdf_of_a_protected_document_is_encrypted_and_deleted_with_the_job()
     {
         using var session = Open(User); // printing needs no owner rights: the file never leaves the process readable
@@ -137,7 +137,7 @@ public sealed class ProtectedTempTests : IDisposable
         Assert.False(Directory.Exists(job.TempFolder));
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void The_print_pdf_of_an_unprotected_document_stays_as_before()
     {
         var plain = Path.Combine(_folder, "offen.pdf");

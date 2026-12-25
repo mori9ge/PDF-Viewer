@@ -143,7 +143,7 @@ public sealed class ImageImportTests : IDisposable
         Assert.Throws<InvalidDataException>(() => ImageImporter.ConvertToPdf(path, TestConsent.NoQuestions()));
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void Loader_reports_bad_files_and_loads_the_others()
     {
         var png = new PngBitmapEncoder();

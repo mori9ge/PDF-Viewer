@@ -37,7 +37,7 @@ public sealed class ProtectedSaveTests : IDisposable
         }
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Saved_with_owner_rights_the_file_stays_protected_with_the_open_password()
     {
         using var session = Open(Owner);
@@ -69,7 +69,7 @@ public sealed class ProtectedSaveTests : IDisposable
         Assert.NotNull(session.ProtectionPassword);
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Without_owner_rights_protected_saving_asks_and_then_keeps_the_open_password()
     {
         using var session = Open(User);
@@ -89,7 +89,7 @@ public sealed class ProtectedSaveTests : IDisposable
         Assert.True(reopened.HasOwnerRights); // the documented consequence: the own encryption grants every permission
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_protected_document_is_never_saved_unprotected_without_a_decision()
     {
         using var session = Open(User);
@@ -106,7 +106,7 @@ public sealed class ProtectedSaveTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(_folder, "*" + AtomicFileWriter.TempMarker + "*"));
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Unprotected_saving_needs_the_owner_decision_and_then_writes_a_plain_file()
     {
         using var session = Open(Owner);
@@ -121,12 +121,17 @@ public sealed class ProtectedSaveTests : IDisposable
         Assert.Equal(ProtectionState.None, session.Protection); // the tab now shows the unprotected file
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Extracted_pages_are_protected_with_the_open_password()
     {
         using var session = Open(Owner);
         await session.WhenFormModelsLoadedAsync();
-        var own = session.Sources.Get(session.Model.Pages[2].SourceId).Document.GetPageRotation(2);
+        int own;
+        using (var file = PdfiumDocument.Open(session.FilePath, Owner))
+        {
+            own = file.GetPageRotation(2);
+        }
+
         session.Model.Rotate(LastPage, 180);
         var pages = new[] { session.Model.Pages[2], session.Model.Pages[0] };
         var target = Path.Combine(_folder, "extrahiert.pdf");
@@ -143,7 +148,7 @@ public sealed class ProtectedSaveTests : IDisposable
         Assert.True(session.Model.IsDirty); // extracting changes nothing in the document
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_canceled_protected_save_leaves_the_file_and_no_temporary_file()
     {
         using var session = Open(Owner);
@@ -160,7 +165,7 @@ public sealed class ProtectedSaveTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(_folder, "*" + AtomicFileWriter.TempMarker + "*"));
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Inserted_unprotected_pages_keep_the_document_protected()
     {
         using var session = Open(Owner);
@@ -176,7 +181,7 @@ public sealed class ProtectedSaveTests : IDisposable
         Assert.Equal(PdfOpenError.PasswordRequired, PdfiumDocument.TryOpen(_path).Error?.Error);
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void Unprotected_documents_are_written_as_before()
     {
         var plainPath = Path.Combine(_folder, "offen.pdf");
@@ -215,7 +220,7 @@ public sealed class ProtectedSaveTests : IDisposable
         var texts = new List<string>();
         foreach (var page in session.Model.Pages)
         {
-            texts.Add(session.Sources.Get(page.SourceId).Document.GetPageText(page.SourcePageIndex, CancellationToken.None).Text);
+            texts.Add(session.Sources.GetPageText(page with { Rotation = 0 }, CancellationToken.None).Text);
         }
 
         return texts;

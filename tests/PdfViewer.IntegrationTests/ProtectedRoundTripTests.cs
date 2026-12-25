@@ -35,7 +35,7 @@ public sealed class ProtectedRoundTripTests : IDisposable
         return document.GetPageText(0, CancellationToken.None).Text;
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Protect_save_and_open_again_with_the_password()
     {
         var plain = Path.Combine(_folder, "bericht.pdf");
@@ -77,7 +77,7 @@ public sealed class ProtectedRoundTripTests : IDisposable
         Assert.Equal(FirstLine(plain, null), FirstLine(savedAgain, Password));
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void A_session_opened_with_an_over_long_password_does_not_reuse_it()
     {
         var path = Path.Combine(_folder, "lang.pdf");

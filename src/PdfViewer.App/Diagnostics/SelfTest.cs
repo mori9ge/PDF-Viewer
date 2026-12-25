@@ -32,8 +32,8 @@ internal static class SelfTest
         var inv = CultureInfo.InvariantCulture;
         var sw = Stopwatch.StartNew();
         using var sources = new PdfiumSources();
-        var source = sources.Add(PdfiumDocument.Open(pdfPath), Path.GetFileName(pdfPath), pdfPath);
-        var doc = source.Document;
+        var doc = PdfiumDocument.Open(pdfPath); // PDFium itself, in this process (debug build only)
+        var source = sources.Add(doc, Path.GetFileName(pdfPath), pdfPath);
         var textProvider = new Ocr.OcrTextProvider(sources); // same text as the app: OCR gap filling on scans
         report.AppendLine(inv, $"file: {pdfPath}");
         report.AppendLine(inv, $"pages: {doc.PageCount}, open: {sw.ElapsedMilliseconds} ms");

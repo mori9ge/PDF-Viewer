@@ -76,9 +76,9 @@ internal sealed partial class UiTest
         return null;
     }
 
-    private void ReportReadable(string theme)
+    private void ReportReadable(string theme, int minimum = 100)
     {
-        Log(_unreadable.Count == 0 && _readableTexts > 100
+        Log(_unreadable.Count == 0 && _readableTexts > minimum
             ? $"readable texts ({theme}): ok, {_readableTexts} checked"
             : $"readable texts ({theme}): FAILED ({_readableTexts} checked) " + string.Join("; ", _unreadable));
         _unreadable.Clear();

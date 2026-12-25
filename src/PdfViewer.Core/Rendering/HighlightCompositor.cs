@@ -51,7 +51,7 @@ public static class HighlightCompositor
         var x1 = (int)Math.Ceiling(clipped.Right);
         var y0 = (int)Math.Floor(clipped.Top);
         var y1 = (int)Math.Ceiling(clipped.Bottom);
-        var pixels = buffer.Pixels;
+        var pixels = buffer.Span;
         for (var y = y0; y < y1; y++)
         {
             var coverY = Math.Min(y + 1, clipped.Bottom) - Math.Max(y, clipped.Top);

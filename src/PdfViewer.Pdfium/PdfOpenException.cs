@@ -20,6 +20,12 @@ public enum PdfOpenError
 
     /// <summary>The user said no to the question about an unusually large file: stop without an error message.</summary>
     Declined,
+
+    /// <summary>The PDF worker could not be started with its restrictions (decision 166): nothing was parsed.</summary>
+    SandboxUnavailable,
+
+    /// <summary>The worker crashed, hung or ran out of memory while opening the file (decision 168).</summary>
+    WorkerFailed,
 }
 
 /// <summary>

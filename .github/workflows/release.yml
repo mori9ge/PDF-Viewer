@@ -107,8 +107,12 @@ jobs:
           $folder = "$env:RUNNER_TEMP/PdfViewer"
           dotnet publish src/PdfViewer.App -c Release -r win-x64 --self-contained false -o $folder
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $built = (Get-Item "$folder/PdfViewer.exe").VersionInfo.ProductVersion
-          if ($built -ne $env:VERSION) { Write-Output "::error title=Release::PdfViewer.exe hat Version $built statt $env:VERSION."; exit 1 }
+          # Beide Programme: ohne PdfViewer.Worker.exe öffnet die App keine Datei (Entscheidung 169).
+          foreach ($name in 'PdfViewer.exe', 'PdfViewer.Worker.exe') {
+            if (-not (Test-Path "$folder/$name")) { Write-Output "::error title=Release::$name fehlt in der Veröffentlichung."; exit 1 }
+            $built = (Get-Item "$folder/$name").VersionInfo.ProductVersion
+            if ($built -ne $env:VERSION) { Write-Output "::error title=Release::$name hat Version $built statt $env:VERSION."; exit 1 }
+          }
           $upload = "$env:RUNNER_TEMP/upload"
           New-Item -ItemType Directory -Force $upload | Out-Null
           $zip = "$upload/PdfViewer-$env:VERSION-win-x64.zip"

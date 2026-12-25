@@ -73,7 +73,7 @@ public class PasswordProtectTests
         Assert.Contains("Objektstrom", after.GetPageText(0, CancellationToken.None).Text, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Protecting_an_opened_file_with_streams_saves_it_like_the_menu_does()
     {
         // The path of "Mit Passwort schützen …" in the app: session of the file on disk, DocumentSaver with a password.

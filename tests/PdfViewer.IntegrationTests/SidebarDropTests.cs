@@ -24,7 +24,7 @@ public sealed class SidebarDropTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    [RequiresFact(TestRequirement.InteractiveDesktop)]
+    [RequiresFact(TestRequirement.InteractiveDesktop, TestRequirement.Sandbox)]
     public void PngAndJpgDroppedOntoTheSidebar_BecomeTwoNewPages()
     {
         var pdf = Path.Combine(_dir, "drei.pdf");

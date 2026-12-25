@@ -256,7 +256,17 @@ public static class LinkPolicy
             return LinkCheck.Refuse(LinkRejection.SchemeNotAllowed, uri.Scheme);
         }
 
-        if (string.IsNullOrEmpty(uri.Host) || string.IsNullOrEmpty(uri.IdnHost))
+        string idnHost;
+        try
+        {
+            idnHost = uri.IdnHost;
+        }
+        catch (UriFormatException)
+        {
+            return LinkCheck.Refuse(LinkRejection.Invalid, scheme); // a host with characters no name may have; TryCreate accepts it
+        }
+
+        if (string.IsNullOrEmpty(uri.Host) || string.IsNullOrEmpty(idnHost))
         {
             return LinkCheck.Refuse(LinkRejection.MissingHost, scheme);
         }

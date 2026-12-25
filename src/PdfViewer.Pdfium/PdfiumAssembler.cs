@@ -124,9 +124,10 @@ public sealed class PdfiumAssembler : IPdfAssembler
         var formSources = plan.Mode == FormSaveMode.Flatten
             ? pages.Select(p => p.SourceId).Distinct().Where(id => options.FormModelOf?.Invoke(id) is { HasFields: true }).ToHashSet()
             : new HashSet<int>();
+        using var sources = new ImportSources(_sources, options.FormModelOf);
         foreach (var id in formSources)
         {
-            _sources.Get(id).Document.ApplyFormValues(values, id);
+            sources.Get(id).ApplyFormValues(values, id);
         }
 
         FpdfDocumentT destination;
@@ -143,7 +144,7 @@ public sealed class PdfiumAssembler : IPdfAssembler
         {
             // 1. Import per source, in order of first appearance. destinationOrder[k] = final position of imported page k.
             var destinationOrder = new List<int>(pages.Count);
-            ImportGroups(destination, pages, Enumerable.Range(0, pages.Count), destinationOrder, progress, cancellationToken);
+            ImportGroups(sources, destination, pages, Enumerable.Range(0, pages.Count), destinationOrder, progress, cancellationToken);
 
             // 2. Reorder: move the page destined for position i to index i, for i = 0, 1, ...
             cancellationToken.ThrowIfCancellationRequested();
@@ -182,11 +183,12 @@ public sealed class PdfiumAssembler : IPdfAssembler
         var formSource = _sources.Get(formSourceId);
         var model = options.FormModelOf?.Invoke(formSourceId);
         using var info = new FPDF_FORMFILLINFO { Version = 1 };
-        FpdfDocumentT destination;
+        using var sources = new ImportSources(_sources, options.FormModelOf);
+        using var copy = formSource.Document.OpenWorkingCopy(); // closed last, after its form environment
+        var destination = copy.Document;
         FpdfFormHandleT? form = null;
         lock (PdfiumLibrary.Sync)
         {
-            destination = formSource.Document.OpenWorkingCopy();
             if (model is not null)
             {
                 form = fpdf_formfill.FPDFDOC_InitFormFillEnvironment(destination, info);
@@ -220,7 +222,7 @@ public sealed class PdfiumAssembler : IPdfAssembler
             // 2. The kept pages are in source order; pages of other sources are appended per source.
             var destinationOrder = positionOf.Keys.Order().Select(i => positionOf[i]).ToList();
             var others = Enumerable.Range(0, pages.Count).Where(i => pages[i].SourceId != formSourceId);
-            ImportGroups(destination, pages, others, destinationOrder, progress, cancellationToken);
+            ImportGroups(sources, destination, pages, others, destinationOrder, progress, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Reorder(destination, destinationOrder);
             progress?.Report(0.7);
@@ -272,8 +274,6 @@ public sealed class PdfiumAssembler : IPdfAssembler
                 {
                     fpdf_formfill.FPDFDOC_ExitFormFillEnvironment(form);
                 }
-
-                fpdfview.FPDF_CloseDocument(destination);
             }
         }
     }
@@ -294,7 +294,7 @@ public sealed class PdfiumAssembler : IPdfAssembler
     }
 
     /// <summary>Imports the given positions of the page list, one call per source, appending at the end.</summary>
-    private void ImportGroups(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IEnumerable<int> positions, List<int> destinationOrder, IProgress<double>? progress, CancellationToken cancellationToken)
+    private void ImportGroups(ImportSources sources, FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IEnumerable<int> positions, List<int> destinationOrder, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var imported = destinationOrder.Count;
         foreach (var group in positions.GroupBy(i => pages[i].SourceId))
@@ -306,12 +306,12 @@ public sealed class PdfiumAssembler : IPdfAssembler
             // the list order afterwards.
             var groupPositions = group.OrderByDescending(p => pages[p].SourcePageIndex).ThenBy(p => p).ToArray();
             var indices = groupPositions.Select(p => pages[p].SourcePageIndex).ToArray();
-            var source = _sources.Get(group.Key);
+            var source = sources.Get(group.Key);
             lock (PdfiumLibrary.Sync)
             {
-                if (fpdf_ppo.FPDF_ImportPagesByIndex(destination, source.Document.Handle, ref indices[0], (ulong)indices.Length, imported) == 0)
+                if (fpdf_ppo.FPDF_ImportPagesByIndex(destination, source.Handle, ref indices[0], (ulong)indices.Length, imported) == 0)
                 {
-                    throw new IOException($"Die Seiten aus „{source.DisplayName}“ konnten nicht übernommen werden.");
+                    throw new IOException($"Die Seiten aus „{_sources.Get(group.Key).DisplayName}“ konnten nicht übernommen werden.");
                 }
             }
 
@@ -351,6 +351,35 @@ public sealed class PdfiumAssembler : IPdfAssembler
         }
 
         progress?.Report(1);
+    }
+
+    /// <summary>
+    /// The source documents of one assembly, opened in this process when their first page is imported and closed at the end
+    /// (one of the exceptions of decision 167; documents the app made itself are open here anyway).
+    /// </summary>
+    private sealed class ImportSources(PdfiumSources sources, Func<int, FormModel?>? modelOf) : IDisposable
+    {
+        private readonly Dictionary<int, ImportSource> _open = new();
+
+        public PdfiumDocument Get(int sourceId)
+        {
+            if (!_open.TryGetValue(sourceId, out var source))
+            {
+                _open[sourceId] = source = sources.Get(sourceId).Document.OpenForImport(modelOf?.Invoke(sourceId));
+            }
+
+            return source.Document;
+        }
+
+        public void Dispose()
+        {
+            foreach (var source in _open.Values)
+            {
+                source.Dispose();
+            }
+
+            _open.Clear();
+        }
     }
 
     private static void Reorder(FpdfDocumentT destination, List<int> destinationOrder)

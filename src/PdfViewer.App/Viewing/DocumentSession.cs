@@ -11,12 +11,14 @@ using PdfViewer.Core.Forms;
 using PdfViewer.Core.Layout;
 using PdfViewer.Core.Links;
 using PdfViewer.Core.Rendering;
+using PdfViewer.Core.Sandbox;
 using PdfViewer.Core.Scheduling;
 using PdfViewer.Core.Search;
 using PdfViewer.Core.Security;
 using PdfViewer.Core.Sessions;
 using PdfViewer.Core.Text;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 
 namespace PdfViewer.App.Viewing;
 
@@ -69,12 +71,65 @@ public sealed class DocumentSession : DocumentSessionBase
         Model.Changed += OnModelChanged;
         Model.AnnotationSource = sources;
         sources.AnnotationsImported += page => AnnotationsImported?.Invoke(page);
+        sources.SourceAdded += WatchAvailability;
         sources.SourceAdded += LoadFormModel;
         sources.SourceAdded += LoadStoredIndex;
         Model.Reset(sources.PagesOf(mainSource.Id));
+        WatchAvailability(mainSource);
         LoadFormModel(mainSource);
         LoadStoredIndex(mainSource);
         Perf.Restart();
+    }
+
+    // ---------------------------------------------------------------- the PDF workers behind the document (decision 168)
+
+    /// <summary>Raised on any thread when <see cref="Unavailable"/> changed (handlers only post).</summary>
+    public event EventHandler? AvailabilityChanged;
+
+    /// <summary>Raised on the UI thread after <see cref="ReloadAsync"/>: the views request again what is missing.</summary>
+    public event EventHandler? Reloaded;
+
+    /// <summary>
+    /// Why (a part of) the document cannot be read at the moment, or null. The tab then shows the reason and "Neu laden"; the page
+    /// list, annotations, form values and the undo history are untouched.
+    /// </summary>
+    public WorkerFailure? Unavailable => SandboxedSources.Select(d => d.Unavailable).FirstOrDefault(f => f is not null);
+
+    /// <summary>
+    /// The document has already ended a worker. Whatever writes it opens it in this process (part 2 of the sandbox is still to come),
+    /// so the user is asked first.
+    /// </summary>
+    public bool HasLostWorker => SandboxedSources.Any(d => d.FailureCount > 0);
+
+    /// <summary>The form fields of a source are not known (its worker was lost while reading them): saving would lose the form.</summary>
+    public bool IsFormMissing => Sources.All.Any(s => s.Document.HasForm && FormOf(s.Id) is null);
+
+    private IEnumerable<SandboxedDocument> SandboxedSources => Sources.All.Select(s => s.Document).OfType<SandboxedDocument>();
+
+    private void WatchAvailability(PdfSource source)
+    {
+        if (source.Document is SandboxedDocument document)
+        {
+            document.AvailabilityChanged += _ => AvailabilityChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>"Neu laden" (UI thread): new workers for the sources that lost theirs. True if everything can be read again.</summary>
+    public async Task<bool> ReloadAsync()
+    {
+        var results = await Task.WhenAll(SandboxedSources.Where(d => d.Unavailable is not null).Select(d => d.ReloadAsync()));
+        if (IsDisposed || results.Contains(false))
+        {
+            return false;
+        }
+
+        foreach (var source in Sources.All.Where(s => s.Document.HasForm && FormOf(s.Id) is null))
+        {
+            LoadFormModel(source); // the worker was lost while the fields were read
+        }
+
+        Reloaded?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     // ---------------------------------------------------------------- search index (decisions 69-71)
@@ -495,7 +550,7 @@ public sealed class DocumentSession : DocumentSessionBase
     private int _outlineSource = -1;
 
     /// <summary>
-    /// The outline (bookmarks) of the document's file, read once in the background (<see cref="PdfiumDocument.ReadOutline"/>)
+    /// The outline (bookmarks) of the document's file, read once in the background (<see cref="ISourceDocument.ReadOutline"/>)
     /// and again after saving replaced the file. Empty for documents without file or without bookmarks. UI thread.
     /// </summary>
     public Task<DocumentOutline> GetOutlineAsync()
@@ -507,7 +562,7 @@ public sealed class DocumentSession : DocumentSessionBase
             return Task.FromResult(DocumentOutline.Empty(-1));
         }
 
-        if (_outline is null || _outlineSource != source.Id)
+        if (_outline is null or { IsFaulted: true } || _outlineSource != source.Id)
         {
             _outlineSource = source.Id;
             var token = Lifetime;
@@ -523,7 +578,7 @@ public sealed class DocumentSession : DocumentSessionBase
     public DocumentOutline? LoadedOutline => _outline is { IsCompletedSuccessfully: true } t && Sources.All.Any(s => s.Id == _outlineSource) ? t.Result : null;
 
     /// <summary>The document of the session's file (the source read from <see cref="DocumentSessionBase.FilePath"/>), if any.</summary>
-    public PdfiumDocument? FileDocument => Sources.All.FirstOrDefault(s => s.FilePath is { } p && string.Equals(p, FilePath, StringComparison.OrdinalIgnoreCase))?.Document;
+    public ISourceDocument? FileDocument => Sources.All.FirstOrDefault(s => s.FilePath is { } p && string.Equals(p, FilePath, StringComparison.OrdinalIgnoreCase))?.Document;
 
     /// <summary>The document's file is password protected (L4): "Passwortschutz entfernen" applies, Ctrl+S would lose it.</summary>
     public bool IsEncrypted => FileDocument?.IsEncrypted == true;
@@ -552,7 +607,7 @@ public sealed class DocumentSession : DocumentSessionBase
     /// so cached tiles, thumbnails and texts are carried over to the new keys: nothing visible is rendered again.
     /// The former sources are closed.
     /// </summary>
-    public void ReplaceWithSaved(PdfiumDocument saved, string filePath)
+    public void ReplaceWithSaved(ISourceDocument saved, string filePath)
     {
         var oldPages = Model.Pages;
         var oldSources = Sources.All.Select(s => s.Id).ToList();
@@ -825,8 +880,7 @@ public sealed class DocumentSession : DocumentSessionBase
         using var buffer = Sources.RenderTile(spec.Key.Page, spec.SourceRect, spec.PixelWidth, spec.PixelHeight, forms, ct);
         ApplyHighlights(buffer, spec.Key.Page, annotations, spec.SourceRect);
         ct.ThrowIfCancellationRequested();
-        var bitmap = BitmapSource.Create(buffer.Width, buffer.Height, 96, 96, PixelFormats.Bgr32, null, buffer.Pixels, buffer.Stride);
-        bitmap.Freeze();
+        var bitmap = FrozenBitmap.From(buffer);
         Perf.RecordTileRendered(sw.Elapsed);
         if (Perf.TilesRendered == 1)
         {
@@ -859,9 +913,9 @@ public sealed class DocumentSession : DocumentSessionBase
             return;
         }
 
-        if (error is ObjectDisposedException)
+        if (error is ObjectDisposedException or DocumentUnavailableException)
         {
-            return;
+            return; // closed, or waiting for "Neu laden": nothing is wrong with the tile
         }
 
         _failedTiles.TryAdd(key, 0);
@@ -874,11 +928,10 @@ public sealed class DocumentSession : DocumentSessionBase
     {
         var size = Sources.GetPageSize(key.Page);
         var (annotations, forms) = RenderStateFor(key.Page, key.AnnotationRevision);
-        using var buffer = Sources.RenderTile(key.Page, new RectD(0, 0, size.Width, size.Height), key.PixelWidth, key.PixelHeight, forms, ct);
+        using var buffer = Sources.RenderTile(key.Page, new RectD(0, 0, size.Width, size.Height), key.PixelWidth, key.PixelHeight, forms, ct, WorkPriority.Thumbnail);
         ApplyHighlights(buffer, key.Page, annotations, new RectD(0, 0, size.Width, size.Height));
         ct.ThrowIfCancellationRequested();
-        var bitmap = BitmapSource.Create(buffer.Width, buffer.Height, 96, 96, PixelFormats.Bgr32, null, buffer.Pixels, buffer.Stride);
-        bitmap.Freeze();
+        var bitmap = FrozenBitmap.From(buffer);
         return bitmap;
     }
 
@@ -932,7 +985,7 @@ public sealed class DocumentSession : DocumentSessionBase
             return;
         }
 
-        if (error is ObjectDisposedException)
+        if (error is ObjectDisposedException or DocumentUnavailableException)
         {
             return;
         }

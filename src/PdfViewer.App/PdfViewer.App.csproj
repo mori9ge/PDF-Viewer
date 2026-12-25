@@ -66,7 +66,7 @@
     <PropertyGroup>
       <_ManifestSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\app.manifest'))</_ManifestSource>
       <_ManifestPlaceholder>version="0.0.0.0" name="PdfViewer.app"</_ManifestPlaceholder>
-      <_StampedManifest>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)app.manifest</_StampedManifest>
+      <_StampedManifest>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'app.manifest'))</_StampedManifest>
     </PropertyGroup>
     <Error Condition="!$(_ManifestSource.Contains('$(_ManifestPlaceholder)'))"
            Text="app.manifest must contain assemblyIdentity $(_ManifestPlaceholder) (the build sets the version, decision 105)." />
@@ -91,6 +91,8 @@
     <ProjectReference Include="..\PdfViewer.Core\PdfViewer.Core.csproj" />
     <!-- PDFium access (PDFiumCore, Apache-2.0; PDFium BSD-3-Clause). See THIRD-PARTY-LICENSES.md. -->
     <ProjectReference Include="..\PdfViewer.Pdfium\PdfViewer.Pdfium.csproj" />
+    <!-- The PDF worker (decision 164): its program travels next to this one in build and publish output; no code of it is used here. -->
+    <ProjectReference Include="..\PdfViewer.Worker\PdfViewer.Worker.csproj" />
   </ItemGroup>
 
 </Project>

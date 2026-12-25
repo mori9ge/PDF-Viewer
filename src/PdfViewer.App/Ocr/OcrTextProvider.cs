@@ -82,7 +82,7 @@ internal sealed class OcrTextProvider(IPageSource source) : IPageTextProvider
                 using var band = source.RenderTile(upright, rect, width, bandHeight, cancellationToken);
                 for (var row = 0; row < bandHeight; row++)
                 {
-                    Buffer.BlockCopy(band.Pixels, row * band.Stride, pixels, (y + row) * stride, stride);
+                    band.Span.Slice(row * band.Stride, stride).CopyTo(pixels.AsSpan((y + row) * stride));
                 }
             }
 

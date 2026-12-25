@@ -144,7 +144,7 @@ internal sealed partial class UiTest
         _window.DiscardAllTabsForTest();
         await WaitIdleAsync();
         var before = MeasureMemory();
-        var liveBefore = PdfiumDocument.LiveCount;
+        var liveBefore = OpenDocuments;
         var sw = Stopwatch.StartNew();
         await _window.OpenFilesHereAsync(files);
         var openMs = sw.ElapsedMilliseconds;
@@ -184,7 +184,7 @@ internal sealed partial class UiTest
         Log(string.Create(CultureInfo.InvariantCulture,
             $"load: 60 switches, UI per switch avg {sumSwitch / 60:F1} ms max {maxSwitch:F1} ms, first frame max {maxFirstFrame:F0} ms, max OnRender while scrolling {maxRender:F2} ms; " +
             $"tiles {resources.Tiles.CurrentBytes / 1048576.0:F1} of {resources.Tiles.MaxBytes / 1048576.0:F0} MB, thumbnails {resources.Thumbnails.CurrentBytes / 1048576.0:F1} of {resources.Thumbnails.MaxBytes / 1048576.0:F0} MB, " +
-            $"texts {resources.Texts.Count} of {resources.Texts.MaxBytes}; memory private {before.Private:F0} -> {during.Private:F0} MB ({(during.Private - before.Private) / 30:F1} MB per tab), managed {during.Managed:F0} MB, PDFium documents {PdfiumDocument.LiveCount - liveBefore}"));
+            $"texts {resources.Texts.Count} of {resources.Texts.MaxBytes}; memory private {before.Private:F0} -> {during.Private:F0} MB ({(during.Private - before.Private) / 30:F1} MB per tab), managed {during.Managed:F0} MB, PDFium documents {OpenDocuments - liveBefore}"));
 
         // Close all: no handles, no cache entries, no reachable session.
         var ids = sessions.SelectMany(s => s.SourceIds).ToList();
@@ -196,7 +196,7 @@ internal sealed partial class UiTest
         var after = MeasureMemory();
         var alive = weak.Count(w => w.IsAlive);
         var leftInCaches = ids.Count(resources.ContainsSource);
-        Log($"load: close all {closed}, empty state {_window.EmptyStateVisibleForTest}, PDFium documents {PdfiumDocument.LiveCount - liveBefore}, source ids still cached {leftInCaches}, " +
+        Log($"load: close all {closed}, empty state {_window.EmptyStateVisibleForTest}, PDFium documents {OpenDocuments - liveBefore}, source ids still cached {leftInCaches}, " +
             $"sessions still reachable {alive}, memory private {after.Private:F0} MB, managed {after.Managed:F1} MB");
         Directory.Delete(copies, recursive: true);
     }

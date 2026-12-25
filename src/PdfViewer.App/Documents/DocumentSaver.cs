@@ -6,6 +6,7 @@ using PdfViewer.Core.Forms;
 using PdfViewer.Core.IO;
 using PdfViewer.Core.Security;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using PdfViewer.Core.Diagnostics;
 
 namespace PdfViewer.App.Documents;
@@ -51,7 +52,7 @@ internal static class DocumentSaver
         var annotated = Enumerable.Range(0, pages.Count).Where(i => annotations(pages[i]) is { Count: > 0 }).ToArray();
         var saved = await Task.Run(() =>
         {
-            var document = PdfiumDocument.Open(target, password);
+            var document = SandboxedDocument.Open(target, password);
             try
             {
                 foreach (var i in annotated.Where(i => i < document.PageCount))

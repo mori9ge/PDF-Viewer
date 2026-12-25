@@ -57,7 +57,7 @@ public sealed class LogPrivacyTests : IDisposable
         }
     }
 
-    [RequiresFact(TestRequirement.InteractiveDesktop)]
+    [RequiresFact(TestRequirement.InteractiveDesktop, TestRequirement.Sandbox)]
     public void Release_log_after_open_search_F4_tabs_and_protected_document_has_no_contents()
     {
         var release = RunScenario(LogPolicy.Release);

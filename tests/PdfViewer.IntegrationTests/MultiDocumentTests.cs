@@ -137,11 +137,12 @@ public sealed class MultiDocumentTests : IDisposable
 
     // ---------------------------------------------------------------- (1) open, switch, close ten documents
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Ten_documents_opened_switched_and_closed_leave_no_handles_cache_entries_or_temp_files()
     {
         var files = TenDocuments();
-        var liveBefore = PdfiumDocument.LiveCount;
+        var liveBefore = OpenDocuments.Count;
+        var (nativeBefore, workersBefore) = (PdfiumDocument.NativeDocumentCount, PdfViewer.Pdfium.Sandbox.SandboxedDocument.WorkerCount);
         var tempBefore = TempEntries();
         var tabs = NewWindow();
 
@@ -151,7 +152,9 @@ public sealed class MultiDocumentTests : IDisposable
         }
 
         Assert.Equal(10, tabs.Count);
-        Assert.Equal(liveBefore + 10, PdfiumDocument.LiveCount);
+        Assert.Equal(liveBefore + 10, OpenDocuments.Count);
+        Assert.Equal(nativeBefore, PdfiumDocument.NativeDocumentCount); // none of them in this process (decision 167)
+        Assert.Equal(workersBefore + 10, PdfViewer.Pdfium.Sandbox.SandboxedDocument.WorkerCount);
 
         // Switch through all tabs like the window: deactivate the one left, show the new one.
         DocumentSession? previous = null;
@@ -174,20 +177,21 @@ public sealed class MultiDocumentTests : IDisposable
             Assert.True(await tabs.CloseAsync(tabs.Tabs[0]));
         }
 
-        await WaitUntilAsync(() => PdfiumDocument.LiveCount == liveBefore);
-        Assert.Equal(liveBefore, PdfiumDocument.LiveCount);
+        await WaitUntilAsync(() => OpenDocuments.Count == liveBefore && PdfViewer.Pdfium.Sandbox.SandboxedDocument.WorkerCount == workersBefore);
+        Assert.Equal(workersBefore, PdfViewer.Pdfium.Sandbox.SandboxedDocument.WorkerCount);
+        Assert.Equal(liveBefore, OpenDocuments.Count);
         Assert.All(sessions, s => Assert.True(s.IsDisposed));
         Assert.DoesNotContain(ids, ViewerResources.Shared.ContainsSource);
         Assert.Equal(tempBefore, TempEntries());
         Assert.Empty(_dialogs.Errors);
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_damaged_file_gives_an_error_and_no_tab()
     {
         var tabs = NewWindow();
         var good = await tabs.OpenAsync(Write("gut.pdf", PdfiumSourcesTests.CreateTextPdf("Gut")));
-        var liveBefore = PdfiumDocument.LiveCount;
+        var liveBefore = OpenDocuments.Count;
 
         var bad = await tabs.OpenAsync(Write("kaputt.pdf", "%PDF-1.7 kaputt"u8.ToArray()));
 
@@ -195,13 +199,13 @@ public sealed class MultiDocumentTests : IDisposable
         Assert.Single(tabs.Tabs);
         Assert.Same(good, tabs.ActiveTab);
         Assert.Contains(_dialogs.Errors, e => e.StartsWith("kaputt.pdf", StringComparison.Ordinal));
-        Assert.Equal(liveBefore, PdfiumDocument.LiveCount);
+        Assert.Equal(liveBefore, OpenDocuments.Count);
         await tabs.CloseAllAsync();
     }
 
     // ---------------------------------------------------------------- (2) no leak
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_closed_session_is_not_reachable_after_garbage_collection()
     {
         var tabs = NewWindow();
@@ -235,7 +239,7 @@ public sealed class MultiDocumentTests : IDisposable
 
     // ---------------------------------------------------------------- (3) same file in two windows
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task The_same_file_in_two_windows_gives_two_independent_sessions()
     {
         var file = Write("formular.pdf", FormPdf.CreateForm());
@@ -264,7 +268,7 @@ public sealed class MultiDocumentTests : IDisposable
 
     // ---------------------------------------------------------------- (4) changes stay in their tab
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Changes_in_tab_A_are_not_visible_in_tab_B_and_survive_switching()
     {
         var tabs = NewWindow();
@@ -304,7 +308,7 @@ public sealed class MultiDocumentTests : IDisposable
 
     // ---------------------------------------------------------------- (5) save A while B is active
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Saving_tab_A_while_tab_B_is_active_marks_only_A_as_saved()
     {
         var tabs = NewWindow();

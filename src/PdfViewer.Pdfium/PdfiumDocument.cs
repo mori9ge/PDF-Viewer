@@ -6,6 +6,7 @@ using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Forms;
 using PdfViewer.Core.Limits;
 using PdfViewer.Core.Rendering;
+using PdfViewer.Core.Sandbox;
 using PdfViewer.Core.Text;
 using PDFiumCore;
 using PdfViewer.Core.Diagnostics;
@@ -19,7 +20,7 @@ namespace PdfViewer.Pdfium;
 /// so rendering 20 tiles must not parse it 20 times) and are closed on eviction and on Dispose;
 /// FPDF_TEXTPAGE and FPDF_BITMAP handles are always closed in finally blocks.
 /// </summary>
-public sealed partial class PdfiumDocument : IPdfDocument
+public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
 {
     private const int FpdfBitmapBgra = 4;
     private const int FpdfAnnot = 0x01;
@@ -50,6 +51,7 @@ public sealed partial class PdfiumDocument : IPdfDocument
     private readonly IntPtr _fileBuffer;
     private readonly long _fileLength;
     private readonly string? _password;
+    private readonly Action? _releaseBuffer;
     private readonly SizeD[] _pageSizes;
     private readonly int?[] _rotations;
     private readonly PageAnnotations?[] _annotations;
@@ -61,8 +63,11 @@ public sealed partial class PdfiumDocument : IPdfDocument
     private static int _liveCount;
     private static int _nativeCount;
 
-    private PdfiumDocument(FpdfDocumentT document, IntPtr fileBuffer, long fileLength, string? password, SizeD[] pageSizes)
+    /// <param name="releaseBuffer">Called when the document is closed, for a buffer owned by someone else (shared memory); null: the
+    /// buffer comes from <see cref="NativeMemory.Alloc(nuint)"/> and is freed.</param>
+    private PdfiumDocument(FpdfDocumentT document, IntPtr fileBuffer, long fileLength, string? password, SizeD[] pageSizes, Action? releaseBuffer = null)
     {
+        _releaseBuffer = releaseBuffer;
         _document = document;
         _fileBuffer = fileBuffer;
         _fileLength = fileLength;
@@ -101,22 +106,18 @@ public sealed partial class PdfiumDocument : IPdfDocument
     /// <summary>The document has a form environment (an /AcroForm, possibly with XFA): widgets are drawn.</summary>
     public bool HasForm => _form is not null;
 
-    /// <summary>
-    /// A second, independent PDFium document on the same file data: the file as it is on disk, without the changes of
-    /// this session (taken-over annotations, form values). The base of a save that keeps the form fillable (decision 43).
-    /// The caller closes it. Caller holds the PDFium lock.
-    /// </summary>
-    internal FpdfDocumentT OpenWorkingCopy()
+    /// <inheritdoc cref="ISourceDocument.OpenWorkingCopy"/>
+    WorkingCopy ISourceDocument.OpenWorkingCopy()
     {
-        ThrowIfDisposed();
-        var copy = PdfiumPasswords.LoadMemDocument(_fileBuffer, _fileLength, _password);
-        if (copy is null || copy.__Instance == IntPtr.Zero)
+        lock (PdfiumLibrary.Sync)
         {
-            throw new IOException("Die Arbeitskopie des Formulars konnte nicht geöffnet werden.");
+            ThrowIfDisposed();
+            return WorkingCopy.Load(_fileBuffer, _fileLength, _password, null);
         }
-
-        return copy;
     }
+
+    /// <summary>The document itself: it is open in this process anyway.</summary>
+    ImportSource ISourceDocument.OpenForImport(FormModel? model) => new(this, isOwner: false);
 
     /// <summary>Open documents in the process (native handles not yet closed); diagnostics for leak checks.</summary>
     public static int LiveCount => Volatile.Read(ref _liveCount);
@@ -204,6 +205,13 @@ public sealed partial class PdfiumDocument : IPdfDocument
     }
 
     /// <summary>
+    /// Opens a document on memory of someone else (the shared memory of a <see cref="Sandbox.SandboxedDocument"/>);
+    /// <paramref name="release"/> is called exactly once, when it is closed or if it cannot be opened. No limits: the file was
+    /// checked when the user opened it.
+    /// </summary>
+    internal static PdfOpenResult TryOpenShared(IntPtr buffer, long length, string? password, Action release) => OpenBuffer(buffer, length, password, null, release);
+
+    /// <summary>
     /// Reads <paramref name="length"/> bytes of the file into one buffer from <see cref="NativeMemory.Alloc(nuint)"/>,
     /// in chunks of at most 1 GB (no managed copy, files over 2 GB work). The caller owns the buffer.
     /// </summary>
@@ -239,7 +247,7 @@ public sealed partial class PdfiumDocument : IPdfDocument
     /// Opens the document in <paramref name="buffer"/> (from <see cref="NativeMemory.Alloc(nuint)"/>), which the document
     /// takes over; on every failure the buffer is freed and an opened PDFium document closed here.
     /// </summary>
-    private static unsafe PdfOpenResult OpenBuffer(IntPtr buffer, long length, string? password, ResourceConsent? consent)
+    private static unsafe PdfOpenResult OpenBuffer(IntPtr buffer, long length, string? password, ResourceConsent? consent, Action? release = null)
     {
         PdfiumLibrary.EnsureInitialized();
         FpdfDocumentT? doc = null;
@@ -274,7 +282,7 @@ public sealed partial class PdfiumDocument : IPdfDocument
 
             lock (PdfiumLibrary.Sync)
             {
-                var opened = new PdfiumDocument(doc, buffer, length, password, sizes);
+                var opened = new PdfiumDocument(doc, buffer, length, password, sizes, release);
                 (doc, ownsBuffer) = (null, false); // closed and freed by the document from now on
                 try
                 {
@@ -302,7 +310,75 @@ public sealed partial class PdfiumDocument : IPdfDocument
 
             if (ownsBuffer)
             {
-                NativeMemory.Free((void*)buffer);
+                if (release is not null)
+                {
+                    release();
+                }
+                else
+                {
+                    NativeMemory.Free((void*)buffer);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A document the PDF worker opens in two steps (decision 167): the app first gets the page count and may ask the user before
+    /// the page sizes are read. The memory belongs to the caller and must outlive the document; the worker maps it once and ends
+    /// with it.
+    /// </summary>
+    internal sealed class Opening
+    {
+        private readonly FpdfDocumentT _document;
+        private readonly IntPtr _buffer;
+        private readonly long _length;
+
+        private Opening(FpdfDocumentT document, IntPtr buffer, long length)
+        {
+            (_document, _buffer, _length) = (document, buffer, length);
+            PageCount = Math.Max(0, fpdfview.FPDF_GetPageCount(document));
+            FormKind = PdfiumForms.KindOf(document);
+            SecurityRevision = fpdfview.FPDF_GetSecurityHandlerRevision(document);
+            HasOwnerRights = SecurityRevision < 0 || AllPermissions(fpdfview.FPDF_GetDocPermissions(document));
+        }
+
+        public int PageCount { get; }
+
+        public FormKind FormKind { get; }
+
+        public int SecurityRevision { get; }
+
+        public bool HasOwnerRights { get; }
+
+        /// <summary>The opened document, or null and PDFium's error code.</summary>
+        /// <param name="passwordForms">See <see cref="PdfiumPasswords.LoadMemDocument(IntPtr, long, IReadOnlyList{byte[]})"/>.</param>
+        public static Opening? Load(IntPtr buffer, long length, IReadOnlyList<byte[]> passwordForms, out ulong error)
+        {
+            PdfiumLibrary.EnsureInitialized();
+            lock (PdfiumLibrary.Sync)
+            {
+                error = 0;
+                var document = PdfiumPasswords.LoadMemDocument(buffer, length, passwordForms);
+                if (document is null || document.__Instance == IntPtr.Zero)
+                {
+                    error = fpdfview.FPDF_GetLastError();
+                    return null;
+                }
+
+                Interlocked.Increment(ref _nativeCount);
+                return new Opening(document, buffer, length);
+            }
+        }
+
+        /// <summary>Reads the page sizes and builds the document (without a password: the worker never keeps it).</summary>
+        public PdfiumDocument Finish()
+        {
+            var sizes = ReadPageSizes(_document, PageCount);
+            lock (PdfiumLibrary.Sync)
+            {
+                var opened = new PdfiumDocument(_document, _buffer, _length, null, sizes, static () => { });
+                opened.ReadSecurity();
+                return opened;
             }
         }
     }
@@ -341,6 +417,9 @@ public sealed partial class PdfiumDocument : IPdfDocument
         ResourceDecision.Declined => new PdfOpenResult(null, new PdfOpenException(PdfOpenError.Declined, "Das Öffnen wurde abgebrochen.")),
         _ => new PdfOpenResult(null, new PdfOpenException(PdfOpenError.TooLarge, verdict.Reason)),
     };
+
+    /// <summary>The display sizes of all pages.</summary>
+    internal IReadOnlyList<SizeD> PageSizes => _pageSizes;
 
     public SizeD GetPageSize(int pageIndex) => _pageSizes[pageIndex];
 
@@ -394,73 +473,42 @@ public sealed partial class PdfiumDocument : IPdfDocument
     /// </summary>
     public PixelBuffer RenderTile(int pageIndex, int rotation, RectD sourceRect, int targetWidth, int targetHeight, FormRenderState? forms, TileRenderMode mode, CancellationToken cancellationToken)
     {
-        var withAnnotations = mode != TileRenderMode.PrintWithoutAnnotations;
-        var flags = (withAnnotations ? FpdfAnnot : 0) | FpdfNoNativeText | (mode == TileRenderMode.Display ? 0 : FpdfPrinting);
-
-        // Glyphs whose origin lies left of or above the bitmap are positioned with a 1 px rounding
-        // difference (negative device coordinates), which breaks glyphs across tile seams. Rendering with an
-        // extra margin on the left and top keeps those origins inside the bitmap; it is cut off afterwards.
-        // The page is rendered virtually at the tile's scale (below). Every device coordinate PDFium gets is an int; they
-        // are computed checked (decision 110), so a huge page fails this tile instead of handing PDFium an overflowed size
-        // (before: (int)Math.Round(…) turned 5,3·10⁹ into int.MinValue, the tile stayed empty).
-        var scale = targetWidth / sourceRect.Width;
-        var left = ToDevicePixels(sourceRect.X * scale);
-        var top = ToDevicePixels(sourceRect.Y * scale);
-        var pageSize = GetPageSize(pageIndex, rotation);
-        var sizeX = ToDevicePixels(pageSize.Width * scale);
-        var sizeY = ToDevicePixels(pageSize.Height * scale);
-        var pad = Math.Min(RenderMargin, left);
-        var padTop = Math.Min(RenderMargin, top);
-        var paddedWidth = targetWidth + pad;
-        var paddedHeight = targetHeight + padTop;
-        var paddedStride = paddedWidth * 4;
+        var tile = TilePlacement.Of(GetPageSize(pageIndex, rotation), sourceRect, targetWidth, targetHeight);
 
         // Pooled: tiles are rendered continuously and these arrays would otherwise land on the Large Object Heap.
         // The whole bitmap is filled below, so stale pool contents never show.
-        var padded = ArrayPool<byte>.Shared.Rent(paddedStride * paddedHeight);
+        var padded = RenderPadded(pageIndex, rotation, tile, forms, mode, cancellationToken);
+        if (!tile.HasMargin)
+        {
+            return new PixelBuffer(targetWidth, targetHeight, tile.PaddedStride, padded, ReturnToPool);
+        }
+
+        var stride = targetWidth * 4;
+        var pixels = ArrayPool<byte>.Shared.Rent(stride * targetHeight);
+        tile.CopyWithoutMargin(padded, pixels, stride);
+        ArrayPool<byte>.Shared.Return(padded);
+        return new PixelBuffer(targetWidth, targetHeight, stride, pixels, ReturnToPool);
+    }
+
+    /// <summary>
+    /// Like <see cref="RenderTile(int, int, RectD, int, int, FormRenderState?, TileRenderMode, CancellationToken)"/>, into
+    /// memory of the caller (the PDF worker: shared memory, decision 165), with the margin of <paramref name="tile"/> still
+    /// around it. Cutting it off here would keep the only PDFium thread busy with copying; the app reads around it.
+    /// </summary>
+    internal void RenderTileInto(IntPtr target, int pageIndex, int rotation, TilePlacement tile, FormRenderState? forms, TileRenderMode mode, CancellationToken cancellationToken) =>
+        RenderCore(target, pageIndex, rotation, tile, forms, mode, cancellationToken);
+
+    /// <summary>Renders the tile with its margin into a pooled array, which the caller returns.</summary>
+    private byte[] RenderPadded(int pageIndex, int rotation, TilePlacement tile, FormRenderState? forms, TileRenderMode mode, CancellationToken cancellationToken)
+    {
+        var padded = ArrayPool<byte>.Shared.Rent(tile.PaddedStride * tile.PaddedHeight);
         var handle = GCHandle.Alloc(padded, GCHandleType.Pinned);
         var rendered = false;
         try
         {
-            lock (PdfiumLibrary.Sync)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                ThrowIfDisposed();
-                if (forms is not null)
-                {
-                    ApplyFormValuesCore(forms.Values, forms.SourceId);
-                }
-
-                var page = GetPage(pageIndex);
-                var bitmap = fpdfview.FPDFBitmapCreateEx(paddedWidth, paddedHeight, FpdfBitmapBgra, handle.AddrOfPinnedObject(), paddedStride);
-                if (bitmap is null || bitmap.__Instance == IntPtr.Zero)
-                {
-                    throw new InvalidOperationException("PDFium could not create a bitmap.");
-                }
-
-                try
-                {
-                    fpdfview.FPDFBitmapFillRect(bitmap, 0, 0, paddedWidth, paddedHeight, 0xFFFFFFFF);
-
-                    // Render the whole page virtually at the tile's scale, shifted so that only the
-                    // tile's region lands in the bitmap. PDFium clips to the bitmap, so cost is per tile.
-                    var startX = pad - left;
-                    var startY = padTop - top;
-                    fpdfview.FPDF_RenderPageBitmap(bitmap, page, startX, startY, sizeX, sizeY, rotation / 90, flags);
-                    if (_form is not null && withAnnotations)
-                    {
-                        // Widgets are not drawn by FPDF_RenderPageBitmap (decision 42).
-                        fpdf_formfill.FPDF_SetFormFieldHighlightAlpha(_form, forms?.HighlightFields == true ? FieldHighlightAlpha : (byte)0);
-                        fpdf_formfill.FPDF_FFLDraw(_form, bitmap, page, startX, startY, sizeX, sizeY, rotation / 90, flags);
-                    }
-                }
-                finally
-                {
-                    fpdfview.FPDFBitmapDestroy(bitmap);
-                }
-            }
-
+            RenderCore(handle.AddrOfPinnedObject(), pageIndex, rotation, tile, forms, mode, cancellationToken);
             rendered = true;
+            return padded;
         }
         finally
         {
@@ -470,21 +518,93 @@ public sealed partial class PdfiumDocument : IPdfDocument
                 ArrayPool<byte>.Shared.Return(padded);
             }
         }
+    }
 
-        if (pad == 0 && padTop == 0)
+    /// <summary>
+    /// Where a tile lies on the virtual page at its scale, with the margin it is rendered with. Glyphs whose origin lies left of
+    /// or above the bitmap are positioned with a 1 px rounding difference (negative device coordinates), which breaks glyphs
+    /// across tile seams. Rendering with an extra margin on the left and top keeps those origins inside the bitmap; it is cut
+    /// off afterwards. Every device coordinate PDFium gets is an int; they are computed checked (decision 110), so a huge page
+    /// fails this tile instead of handing PDFium an overflowed size (before: (int)Math.Round(…) turned 5,3·10⁹ into
+    /// int.MinValue, the tile stayed empty).
+    /// </summary>
+    internal readonly record struct TilePlacement(int Left, int Top, int SizeX, int SizeY, int Margin, int MarginTop, int Width, int Height)
+    {
+        public bool HasMargin => Margin != 0 || MarginTop != 0;
+
+        public int PaddedWidth => Width + Margin;
+
+        public int PaddedHeight => Height + MarginTop;
+
+        public int PaddedStride => PaddedWidth * 4;
+
+        /// <summary>Bytes of the bitmap with its margin, plus one margin: from <see cref="Start"/> on there are then <see cref="Height"/> full rows.</summary>
+        public long BufferBytes => ((long)PaddedStride * PaddedHeight) + (Math.Abs(Margin) * 4L);
+
+        /// <summary>Where the tile itself begins in the bitmap.</summary>
+        public int Start => (MarginTop * PaddedStride) + (Margin * 4);
+
+        public static TilePlacement Of(SizeD pageSize, RectD sourceRect, int targetWidth, int targetHeight)
         {
-            return new PixelBuffer(targetWidth, targetHeight, paddedStride, padded, ReturnToPool);
+            var scale = targetWidth / sourceRect.Width;
+            var left = ToDevicePixels(sourceRect.X * scale);
+            var top = ToDevicePixels(sourceRect.Y * scale);
+            return new TilePlacement(left, top, ToDevicePixels(pageSize.Width * scale), ToDevicePixels(pageSize.Height * scale),
+                Math.Min(RenderMargin, left), Math.Min(RenderMargin, top), targetWidth, targetHeight);
         }
 
-        var stride = targetWidth * 4;
-        var pixels = ArrayPool<byte>.Shared.Rent(stride * targetHeight);
-        for (var y = 0; y < targetHeight; y++)
+        public void CopyWithoutMargin(byte[] padded, Span<byte> target, int stride)
         {
-            Buffer.BlockCopy(padded, ((y + padTop) * paddedStride) + (pad * 4), pixels, y * stride, stride);
+            for (var y = 0; y < Height; y++)
+            {
+                padded.AsSpan(Start + (y * PaddedStride), Width * 4).CopyTo(target[(y * stride)..]);
+            }
         }
+    }
 
-        ArrayPool<byte>.Shared.Return(padded);
-        return new PixelBuffer(targetWidth, targetHeight, stride, pixels, ReturnToPool);
+    /// <summary>The native part: fills the padded bitmap at <paramref name="memory"/> under the PDFium lock.</summary>
+    private void RenderCore(IntPtr memory, int pageIndex, int rotation, TilePlacement tile, FormRenderState? forms, TileRenderMode mode, CancellationToken cancellationToken)
+    {
+        var withAnnotations = mode != TileRenderMode.PrintWithoutAnnotations;
+        var flags = (withAnnotations ? FpdfAnnot : 0) | FpdfNoNativeText | (mode == TileRenderMode.Display ? 0 : FpdfPrinting);
+
+        lock (PdfiumLibrary.Sync)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ThrowIfDisposed();
+            if (forms is not null)
+            {
+                ApplyFormValuesCore(forms.Values, forms.SourceId);
+            }
+
+            var page = GetPage(pageIndex);
+            var bitmap = fpdfview.FPDFBitmapCreateEx(tile.PaddedWidth, tile.PaddedHeight, FpdfBitmapBgra, memory, tile.PaddedStride);
+            if (bitmap is null || bitmap.__Instance == IntPtr.Zero)
+            {
+                throw new InvalidOperationException("PDFium could not create a bitmap.");
+            }
+
+            try
+            {
+                fpdfview.FPDFBitmapFillRect(bitmap, 0, 0, tile.PaddedWidth, tile.PaddedHeight, 0xFFFFFFFF);
+
+                // Render the whole page virtually at the tile's scale, shifted so that only the
+                // tile's region lands in the bitmap. PDFium clips to the bitmap, so cost is per tile.
+                var startX = tile.Margin - tile.Left;
+                var startY = tile.MarginTop - tile.Top;
+                fpdfview.FPDF_RenderPageBitmap(bitmap, page, startX, startY, tile.SizeX, tile.SizeY, rotation / 90, flags);
+                if (_form is not null && withAnnotations)
+                {
+                    // Widgets are not drawn by FPDF_RenderPageBitmap (decision 42).
+                    fpdf_formfill.FPDF_SetFormFieldHighlightAlpha(_form, forms?.HighlightFields == true ? FieldHighlightAlpha : (byte)0);
+                    fpdf_formfill.FPDF_FFLDraw(_form, bitmap, page, startX, startY, tile.SizeX, tile.SizeY, rotation / 90, flags);
+                }
+            }
+            finally
+            {
+                fpdfview.FPDFBitmapDestroy(bitmap);
+            }
+        }
     }
 
     private static void ReturnToPool(byte[] array) => ArrayPool<byte>.Shared.Return(array);
@@ -501,6 +621,14 @@ public sealed partial class PdfiumDocument : IPdfDocument
             ? (int)rounded
             : throw new ArgumentOutOfRangeException(nameof(value), value, "The page is too large for this scale (device coordinate beyond 2^30).");
     }
+
+    /// <inheritdoc cref="ISourceDocument.RenderTile"/>
+    PixelBuffer ISourceDocument.RenderTile(int pageIndex, int rotation, RectD sourceRect, int targetWidth, int targetHeight, FormRenderState? forms, TileRenderMode mode, WorkPriority priority, CancellationToken cancellationToken) =>
+        RenderTile(pageIndex, rotation, sourceRect, targetWidth, targetHeight, forms, mode, cancellationToken);
+
+    /// <inheritdoc cref="ISourceDocument.GetRawPageText"/>
+    RawPageText ISourceDocument.GetRawPageText(int pageIndex, int rotation, bool keepPageOpen, WorkPriority priority, CancellationToken cancellationToken) =>
+        GetRawPageText(pageIndex, rotation, cancellationToken, keepPageOpen);
 
     /// <summary>Text of the page as displayed (rotation 0).</summary>
     public PageText GetPageText(int pageIndex, CancellationToken cancellationToken) => GetPageText(pageIndex, 0, cancellationToken);
@@ -534,10 +662,11 @@ public sealed partial class PdfiumDocument : IPdfDocument
     public RawPageText GetRawPageText(int pageIndex, int rotation, CancellationToken cancellationToken, bool keepPageOpen = true)
     {
         // Outside the lock: pure logic on the characters of a scan (decision 159).
-        return SectionSignCorrector.Correct(ReadRawPageText(pageIndex, rotation, keepPageOpen, cancellationToken));
+        return SectionSignCorrector.Correct(ReadUncorrectedPageText(pageIndex, rotation, keepPageOpen, cancellationToken));
     }
 
-    private RawPageText ReadRawPageText(int pageIndex, int rotation, bool keepPageOpen, CancellationToken cancellationToken)
+    /// <summary><see cref="GetRawPageText(int, int, CancellationToken, bool)"/> without the correction of section signs (the PDF worker: the app corrects).</summary>
+    internal RawPageText ReadUncorrectedPageText(int pageIndex, int rotation, bool keepPageOpen, CancellationToken cancellationToken)
     {
         lock (PdfiumLibrary.Sync)
         {
@@ -723,9 +852,16 @@ public sealed partial class PdfiumDocument : IPdfDocument
 
             fpdfview.FPDF_CloseDocument(_document);
             Interlocked.Decrement(ref _nativeCount);
-            unsafe
+            if (_releaseBuffer is not null)
             {
-                NativeMemory.Free((void*)_fileBuffer); // the one copy of the file (decision 110)
+                _releaseBuffer();
+            }
+            else
+            {
+                unsafe
+                {
+                    NativeMemory.Free((void*)_fileBuffer); // the one copy of the file (decision 110)
+                }
             }
 
             _formInfo?.Dispose();
@@ -968,6 +1104,8 @@ public sealed partial class PdfiumDocument : IPdfDocument
     /// </summary>
     internal string? OpenPassword => _password;
 
+    string? ISourceDocument.OpenPassword => _password;
+
     /// <summary>Reads the security state; caller holds the PDFium lock.</summary>
     private void ReadSecurity()
     {
@@ -994,10 +1132,24 @@ public sealed partial class PdfiumDocument : IPdfDocument
             return !IsEncrypted || HasOwnerRights;
         }
 
+        var forms = Core.Security.PasswordRules.OpenEncodings(ownerPassword);
+        try
+        {
+            return VerifyOwnerPassword(forms);
+        }
+        finally
+        {
+            PdfiumPasswords.Clear(forms);
+        }
+    }
+
+    /// <summary>Like <see cref="VerifyOwnerPassword(string)"/> with the byte forms of the password; the caller overwrites them.</summary>
+    internal bool VerifyOwnerPassword(IReadOnlyList<byte[]> passwordForms)
+    {
         lock (PdfiumLibrary.Sync)
         {
             ThrowIfDisposed();
-            var copy = PdfiumPasswords.LoadMemDocument(_fileBuffer, _fileLength, ownerPassword);
+            var copy = PdfiumPasswords.LoadMemDocument(_fileBuffer, _fileLength, passwordForms);
             if (copy is null || copy.__Instance == IntPtr.Zero)
             {
                 return false;
@@ -1090,22 +1242,37 @@ public sealed partial class PdfiumDocument : IPdfDocument
             return FormModel.Empty(sourceId, FormKind);
         }
 
-        var widgets = new List<PdfiumForms.RawWidget>();
+        var widgets = new List<FormWidgetData>();
         for (var i = 0; i < PageCount; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            lock (PdfiumLibrary.Sync)
+            widgets.AddRange(ReadFormWidgets(i));
+        }
+
+        var model = FormModelBuilder.Build(sourceId, FormKind, widgets);
+        UseFormModel(model);
+        return model;
+    }
+
+    /// <summary>The form widgets of one page (empty without a form); takes the PDFium lock.</summary>
+    internal IReadOnlyList<FormWidgetData> ReadFormWidgets(int pageIndex)
+    {
+        var widgets = new List<FormWidgetData>();
+        lock (PdfiumLibrary.Sync)
+        {
+            ThrowIfDisposed();
+            if (_form is not null)
             {
-                ThrowIfDisposed();
-                var page = GetPage(i);
-                PdfiumForms.ReadPage(_form, page, i, GetPageToDisplayMatrix(page, _pageSizes[i], 0), widgets);
+                var page = GetPage(pageIndex);
+                PdfiumForms.ReadPage(_form, page, pageIndex, GetPageToDisplayMatrix(page, _pageSizes[pageIndex], 0), widgets);
             }
         }
 
-        var model = PdfiumForms.BuildModel(sourceId, FormKind, widgets);
-        Volatile.Write(ref _formModel, model);
-        return model;
+        return widgets;
     }
+
+    /// <summary>Takes a form model read elsewhere (the PDF worker, decision 167): needed before form values can be applied.</summary>
+    internal void UseFormModel(FormModel model) => Volatile.Write(ref _formModel, model);
 
     /// <summary>The model read by <see cref="ReadFormModel"/>, or null while it is not read yet.</summary>
     public FormModel? FormModel => Volatile.Read(ref _formModel);
@@ -1169,6 +1336,12 @@ public sealed partial class PdfiumDocument : IPdfDocument
     /// Ink annotations of a page were read. Handlers must only post work elsewhere, never call back into PDFium.
     /// </summary>
     public event Action<int>? AnnotationsImported;
+
+    /// <summary>
+    /// Raised like <see cref="AnnotationsImported"/> for every page loaded for the first time, also without annotations (the PDF
+    /// worker reports each page to the app, decision 167).
+    /// </summary>
+    internal event Action<int, PageAnnotations>? PageRead;
 
     /// <summary>
     /// Highlight and Ink annotations of the page as read from the file, or null if the page was not loaded yet. Reading
@@ -1260,7 +1433,9 @@ public sealed partial class PdfiumDocument : IPdfDocument
             read = new List<Annotation>();
         }
 
-        Volatile.Write(ref _annotations[index], PageAnnotations.Create(read));
+        var taken = PageAnnotations.Create(read);
+        Volatile.Write(ref _annotations[index], taken);
+        PageRead?.Invoke(index, taken);
         if (read.Count > 0)
         {
             AppLog.Info(LogCategory.General, $"annotations: page {index + 1}: {read.Count} highlight/ink annotation(s) taken over from the file");

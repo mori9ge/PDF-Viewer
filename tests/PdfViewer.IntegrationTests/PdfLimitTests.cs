@@ -193,7 +193,7 @@ public sealed class PdfLimitTests : IDisposable
         }
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void SourceLoader_ReportsRejectedPdfsAndKeepsTheOthers()
     {
         var huge = Write("riesig.pdf", OversizedFiles.PdfWithPageSize(1e9, 1e9));

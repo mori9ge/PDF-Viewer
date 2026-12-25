@@ -374,6 +374,22 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
+                <!-- The active tab's document lost its PDF worker (decision 168). Covers the view: nothing on it can be edited until
+                     "Neu laden"; pages, annotations and form values stay as they are. -->
+                <Border x:Name="FailedState" Visibility="Collapsed" Background="{DynamicResource Brush.Document}">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480" Margin="24">
+                        <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="48" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,16" />
+                        <TextBlock x:Name="FailedTitle" FontSize="{DynamicResource FontSize.BodyLarge}" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock x:Name="FailedDetail" Foreground="{DynamicResource Brush.TextSecondary}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0" />
+                        <Button x:Name="FailedReloadButton" Click="OnReloadClick" HorizontalAlignment="Center" Margin="0,16,0,0" Padding="16,6" Style="{StaticResource AccentButton}"
+                                ToolTip="Dokument neu laden; Ihre Änderungen bleiben erhalten">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE72C;" Style="{StaticResource ToolIcon}" />
+                                <TextBlock Text="Neu laden" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
                 <!-- The active tab's document is still being opened. -->
                 <StackPanel x:Name="LoadingState" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
                             IsHitTestVisible="False">

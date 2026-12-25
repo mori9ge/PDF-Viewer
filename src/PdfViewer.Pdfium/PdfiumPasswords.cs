@@ -28,31 +28,52 @@ internal static class PdfiumPasswords
             return Wrap(NativeMethods.FPDFLoadMemDocument64(buffer, (nuint)length, IntPtr.Zero));
         }
 
-        var encodings = PasswordRules.OpenEncodings(password);
+        var forms = PasswordRules.OpenEncodings(password);
         try
         {
-            foreach (var bytes in encodings)
-            {
-                var document = Load(buffer, length, bytes);
-                if (document != IntPtr.Zero)
-                {
-                    return Wrap(document);
-                }
-
-                if (fpdfview.FPDF_GetLastError() != ErrorPassword)
-                {
-                    return null; // damaged or unsupported: another spelling of the password does not help
-                }
-            }
-
-            return null;
+            return LoadMemDocument(buffer, length, forms);
         }
         finally
         {
-            foreach (var bytes in encodings)
+            Clear(forms);
+        }
+    }
+
+    /// <summary>
+    /// Like <see cref="LoadMemDocument(IntPtr, long, string?)"/> with the byte forms of the password
+    /// (<see cref="PasswordRules.OpenEncodings"/>); none: without a password. The PDF worker gets them over the pipe and never
+    /// has the password as a string (decision 166). The caller overwrites them (<see cref="Clear"/>).
+    /// </summary>
+    internal static FpdfDocumentT? LoadMemDocument(IntPtr buffer, long length, IReadOnlyList<byte[]> passwordForms)
+    {
+        if (passwordForms.Count == 0)
+        {
+            return LoadMemDocument(buffer, length, (string?)null);
+        }
+
+        foreach (var bytes in passwordForms)
+        {
+            var document = Load(buffer, length, bytes);
+            if (document != IntPtr.Zero)
             {
-                CryptographicOperations.ZeroMemory(bytes);
+                return Wrap(document);
             }
+
+            if (fpdfview.FPDF_GetLastError() != ErrorPassword)
+            {
+                return null; // damaged or unsupported: another spelling of the password does not help
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Overwrites the byte forms of a password.</summary>
+    internal static void Clear(IReadOnlyList<byte[]> passwordForms)
+    {
+        foreach (var bytes in passwordForms)
+        {
+            CryptographicOperations.ZeroMemory(bytes);
         }
     }
 

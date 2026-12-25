@@ -242,7 +242,12 @@ public sealed class PageListModel
         var store = Annotations;
         foreach (var (page, annotation) in items)
         {
-            store = store.Set(page, BaseForEdit(store, page).Add(annotation));
+            if (BaseForEdit(store, page) is not { } current)
+            {
+                return false;
+            }
+
+            store = store.Set(page, current.Add(annotation));
         }
 
         description ??= items.All(i => i.Annotation is HighlightAnnotation) ? "Text markiert"
@@ -260,8 +265,7 @@ public sealed class PageListModel
         var removed = new List<Annotation>();
         foreach (var (page, id) in items)
         {
-            var current = BaseForEdit(store, page);
-            if (current.Find(id) is { } annotation)
+            if (BaseForEdit(store, page) is { } current && current.Find(id) is { } annotation)
             {
                 removed.Add(annotation);
                 store = store.Set(page, current.Remove(id));
@@ -287,8 +291,7 @@ public sealed class PageListModel
     public bool SetAnnotationColor(PageRef page, long id, AnnotationColor color)
     {
         var store = Annotations;
-        var current = BaseForEdit(store, page);
-        if (current.Find(id) is not { } annotation || annotation.Color == color)
+        if (BaseForEdit(store, page) is not { } current || current.Find(id) is not { } annotation || annotation.Color == color)
         {
             return false;
         }
@@ -304,8 +307,7 @@ public sealed class PageListModel
     public bool ReplaceAnnotation(PageRef page, Annotation annotation, string description)
     {
         var store = Annotations;
-        var current = BaseForEdit(store, page);
-        if (current.Find(annotation.Id) is not { } old || old.Equals(annotation))
+        if (BaseForEdit(store, page) is not { } current || current.Find(annotation.Id) is not { } old || old.Equals(annotation))
         {
             return false;
         }
@@ -314,9 +316,26 @@ public sealed class PageListModel
         return true;
     }
 
-    /// <summary>The page's annotations to edit: edited ones, else those of the file (read now if necessary).</summary>
-    private PageAnnotations BaseForEdit(AnnotationStore store, PageRef page) =>
-        store.TryGet(page, out var edited) ? edited : AnnotationSource?.GetImported(AnnotationStore.Key(page)) ?? PageAnnotations.Empty;
+    /// <summary>
+    /// The page's annotations to edit: edited ones, else those of the file (read now if necessary). Null if the file cannot be read at
+    /// the moment (decision 168): then nothing is changed, because editing an empty list would drop what the file has.
+    /// </summary>
+    private PageAnnotations? BaseForEdit(AnnotationStore store, PageRef page)
+    {
+        if (store.TryGet(page, out var edited))
+        {
+            return edited;
+        }
+
+        try
+        {
+            return AnnotationSource?.GetImported(AnnotationStore.Key(page)) ?? PageAnnotations.Empty;
+        }
+        catch (Sandbox.DocumentUnavailableException)
+        {
+            return null;
+        }
+    }
 
     private void ApplyAnnotations(AnnotationStore store, string description)
     {
