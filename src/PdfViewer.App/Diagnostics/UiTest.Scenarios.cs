@@ -31,6 +31,7 @@ internal sealed partial class UiTest
         await FormFillScenarioAsync();
         await TextBoxScenarioAsync();
         await DisplayScenarioAsync();
+        await CommentScenarioAsync();
         await FormSaveScenarioAsync();
         await PrintDialogScenarioAsync();
         await LinksScenarioAsync();
