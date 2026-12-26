@@ -2193,6 +2193,17 @@ vorhanden ein eigener Scan mit Textebene.
 8. Windows-Einstellungen → Barrierefreiheit → Kontrastdesigns: ein Design einschalten. Die App nimmt dessen Farben an, bleibt
    bedienbar, Seiten haben einen Rand; nach dem Ausschalten gilt wieder die Einstellung.
 
+## Manuelle Prüfung: Textfelder, Miniaturen und Startansicht
+
+Unter Windows zu prüfen (Phase Z, ab Entscheidung 178).
+
+1. Text-Box anlegen, auf 25 % bis 50 % zoomen: Schrift gleichmäßig, Umbruch unverändert.
+2. Dasselbe während der Eingabe und bei 150 % Windows-Skalierung.
+3. Seitenleiste ganz schmal ziehen: Miniaturen vollständig und unverzerrt.
+4. Seitenleiste wieder verbreitern: Miniaturen scharf.
+5. App neu starten, Hell und Dunkel: „Datei öffnen“ nicht blau.
+6. Mit Tab zum Button: Fokus sichtbar.
+
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
 Unter Windows 11 (Entscheidung 170), mit dem Setup oder dem ZIP eines Release, nicht aus dem Build-Ordner. Die
@@ -7113,6 +7124,19 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        verhielt sich genauso. `SandboxPrintTests.Bands_fit_together_without_a_step` prüft, dass die Bänder zusammen die ganze Seite ergeben.
      - **Offen:** echte Drucker. Automatisch gedruckt wird nur in eine Datei; Druckbild und Linienmuster auf Papier stehen in der manuellen Liste
        im Abschnitt „Drucken“.
+
+178. **Textfelder mit glatter Schrift (Phase Z1).** Nachgestellt im UI-Szenario „display“: Die Schrift eines Textfelds hatte bei jedem Zoom nur volle oder leere
+     Pixel, keinen einzigen Zwischenton. Bei 100 % wirkte sie ausgefranst, herausgezoomt wurden Striche und Abstände ungleichmäßig.
+     - **Ursache:** Die Hauptansicht zeichnete alles mit `EdgeMode.Aliased`, damit zwischen den Kacheln keine Nähte entstehen. Text-Boxen sind Vektorpfade
+       (Entscheidung 44) in derselben Zeichnung und verloren damit ebenfalls die Kantenglättung. Umbruch und Position waren richtig, die gespeicherte
+       und die gedruckte Datei nie betroffen. Miniaturen und Druckvorschau auch nicht: Sie setzen den Modus nicht.
+     - **Lösung:** Kinder erben den Modus und können ihn nicht zurücknehmen. Er steht deshalb nicht mehr am `PdfCanvas`, sondern an einzelnen Ebenen
+       (`AliasedVisual`): Seiten mit Kacheln und Strichen, darüber die Textfelder mit glatten Kanten, darüber Auswahl und Rahmen. In der Ebene des
+       bearbeiteten Textfelds ist nur der Text glatt; Rahmen, Cursor und Markierung bleiben hart (`DrawAliased`).
+       `RenderOptions.SetEdgeMode` wirkt nur auf `UIElement` und `DrawingGroup`, bei einem `DrawingVisual` bleibt es ohne Meldung wirkungslos; dort zählt `VisualEdgeMode`.
+     - **Geprüft:** 25, 50, 100 und 200 %, während der Eingabe und danach, bei 100 und 150 % Anzeigeskalierung: Zwischentöne vorhanden, Text an derselben Stelle der
+       Seite, Seitenkante weiterhin hart. Die Ansicht neben dem Textfeld ist im Vergleich mit dem Stand davor pixelgleich.
+     - **Nicht geändert:** Striche des Stifts werden in der Hauptansicht weiterhin ohne Glättung gezeichnet (dieselbe Ursache, nicht Teil dieser Phase).
 
 ## Bekannte Einschränkungen
 

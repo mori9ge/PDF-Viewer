@@ -24,7 +24,7 @@ public sealed partial class PdfCanvas
     /// <summary>Point reduction tolerance for strokes in view units: below half a screen pixel, invisible.</summary>
     private const double StrokeTolerance = 0.4;
 
-    private readonly DrawingVisual _inkPreview = new();
+    private readonly DrawingVisual _inkPreview = new AliasedVisual();
     private StrokeRecorder? _stroke;
     private int _strokePage = -1;
     private bool _erasing;
@@ -68,14 +68,17 @@ public sealed partial class PdfCanvas
         Tools.Changed += (_, _) => OnToolModeChanged();
     }
 
-    // Children: the live ink stroke, the text box overlay, the layer of the form and text box editors.
-    protected override int VisualChildrenCount => 1 + (_textBoxHooked ? 1 : 0) + (_editorLayerAdded ? 1 : 0);
+    // Children: the layers drawn by OnRender, the live ink stroke, the text box overlay, the layer of the form and text box editors.
+    protected override int VisualChildrenCount => 4 + (_textBoxHooked ? 1 : 0) + (_editorLayerAdded ? 1 : 0);
 
     protected override Visual GetVisualChild(int index) => index switch
     {
-        0 => _inkPreview,
-        1 when _textBoxHooked => _textBoxOverlay,
-        1 or 2 when _editorLayerAdded => _editorLayer,
+        0 => _pageLayer,
+        1 => _textBoxLayer,
+        2 => _overlayLayer,
+        3 => _inkPreview,
+        4 when _textBoxHooked => _textBoxOverlay,
+        4 or 5 when _editorLayerAdded => _editorLayer,
         _ => throw new ArgumentOutOfRangeException(nameof(index)),
     };
 
@@ -143,8 +146,11 @@ public sealed partial class PdfCanvas
 
     // ---------------------------------------------------------------- drawing
 
-    /// <summary>Ink of a page (vector, through the page transform) and the frame of the selected annotation.</summary>
-    private void DrawPageAnnotations(DrawingContext dc, DocumentSession session, int page, Rect pageViewRect)
+    /// <summary>
+    /// Ink of a page (vector, through the page transform), its text boxes (in their own layer with smooth edges, decision 178)
+    /// and the frame of the selected annotation above both.
+    /// </summary>
+    private void DrawPageAnnotations(DrawingContext inkLayer, DrawingContext textBoxLayer, DrawingContext overlays, DocumentSession session, int page, Rect pageViewRect)
     {
         var pageRef = session.PageAt(page);
         var annotations = session.Model.GetAnnotations(pageRef);
@@ -155,38 +161,42 @@ public sealed partial class PdfCanvas
 
         var transform = PageTextTransform(page, pageViewRect);
         var ink = AnnotationVisuals.GetInkDrawing(annotations);
-        var hasBoxes = annotations.Items.Any(a => a is TextBoxAnnotation);
-        if (ink is not null || hasBoxes)
+        if (ink is not null)
         {
-            var m = transform.ToViewMatrix();
-            dc.PushClip(new RectangleGeometry(pageViewRect));
-            dc.PushTransform(new MatrixTransform(m.M11, m.M12, m.M21, m.M22, m.OffsetX, m.OffsetY));
-            if (ink is not null)
-            {
-                dc.DrawDrawing(ink);
-            }
+            PushPage(inkLayer, transform, pageViewRect);
+            inkLayer.DrawDrawing(ink);
+            inkLayer.Pop();
+            inkLayer.Pop();
+        }
 
-            if (hasBoxes)
-            {
-                DrawTextBoxes(dc, annotations); // vector like ink (decision 44)
-            }
-
-            dc.Pop();
-            dc.Pop();
+        if (annotations.Items.Any(a => a is TextBoxAnnotation))
+        {
+            PushPage(textBoxLayer, transform, pageViewRect);
+            DrawTextBoxes(textBoxLayer, annotations); // vector like ink (decision 44)
+            textBoxLayer.Pop();
+            textBoxLayer.Pop();
         }
 
         if (SelectedAnnotation is { } selected && selected.Page == AnnotationStore.Key(pageRef) && annotations.Find(selected.Id) is { } annotation)
         {
             if (annotation is TextBoxAnnotation box)
             {
-                DrawTextBoxSelection(dc, transform, box);
+                DrawTextBoxSelection(overlays, transform, box);
             }
             else
             {
                 var r = transform.ToView(annotation.Bounds).Inflate(3, 3);
-                dc.DrawRectangle(null, AnnotationVisuals.SelectionPen, new Rect(r.X, r.Y, r.Width, r.Height));
+                overlays.DrawRectangle(null, AnnotationVisuals.SelectionPen, new Rect(r.X, r.Y, r.Width, r.Height));
             }
         }
+    }
+
+    /// <summary>Page coordinates, clipped at the page edge (two pushes).</summary>
+    private static void PushPage(DrawingContext dc, Core.Layout.PageTransform transform, Rect pageViewRect)
+    {
+        var m = transform.ToViewMatrix();
+        dc.PushClip(new RectangleGeometry(pageViewRect));
+        dc.PushTransform(new MatrixTransform(m.M11, m.M12, m.M21, m.M22, m.OffsetX, m.OffsetY));
     }
 
     // ---------------------------------------------------------------- hit testing

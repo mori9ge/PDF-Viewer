@@ -35,6 +35,21 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
     private static readonly Brush PlaceholderBrush = Theme.DesignTokens.PagePlaceholderBrush;
     private static Brush ShadowBrush => Theme.DesignTokens.PageShadowBrush;
 
+    /// <summary>A layer with aliased edges (<see cref="RenderOptions.SetEdgeMode"/> has no effect on a <see cref="DrawingVisual"/>).</summary>
+    private sealed class AliasedVisual : DrawingVisual
+    {
+        public AliasedVisual() => VisualEdgeMode = EdgeMode.Aliased;
+    }
+
+    /// <summary>Pages, tiles and ink: aliased edges.</summary>
+    private readonly DrawingVisual _pageLayer = new AliasedVisual();
+
+    /// <summary>Stored text boxes above the pages: smooth edges like the text of the page.</summary>
+    private readonly DrawingVisual _textBoxLayer = new();
+
+    /// <summary>Selection, frames and diagnostics above the text boxes: aliased edges.</summary>
+    private readonly DrawingVisual _overlayLayer = new AliasedVisual();
+
     private readonly DispatcherTimer _updateTimer;
     private readonly Dictionary<int, TileGrid> _grids = new();
     private readonly List<TileSpec> _missingScratch = new();
@@ -62,8 +77,12 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
         SnapsToDevicePixels = true;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
 
-        // Aliased edges keep adjacent tiles seamless when they are drawn at fractional scale.
-        RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
+        // Aliased edges keep adjacent tiles seamless when they are drawn at fractional scale. Set per layer, never on the
+        // canvas: children inherit it and cannot switch it off again, which made the text of text boxes jagged (decision 178).
+        RenderOptions.SetEdgeMode(_editorLayer, EdgeMode.Aliased);
+        AddVisualChild(_pageLayer);
+        AddVisualChild(_textBoxLayer);
+        AddVisualChild(_overlayLayer);
 
         // Form field editors and text box editors on the page keep the plain WPF look (not the app's control styles, M7):
         // they must match the field's size and font exactly.
@@ -284,10 +303,28 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
     {
         var start = Stopwatch.GetTimestamp();
         drawingContext.DrawRectangle(BackgroundBrush, null, new Rect(RenderSize));
-        var session = _session;
-        if (session is null)
+        if (DrawLayers() is not { } drawn)
         {
             return;
+        }
+
+        var elapsed = Stopwatch.GetTimestamp() - start;
+        drawn.Session.Perf.RecordFrame(elapsed);
+        if (elapsed * 1000 / Stopwatch.Frequency > 16)
+        {
+            AppLog.Info(LogCategory.General, $"perf: slow frame {elapsed * 1000.0 / Stopwatch.Frequency:F1} ms (pages {drawn.First + 1}-{drawn.Last + 1})");
+        }
+    }
+
+    /// <summary>Draws the visible pages into the three layers; without a document the layers become empty (null).</summary>
+    private (DocumentSession Session, int First, int Last)? DrawLayers()
+    {
+        using var pages = _pageLayer.RenderOpen();
+        using var textBoxes = _textBoxLayer.RenderOpen();
+        using var overlays = _overlayLayer.RenderOpen();
+        if (_session is not { } session)
+        {
+            return null;
         }
 
         var visible = VisibleLayoutRect;
@@ -297,18 +334,18 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
         for (var page = first; page <= last; page++)
         {
             var pageRect = PageViewRect(page);
-            drawingContext.DrawRectangle(ShadowBrush, null, new Rect(pageRect.X + 2, pageRect.Y + 3, pageRect.Width, pageRect.Height));
-            drawingContext.DrawRectangle(PlaceholderBrush, null, pageRect);
+            pages.DrawRectangle(ShadowBrush, null, new Rect(pageRect.X + 2, pageRect.Y + 3, pageRect.Width, pageRect.Height));
+            pages.DrawRectangle(PlaceholderBrush, null, pageRect);
             if (Theme.DesignTokens.PageEdgePen is { } edge)
             {
-                drawingContext.DrawRectangle(null, edge, Rect.Inflate(pageRect, 0.5, 0.5));
+                pages.DrawRectangle(null, edge, Rect.Inflate(pageRect, 0.5, 0.5));
             }
 
-            DrawPageTiles(drawingContext, session, page, pageRect, grid, visible, CollectSearchHits(session, page, pageRect));
-            DrawPageAnnotations(drawingContext, session, page, pageRect);
-            DrawPageOverlays(drawingContext, session, page, pageRect);
-            DrawFormFocus(drawingContext, page, pageRect);
-            DrawTextDebug(drawingContext, session, page, pageRect);
+            DrawPageTiles(pages, session, page, pageRect, grid, visible, CollectSearchHits(session, page, pageRect));
+            DrawPageAnnotations(pages, textBoxes, overlays, session, page, pageRect);
+            DrawPageOverlays(overlays, session, page, pageRect);
+            DrawFormFocus(overlays, page, pageRect);
+            DrawTextDebug(overlays, session, page, pageRect);
         }
 
         if (_stroke is not null)
@@ -322,14 +359,9 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
             RenderTextBoxOverlay(); // ... and so do the box being edited, drawn or dragged
         }
 
-        DrawDebugOverlay(drawingContext, session, grid, first, last);
-        DrawTextDebugLegend(drawingContext);
-        var elapsed = Stopwatch.GetTimestamp() - start;
-        session.Perf.RecordFrame(elapsed);
-        if (elapsed * 1000 / Stopwatch.Frequency > 16)
-        {
-            AppLog.Info(LogCategory.General, $"perf: slow frame {elapsed * 1000.0 / Stopwatch.Frequency:F1} ms (pages {first + 1}-{last + 1})");
-        }
+        DrawDebugOverlay(overlays, session, grid, first, last);
+        DrawTextDebugLegend(overlays);
+        return (session, first, last);
     }
 
     private void DrawPageTiles(DrawingContext dc, DocumentSession session, int page, Rect pageViewRect, TileGrid grid, RectD visible, List<(Rect View, bool Current)> hits)

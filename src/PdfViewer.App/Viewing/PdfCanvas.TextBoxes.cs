@@ -900,7 +900,7 @@ public sealed partial class PdfCanvas
             var transform = PageTextTransform(create.Page, pageRect);
             var a = transform.ToView(create.Start);
             var b = transform.ToView(create.Current);
-            dc.DrawRectangle(null, AnnotationVisuals.SelectionPen, new Rect(new Point(a.X, a.Y), new Point(b.X, b.Y)));
+            DrawAliased(dc, o => o.DrawRectangle(null, AnnotationVisuals.SelectionPen, new Rect(new Point(a.X, a.Y), new Point(b.X, b.Y))));
             return;
         }
 
@@ -909,7 +909,7 @@ public sealed partial class PdfCanvas
             var transform = PageTextTransform(drag.Page, PageViewRect(drag.Page));
             DrawBoxContent(dc, transform, drag.Box.WithRect(dragRect));
             var r = transform.ToView(dragRect);
-            dc.DrawRectangle(null, AnnotationVisuals.SelectionPen, new Rect(r.X, r.Y, r.Width, r.Height));
+            DrawAliased(dc, o => o.DrawRectangle(null, AnnotationVisuals.SelectionPen, new Rect(r.X, r.Y, r.Width, r.Height)));
             return;
         }
 
@@ -925,26 +925,46 @@ public sealed partial class PdfCanvas
         var frame = box.Frame;
 
         // Selection under the text.
-        dc.PushClip(new RectangleGeometry(ToRect(editTransform.ToView(box.Rect))));
-        foreach (var sel in layout.SelectionRects(edit.Input.SelectionStart, edit.Input.SelectionStart + edit.Input.SelectionLength))
+        DrawAliased(dc, o =>
         {
-            dc.DrawRectangle(TextSelectionBrush, null, ToRect(editTransform.ToView(frame.ToView(sel))));
-        }
+            o.PushClip(new RectangleGeometry(ToRect(editTransform.ToView(box.Rect))));
+            foreach (var sel in layout.SelectionRects(edit.Input.SelectionStart, edit.Input.SelectionStart + edit.Input.SelectionLength))
+            {
+                o.DrawRectangle(TextSelectionBrush, null, ToRect(editTransform.ToView(frame.ToView(sel))));
+            }
 
-        dc.Pop();
+            o.Pop();
+        });
         DrawBoxContent(dc, editTransform, box);
-
-        if (_caretOn && edit.Input.SelectionLength == 0)
+        DrawAliased(dc, o =>
         {
-            var caret = layout.CaretRect(edit.Input.CaretIndex);
-            var top = editTransform.ToView(frame.ToView(new PointD(caret.X, caret.Y)));
-            var bottom = editTransform.ToView(frame.ToView(new PointD(caret.X, caret.Bottom)));
-            var pen = new Pen(new SolidColorBrush(AnnotationVisuals.ToColor(CurrentTextStyle.Color)), 1.2);
-            dc.DrawLine(pen, new Point(top.X, top.Y), new Point(bottom.X, bottom.Y));
+            if (_caretOn && edit.Input.SelectionLength == 0)
+            {
+                var caret = layout.CaretRect(edit.Input.CaretIndex);
+                var top = editTransform.ToView(frame.ToView(new PointD(caret.X, caret.Y)));
+                var bottom = editTransform.ToView(frame.ToView(new PointD(caret.X, caret.Bottom)));
+                var pen = new Pen(new SolidColorBrush(AnnotationVisuals.ToColor(CurrentTextStyle.Color)), 1.2);
+                o.DrawLine(pen, new Point(top.X, top.Y), new Point(bottom.X, bottom.Y));
+            }
+
+            o.DrawRectangle(null, AnnotationVisuals.SelectionPen, ToRect(editTransform.ToView(box.Rect).Inflate(1, 1)));
+        });
+    }
+
+    /// <summary>
+    /// Frames, caret and selection in the overlay of the live box: crisp lines without smoothing, while the text between them
+    /// is smooth (the visual itself must not be aliased, decision 178).
+    /// </summary>
+    private static void DrawAliased(DrawingContext dc, Action<DrawingContext> draw)
+    {
+        var group = new DrawingGroup();
+        RenderOptions.SetEdgeMode(group, EdgeMode.Aliased);
+        using (var inner = group.Open())
+        {
+            draw(inner);
         }
 
-        var frameRect = editTransform.ToView(box.Rect);
-        dc.DrawRectangle(null, AnnotationVisuals.SelectionPen, ToRect(frameRect.Inflate(1, 1)));
+        dc.DrawDrawing(group);
     }
 
     private static Rect ToRect(RectD r) => new(r.X, r.Y, Math.Max(0, r.Width), Math.Max(0, r.Height));

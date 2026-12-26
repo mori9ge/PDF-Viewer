@@ -43,6 +43,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 - Eine ungültige Internetadresse in einer PDF macht nicht mehr alle Links ihrer Seite unbrauchbar.
 - Das Programm reagiert wieder, wenn ein anderes Programm die Zwischenablage gerade belegt oder Windows gesperrt ist. Vorher konnte
   das Fenster so lange stehen bleiben.
+- **Schrift in Textfeldern:** Sie sieht in der Ansicht jetzt bei jedem Zoom glatt und gleichmäßig aus, auch während der Eingabe. Vorher war sie ausgefranst,
+  vor allem herausgezoomt. Umbruch, gespeicherte Dateien und Ausdrucke sind unverändert.
 
 ## [1.1.3] - 2026-12-21
 
