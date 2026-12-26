@@ -10,20 +10,24 @@ using PdfViewer.Core.Text;
 namespace PdfViewer.App.Diagnostics;
 
 /// <summary>
-/// Phase Z: text boxes at every zoom (while typing and afterwards). The text is red, so
+/// Phase Z: text boxes at every zoom (while typing and afterwards) and thumbnails in a narrow sidebar. The text is red, so
 /// its pixels are told apart from the page: smooth edges have shades between red and paper, jagged ones have none.
 /// </summary>
 internal sealed partial class UiTest
 {
     private static readonly double[] TextBoxZooms = { 0.25, 0.5, 1.0, 2.0 };
     private static readonly double[] DisplayScales = { 1.0, 1.5 };
+    private static readonly double[] SidebarWidths = { 80, 81, 95, 110, 130, 160, 190, 240, 320, 520, 80, 240 };
+    private static readonly double[] FewSidebarWidths = { 80, 130, 240 };
 
     private async Task DisplayScenarioAsync()
     {
         var dir = Path.Combine(_outDir, "display");
         Directory.CreateDirectory(dir);
         await _window.OpenFileForTestAsync(_firstPdf!);
+        _window.ShowSidebar(true);
         await TextBoxZoomAsync(dir);
+        await NarrowSidebarAsync(dir);
         _window.DiscardAllTabsForTest(); // the text box is not saved: no question when the window closes
     }
 
@@ -150,5 +154,80 @@ internal sealed partial class UiTest
         }
 
         return (solid, shaded, right == 0 ? new Rect() : new Rect(left, top, right - left, bottom - top));
+    }
+
+    /// <summary>Every sidebar width the splitter allows, every thumbnail size, portrait and landscape pages mixed.</summary>
+    private async Task NarrowSidebarAsync(string dir)
+    {
+        var problems = new List<string>();
+        var column = _window.SidebarColumn;
+        var widthBefore = column.Width;
+        var stepBefore = Thumbnails.SizeStep;
+        Canvas.GoToPage(0);
+        if (Session.PageSizes[0].Width > Session.PageSizes[0].Height || Session.PageSizes[1].Width < Session.PageSizes[1].Height)
+        {
+            problems.Add("sample without mixed orientation");
+        }
+
+        for (var step = 0; step < Viewing.ThumbnailPanel.SizeSteps.Count; step++)
+        {
+            Thumbnails.SizeStep = step;
+            foreach (var width in step == 1 ? SidebarWidths : FewSidebarWidths)
+            {
+                column.Width = new GridLength(width);
+                _window.UpdateLayout();
+                Thumbnails.SetVerticalOffset(0);
+                await WaitThumbnailsIdleAsync();
+                var images = Enumerable.Range(0, 5).Select(Thumbnails.ImageViewRectForTest).ToList();
+                var viewport = Thumbnails.ViewportWidth;
+                Log(Inv($"display: sidebar {width:F0}, size {step}: viewport {viewport:F1}, portrait {images[0].Width:F1}x{images[0].Height:F1} at {images[0].X:F1}, landscape {images[1].Width:F1}x{images[1].Height:F1}, sharp {Thumbnails.IsSharpForTest(0)}"));
+                if (images.Any(r => r.Left < 0 || r.Right > viewport + 0.01 || r.Width < 16))
+                {
+                    problems.Add(Inv($"width {width:F0}, size {step}: thumbnail cut off"));
+                }
+
+                if (Enumerable.Range(0, 5).Any(p => Math.Abs((images[p].Height / images[p].Width) - (Session.PageSizes[p].Height / Session.PageSizes[p].Width)) > 0.01))
+                {
+                    problems.Add(Inv($"width {width:F0}, size {step}: distorted"));
+                }
+
+                if (Enumerable.Range(1, 4).Any(p => images[p].Top < images[p - 1].Bottom + 10))
+                {
+                    problems.Add(Inv($"width {width:F0}, size {step}: overlapping"));
+                }
+
+                if (!Thumbnails.IsSharpForTest(0))
+                {
+                    problems.Add(Inv($"width {width:F0}, size {step}: not sharp"));
+                }
+
+                CaptureScaled(_window.SidebarPanel, dir, Inv($"sidebar-size{step}-{width:F0}"), 1.0);
+            }
+        }
+
+        // Far down in the document the page at the top stays when the sidebar gets narrower and wider again.
+        Thumbnails.SizeStep = 1;
+        column.Width = new GridLength(240);
+        _window.UpdateLayout();
+        Thumbnails.SetVerticalOffset(Thumbnails.Layout.GetCellRect(300).Top + 30);
+        var kept = new List<int>();
+        foreach (var width in SidebarWidths)
+        {
+            column.Width = new GridLength(width);
+            _window.UpdateLayout();
+            kept.Add(Thumbnails.Layout.GetPageAt(Thumbnails.VerticalOffset) + 1);
+        }
+
+        Log($"display: page at the top while resizing: {string.Join(",", kept)}");
+        if (kept.Any(p => p != 301))
+        {
+            problems.Add("resizing moves the sidebar to other pages");
+        }
+
+        Thumbnails.SizeStep = stepBefore;
+        Thumbnails.Selection.Reset(Thumbnails.PageCount);
+        column.Width = widthBefore;
+        await RenderFrameAsync();
+        Log(problems.Count == 0 ? "display checks (sidebar): ok" : "display checks (sidebar): FAILED " + string.Join("; ", problems));
     }
 }

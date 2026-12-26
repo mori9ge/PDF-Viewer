@@ -45,6 +45,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   das Fenster so lange stehen bleiben.
 - **Schrift in Textfeldern:** Sie sieht in der Ansicht jetzt bei jedem Zoom glatt und gleichmäßig aus, auch während der Eingabe. Vorher war sie ausgefranst,
   vor allem herausgezoomt. Umbruch, gespeicherte Dateien und Ausdrucke sind unverändert.
+- **Miniaturen in einer schmalen Seitenleiste** werden kleiner statt abgeschnitten, mit passender Seitenzahl und passendem Rahmen. Beim Ziehen der Trennlinie bleibt
+  dieselbe Seite oben, nach dem Verbreitern sind sie wieder so groß wie eingestellt.
 
 ## [1.1.3] - 2026-12-21
 

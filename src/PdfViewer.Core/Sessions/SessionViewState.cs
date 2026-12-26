@@ -33,6 +33,12 @@ public readonly record struct ViewAnchor(int Page, PointD PagePoint);
 public sealed record SidebarState(IReadOnlyList<int> SelectedPages, int Anchor, int Focus, double OffsetY)
 {
     public static SidebarState Initial { get; } = new(Array.Empty<int>(), -1, -1, 0);
+
+    /// <summary>
+    /// The page at the top when the state was captured, or null: the sidebar may have another width (and thumbnails of another
+    /// height) when the tab is shown again, then <see cref="OffsetY"/> would be a different page.
+    /// </summary>
+    public Layout.ThumbnailAnchor? Top { get; init; }
 }
 
 /// <summary>

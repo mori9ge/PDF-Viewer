@@ -18,10 +18,16 @@ namespace PdfViewer.App.Viewing;
 /// </summary>
 public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo, Theme.IThemedDrawing
 {
-    /// <summary>Thumbnail widths (DIPs) of the three size steps.</summary>
+    /// <summary>Thumbnail widths (DIPs) of the three size steps; a narrow sidebar shows them smaller (<see cref="ThumbnailLayout.FitWidth"/>).</summary>
     public static readonly IReadOnlyList<double> SizeSteps = new[] { 96.0, 144.0, 200.0 };
 
     private const double LineScrollAmount = 40;
+
+    /// <summary>
+    /// Always kept free for the scroll bar (14 DIPs in Controls.xaml, rounded to device pixels), shown or not: smaller
+    /// thumbnails may need no scroll bar, and if they grew then, it would come back, and so on without end.
+    /// </summary>
+    private const double ScrollBarSpace = 15;
 
     private static Brush BackgroundBrush => Theme.DesignTokens.LayerBackgroundBrush;
     private static readonly Brush PlaceholderBrush = Theme.DesignTokens.PagePlaceholderBrush;
@@ -33,6 +39,8 @@ public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo, Them
     private IReadOnlyList<SizeD> _pageSizes = Array.Empty<SizeD>();
     private ThumbnailLayout _layout = new(Array.Empty<SizeD>(), SizeSteps[1]);
     private int _sizeStep = 1;
+    private double _sidebarWidth;
+    private ScrollViewer? _scrollOwner;
     private double _offsetY;
     private Size _viewport;
     private double _dpiScale = 1;
@@ -109,6 +117,9 @@ public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo, Them
         return new Rect(x, y, r.Width, r.Height);
     }
 
+    /// <summary>Where the image of a page is drawn (scripted UI test).</summary>
+    internal Rect ImageViewRectForTest(int page) => ImageViewRect(page);
+
     private Rect CellViewRect(int page)
     {
         var r = _layout.GetCellRect(page);
@@ -177,9 +188,37 @@ public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo, Them
         dc.DrawText(text, new Point(label.X + ((label.Width - text.Width) / 2), label.Y + ((label.Height - text.Height) / 2)));
     }
 
+    /// <summary>Image width of the size step, limited by the sidebar.</summary>
+    private double ImageWidth => ThumbnailLayout.FitWidth(SizeSteps[_sizeStep], _sidebarWidth - ScrollBarSpace);
+
+    /// <summary>
+    /// The sidebar became narrower or wider: the thumbnails follow, the page at the top stays. Raised inside the layout pass, so
+    /// the new size is on screen with the same frame.
+    /// </summary>
+    private void OnScrollOwnerSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged || e.NewSize.Width <= 0)
+        {
+            return; // hidden: keep the layout for when it is shown again
+        }
+
+        _sidebarWidth = e.NewSize.Width;
+        if (Math.Abs(ImageWidth - _layout.ThumbnailWidth) < 0.01)
+        {
+            return;
+        }
+
+        _wheel.Stop();
+        var anchor = _layout.GetAnchor(_offsetY);
+        RebuildLayout();
+        _offsetY = _layout.GetOffset(anchor);
+        ClampOffset();
+        ScrollOwner?.InvalidateScrollInfo();
+    }
+
     private void RebuildLayout()
     {
-        _layout = new ThumbnailLayout(_pageSizes, SizeSteps[_sizeStep]);
+        _layout = new ThumbnailLayout(_pageSizes, ImageWidth);
         ClampOffset();
         ScrollOwner?.InvalidateScrollInfo();
         InvalidateVisual();
@@ -233,7 +272,29 @@ public sealed partial class ThumbnailPanel : FrameworkElement, IScrollInfo, Them
     public double ViewportHeight => _viewport.Height;
     public double HorizontalOffset => 0;
     public double VerticalOffset => _offsetY;
-    public ScrollViewer? ScrollOwner { get; set; }
+    public ScrollViewer? ScrollOwner
+    {
+        get => _scrollOwner;
+        set
+        {
+            if (ReferenceEquals(_scrollOwner, value))
+            {
+                return;
+            }
+
+            if (_scrollOwner is not null)
+            {
+                _scrollOwner.SizeChanged -= OnScrollOwnerSizeChanged;
+            }
+
+            _scrollOwner = value;
+            if (value is not null)
+            {
+                value.SizeChanged += OnScrollOwnerSizeChanged;
+            }
+        }
+    }
+
 
     public void LineUp() => SetVerticalOffset(_offsetY - LineScrollAmount);
     public void LineDown() => SetVerticalOffset(_offsetY + LineScrollAmount);
