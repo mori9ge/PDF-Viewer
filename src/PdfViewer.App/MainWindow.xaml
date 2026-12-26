@@ -360,13 +360,13 @@
                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                     <viewing:PdfCanvas x:Name="Canvas" />
                 </ScrollViewer>
-                <!-- Empty state: no tab open. -->
+                <!-- Empty state: no tab open. The button has the neutral standard look, not the accent color (decision 180). -->
                 <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="48" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,16" />
                     <TextBlock x:Name="EmptyHint" Text="PDF hierher ziehen oder über Menü &gt; Datei öffnen öffnen"
                                Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource FontSize.BodyLarge}"
                                TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
-                    <Button x:Name="EmptyOpenButton" Command="Open" HorizontalAlignment="Center" Margin="0,16,0,0" Padding="16,6" Style="{StaticResource AccentButton}"
+                    <Button x:Name="EmptyOpenButton" Command="Open" HorizontalAlignment="Center" Margin="0,16,0,0" Padding="16,6"
                             ToolTip="PDF öffnen (Strg+O)">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE8E5;" Style="{StaticResource ToolIcon}" />

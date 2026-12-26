@@ -1614,7 +1614,8 @@ Weitere Stellschrauben als Konstanten im Code:
   „von N“, kein Überlauf der Werkzeugleiste bei 1000 DIP, Such-Panel mit Zähler „n / m“, Radius und Schatten).
   Große Dateien („limits“, Entscheidung 111: Ablehnung, Rückfrage, Tabs, Seiten und Undo unverändert) und der Leseprozess („worker“,
   Entscheidung 168: während der Anzeige beenden, automatischer Neustart, Fehleranzeige, „Neu laden“, Herausziehen, Andocken, Schließen).
-  Darstellung („display“, ab Entscheidung 178: Textfeld bei 25 bis 200 % mit glatten Kanten und gleicher Lage, Miniaturen bei jeder Leistenbreite).
+  Darstellung („display“, ab Entscheidung 178: Textfeld bei 25 bis 200 % mit glatten Kanten und gleicher Lage, Miniaturen bei jeder Leistenbreite,
+  Button der Startansicht in allen Designs).
   Ergebnis sind Screenshots und ein Messbericht. Benutzereinstellungen werden dabei nicht verändert.
 
 Gemessen auf der Entwicklungsmaschine (`sample-500.pdf`, 125 % DPI):
@@ -7151,6 +7152,11 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        zurückholen, ohne Ende. Gerechnet wird mit der Breite des `ScrollViewer`, nicht mit der des sichtbaren Bereichs.
      - **Position:** Oben bleibt beim Ziehen dieselbe Seite stehen (`ThumbnailAnchor`: Seite und Anteil der Zelle). Auch `SidebarState` merkt sich diese Stelle, weil
        die Leiste beim nächsten Anzeigen eines Tabs oder in einem anderen Fenster eine andere Breite haben kann.
+
+180. **„Datei öffnen“ in der Startansicht ist neutral (Phase Z3).** Das Blau war kein automatisch gesetzter Fokus: Der Button trug ausdrücklich den Stil `AccentButton`.
+     Er nimmt jetzt den Standardstil aller anderen Schaltflächen, an den Stilen selbst ändert sich nichts. Hover, Klick und der 2-px-Fokusring kommen aus diesem Stil, im
+     Kontrastdesign gelten dessen Farben (Rand und Text in der Textfarbe). „Neu laden“ in der Fehleranzeige bleibt in der Akzentfarbe: Dort ist es die eine Handlung, die
+     weiterhilft. Das UI-Szenario „display“ prüft Farben und Fokusring in Hell, Dunkel und hohem Kontrast.
 
 ## Bekannte Einschränkungen
 

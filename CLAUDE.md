@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–177), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–180), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -61,7 +61,8 @@ eigenen Prozess je Dokument mit minimalen Rechten (`PdfViewer.Worker.exe`: LPAC,
 überlebt jeden Absturz („Neu laden“). Phase X, Teil 2a (Entscheidungen 171–173): Speichern, Extrahieren, Ziehen, und Passwortschutz
 laufen in einem eigenen Worker je Vorgang; das Ergebnis wird geprüft, bevor es das Ziel ersetzt. Phase Y, Teil 2b
 (Entscheidungen 174–177): Auch gedruckt wird aus einem eigenen Worker je Auftrag; er zeichnet jede Seite in eine EMF, `PageRecording` (Core) prüft sie Satz
-für Satz, `RecordingPlayer` ruft die GDI-Funktionen selbst auf. PDFium öffnet im Programm nichts Fremdes mehr.
+für Satz, `RecordingPlayer` ruft die GDI-Funktionen selbst auf. PDFium öffnet im Programm nichts Fremdes mehr. Phase Z (Entscheidungen 178–180):
+Textfelder mit glatter Schrift bei jedem Zoom, Miniaturen so breit wie die Seitenleiste erlaubt, neutraler Button in der Startansicht.
 
 | Projekt | Inhalt | Darf referenzieren |
 |---|---|---|
@@ -248,6 +249,11 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
   Schlüssel brauchen einen Standardwert, eine Korrektur in `AppSettings.Normalize` und einen Test in `SettingsTests`.
   Zuletzt geöffnete Dateien nur über `AppSettings.RememberOpenFiles` (nur mit `RestoreOpenFiles`, nie geschützte);
   `SettingsStore.Save` ruft vorher `AppSettings.PrepareForSave` (Option aus: keine Pfade; Entscheidung 121).
+- **Ebenen der Hauptansicht** (Entscheidung 178): `EdgeMode.Aliased` nie am `PdfCanvas` setzen, Kinder erben es und können es nicht zurücknehmen. Kacheln,
+  Striche und Überlagerungen liegen in `AliasedVisual`-Ebenen (ohne harte Kanten entstehen Nähte zwischen Kacheln), Text aus Vektoren in `_textBoxLayer`.
+  `RenderOptions.SetEdgeMode` wirkt nicht auf ein `DrawingVisual`, dort nur `VisualEdgeMode`.
+- **Miniaturgröße** (Entscheidung 179): Die Breite bestimmt nur `ThumbnailLayout.FitWidth` (Core, dort testen), nie die des sichtbaren Bereichs (hängt von der
+  Bildlaufleiste ab). `ThumbnailKey` nimmt immer die gewählte Größe, nicht die gezeichnete. Scrollpositionen über Breiten hinweg nur als `ThumbnailAnchor`.
 - **Scrollen:** Offsets der Hauptansicht nur über `SetOffset`/`ApplyOffset` (stoppt bzw. respektiert die
   Rad-Animationen `_wheel`/`_wheelX`); waagerechter Bereich, Zentrierung und Zoom-Anker über `HorizontalScroll`. WPF hat
   kein Ereignis für `WM_MOUSEHWHEEL`: Der Canvas hängt sich in die Fensterprozedur seines Fensters
@@ -530,6 +536,8 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
 - Spalten (`UiTest.Columns`, „columns“, braucht `samples/columns.pdf`): Strg+A über `Canvas.SelectAll` und
   `SelectedTextAsync` (alle Absätze am Stück, Spaltenfolge), Ziehen von Spalte 1 nach 2 mit `DragAsync` auf Zeilen, die
   über die Spaltenköpfe gefunden werden. Dieselbe Seite baut `ColumnPdf` der Integrationstests (`ColumnTextTests`).
+- Darstellung (`UiTest.Display`, „display“): zählt Zwischentöne roter Textfeld-Schrift je Zoom (deshalb rot und neben dem Seitentext), prüft harte Seitenkanten,
+  Miniaturen über `ImageViewRectForTest` bei gesetzter `SidebarColumn.Width` und den Button der Startansicht in allen Designs.
 - Phase-L-Szenarien: Suchmarkierung (`UiTest.SearchMark`) misst Pixel des echten Canvas (`SearchHitViewRectsForTest`,
   `ResetSearchPatchesForTest` für die Zeit des ersten Frames); Zoom-/Seitenfeld (`UiTest.InputSelect`) über die
   Routed Events eines echten Klicks (`ZoomBoxForTest`, `PageBoxForTest`, aktiviert dafür das Fenster); Passwort
@@ -541,7 +549,7 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
   (`UiTest.Toc`, braucht `samples/toc.pdf`) über `ShowOutlineCommand`, `ActivateOutlineItemAsync`,
   `SelectOutlineItemForTest`. Einzeln, z. B. in PowerShell:
   `$env:PDFVIEWER_UITEST_ONLY = "password"; powershell -ExecutionPolicy Bypass -File samples/Run-UiTest.ps1; Remove-Item Env:PDFVIEWER_UITEST_ONLY`
-- Schneller UI-Test einzelner Szenarien: Umgebungsvariable `PDFVIEWER_UITEST_ONLY=scroll,rotation,highlighter,pen,annotations,rotatedink,forms,formfill,textbox,formsave,print,tabs,tabdrag,windock,windows,hscroll,search,searchindex,links,searchmark,inputselect,password,privacy,toc,design,sidebardrop,limits,worker,toolbar,columns,theme,designdark`
+- Schneller UI-Test einzelner Szenarien: Umgebungsvariable `PDFVIEWER_UITEST_ONLY=scroll,rotation,highlighter,pen,annotations,rotatedink,forms,formfill,textbox,formsave,print,tabs,tabdrag,windock,windows,hscroll,search,searchindex,links,searchmark,inputselect,password,privacy,toc,design,sidebardrop,limits,worker,toolbar,columns,theme,designdark,display`
   (ohne Variable läuft alles). Vor dem Commit immer den vollständigen Lauf.
   Gestaltung über `UiTest.Design` („design“): Aufnahmen aller Bereiche (auch 150/200 %) nach `design/` im Ausgabeordner,
   Prüfung der Werkzeugleisten-Maße; für Vergleiche nach `docs/screenshots/vorher|nachher` kopieren.

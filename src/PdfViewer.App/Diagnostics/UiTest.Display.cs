@@ -1,16 +1,19 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using PdfViewer.App.Theme;
 using PdfViewer.Core;
 using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Text;
+using PdfViewer.Core.Theming;
 
 namespace PdfViewer.App.Diagnostics;
 
 /// <summary>
-/// Phase Z: text boxes at every zoom (while typing and afterwards) and thumbnails in a narrow sidebar. The text is red, so
+/// Phase Z: text boxes at every zoom (while typing and afterwards), thumbnails in a narrow sidebar, the button of the start view. The text is red, so
 /// its pixels are told apart from the page: smooth edges have shades between red and paper, jagged ones have none.
 /// </summary>
 internal sealed partial class UiTest
@@ -29,6 +32,7 @@ internal sealed partial class UiTest
         await TextBoxZoomAsync(dir);
         await NarrowSidebarAsync(dir);
         _window.DiscardAllTabsForTest(); // the text box is not saved: no question when the window closes
+        await StartButtonAsync(dir);
     }
 
     private async Task TextBoxZoomAsync(string dir)
@@ -230,4 +234,51 @@ internal sealed partial class UiTest
         await RenderFrameAsync();
         Log(problems.Count == 0 ? "display checks (sidebar): ok" : "display checks (sidebar): FAILED " + string.Join("; ", problems));
     }
+
+    /// <summary>"Datei öffnen" without a document: neutral in every theme, its states and its focus ring still told apart.</summary>
+    private async Task StartButtonAsync(string dir)
+    {
+        var problems = new List<string>();
+        var button = _window.EmptyOpenButton;
+        try
+        {
+            foreach (var (name, palette) in new[]
+            {
+                ("light", ThemePalette.Light),
+                ("dark", ThemePalette.Dark),
+                ("contrast", ThemePalette.ForContrast(Colors.Black, Colors.White, Colors.Cyan, Colors.Black, Colors.Lime)),
+            })
+            {
+                ThemeResources.Apply(palette);
+                await RenderFrameAsync();
+                var frame = (Border)button.Template.FindName("Bd", button);
+                var (fill, line, text) = (ColorOf(frame.Background), ColorOf(frame.BorderBrush), ColorOf(button.Foreground));
+                Log($"display: start button {name}: fill {fill}, border {line}, text {text}, tab stop {button.IsTabStop}");
+                if (fill != palette.SurfaceBackground || line != palette.ControlStroke || text != palette.TextPrimary)
+                {
+                    problems.Add($"{name}: not neutral");
+                }
+
+                if (palette.ControlHover == fill || palette.ControlPressed == fill || palette.ControlPressed == palette.ControlHover)
+                {
+                    problems.Add($"{name}: hover or click not visible");
+                }
+
+                if (!button.IsTabStop || !ReferenceEquals(button.FocusVisualStyle, button.TryFindResource("FocusVisual")))
+                {
+                    problems.Add($"{name}: no focus ring");
+                }
+
+                CaptureScaled(Root(_window), dir, $"start-{name}", 1.0);
+            }
+        }
+        finally
+        {
+            SetAppearance(AppearanceMode.Light);
+        }
+
+        Log(problems.Count == 0 ? "display checks (start button): ok" : "display checks (start button): FAILED " + string.Join("; ", problems));
+    }
+
+    private static Color ColorOf(Brush brush) => ((SolidColorBrush)brush).Color;
 }
