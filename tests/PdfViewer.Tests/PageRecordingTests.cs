@@ -304,6 +304,23 @@ public sealed class PageRecordingTests
         Assert.Equal("5,5 15,5|20,5 25,5", Strokes(Dashed(10, 5).Add(27, 5, 5).Add(54, 25, 5)));
     }
 
+    /// <summary>Whatever a dashed path is used for: the next line outside of a path is drawn, dashed or solid, not kept back with the path.</summary>
+    [Theory]
+    [InlineData(62)] // FILLPATH
+    [InlineData(63)] // STROKEANDFILLPATH
+    [InlineData(64)] // STROKEPATH
+    [InlineData(67)] // SELECTCLIPPATH
+    public void A_line_after_a_dashed_path_is_not_lost(int use)
+    {
+        var path = new Func<Emf>(() =>
+        {
+            var emf = Dashed(10, 5).Add(59).Add(27, 0, 0).Add(54, 12, 0).Add(60);
+            return use == 67 ? emf.Add(67, 1) : emf.Add((uint)use, 0, 0, 0, 0);
+        });
+        Assert.Equal(new[] { "move 5 5", "begin", "move 5 5", "line 15 5", "move 20 5", "line 25 5", "end", "stroke", "move 25 5" }, Play(path().Add(27, 5, 5).Add(54, 25, 5).Build())[^9..]);
+        Assert.Equal(new[] { "move 5 5", "line 25 5" }, Play(path().Add(38, 2, 0, 1, 0, 0).Add(37, 2).Add(27, 5, 5).Add(54, 25, 5).Build())[^2..]);
+    }
+
     [Fact]
     public void Filling_and_clipping_with_a_dashed_pen_use_the_right_path()
     {

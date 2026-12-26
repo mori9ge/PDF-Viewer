@@ -174,6 +174,7 @@ internal sealed class DashingTarget(IRecordingTarget target, int width, int heig
         if (_buffering && Dashed is { } pen)
         {
             DrawDashes(pen, stroke: true);
+            _buffering = false; // drawn: a line outside of a path may follow
             return;
         }
 

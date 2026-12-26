@@ -61,7 +61,7 @@ internal static partial class PrintTestHelpers
     }
 
     /// <summary>
-    /// Two pages with what is hard to print: fonts that are not embedded, clip paths, clipped text, dashes, turned pictures, masks, outlines,
+    /// Two pages with what is hard to print: fonts that are not embedded, clip paths, clipped text, dashes (a line after a shape, too), turned pictures, masks, outlines,
     /// a pattern, a gradient, half-transparent areas and lines. The second one is turned (/Rotate 90).
     /// </summary>
     public static byte[] DifficultPages(string? content = null)
@@ -81,7 +81,7 @@ internal static partial class PrintTestHelpers
         var resources = $"<</Font<<{fonts}>>/ExtGState<</GS1<</ca .5/CA .5>>>>/XObject<</Im1 {image} 0 R/Im3 {stencil} 0 R>>/Pattern<</P1 {pattern} 0 R>>"
             + "/Shading<</Sh1<</ShadingType 2/ColorSpace/DeviceRGB/Coords[300 0 500 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>/Extend[true true]>>>>>>";
         var text = "BT /F1 24 Tf 50 780 Td (Nicht eingebettet) Tj ET BT /F2 14 Tf 50 750 Td (Gr\\374\\337e in Calibri) Tj ET "
-            + "q 1 0 0 RG 3 w [12 6] 0 d 50 730 m 400 730 l S Q q 0 0 1 RG 2 w [8 4 2 4] 0 d 50 690 200 30 re S Q "
+            + "q 1 0 0 RG 3 w [12 6] 0 d 50 730 m 400 730 l S Q q 0 0 1 RG 2 w [8 4 2 4] 0 d 50 690 200 30 re S 4 w 420 640 m 560 720 l S Q "
             + "q 300 640 m 300 690 380 690 380 640 c 380 590 300 590 300 640 c W n .8 .2 .2 rg 290 580 100 60 re f 0 g BT /F1 12 Tf 295 625 Td (geclippter Text hier) Tj ET Q "
             + "q 80 0 0 80 50 500 cm /Im1 Do Q q 56 56 -56 56 420 500 cm /Im1 Do Q "
             + "q 0 0 0 rg 0 1 0 RG .5 w BT 2 Tr /F1 40 Tf 300 330 Td (Umriss) Tj ET Q "

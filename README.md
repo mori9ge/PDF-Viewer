@@ -7104,6 +7104,9 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Zeitscheiben von Windows, in denen Treiber und Tests alle Kerne belegen, keine Arbeit des Programms (Speicherbereinigung: rund 4 ms je
        Durchgang). Nach dem Auftrag schließt WPF das Fortschrittsfenster; das belegt den Thread einmal 110–210 ms, vorher 145–160 ms. Das Beenden des
        Workers hat daran 2 ms Anteil. Der Empfangspuffer gilt für den ganzen Auftrag, damit nicht jede Seite mehrere MB Abfall hinterlässt.
+     - **Nachtrag, vor dem Zusammenführen gefunden:** Eine einzelne gestrichelte Linie direkt nach einer gestrichelten Form (Rechteck, Kreis, Kurve) fehlte auf
+       dem Papier, weil `DashingTarget` den gezeichneten Pfad noch für offen hielt. Aufgefallen ist es beim Probedruck einer Seite mit Zeichnungen. Jetzt prüfen es
+       `PageRecordingTests` (jede Verwendung eines Pfads, danach eine Linie) und die schwierige Seite im Vergleich mit dem alten Weg.
      - **Offen:** echte Drucker. Automatisch gedruckt wird nur in eine Datei; Druckbild und Linienmuster auf Papier stehen in der manuellen Liste
        im Abschnitt „Drucken“.
 
