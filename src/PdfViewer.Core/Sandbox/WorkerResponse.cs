@@ -398,7 +398,8 @@ public static class WorkerResponse
             TextBoxAnnotation => KindTextBox,
             ForeignComment => KindForeignComment,
             _ => throw new InvalidOperationException("unknown annotation"),
-        }).Small(color.R).Small(color.G).Small(color.B).Number(annotation.FileIndex).Flag(annotation.IsReadOnly).Text(annotation.Comment);
+        }).Small(color.R).Small(color.G).Small(color.B).Number(annotation.FileIndex).Flag(annotation.IsReadOnly);
+        WriteComment(writer, annotation);
         switch (annotation)
         {
             case HighlightAnnotation h:
@@ -426,6 +427,18 @@ public static class WorkerResponse
         }
     }
 
+    private static void WriteComment(WireWriter writer, Annotation annotation)
+    {
+        var content = annotation.CommentContent;
+        writer.Text(content.Text).Number(content.Runs.Count);
+        foreach (var run in content.Runs)
+        {
+            writer.Number(run.Length).Small((byte)run.Style);
+        }
+
+        writer.Text(CommentByline.NormalizeName(annotation.Author)).LongNumber(annotation.Modified?.UtcTicks ?? -1);
+    }
+
     private static void WriteQuads(WireWriter writer, IReadOnlyList<Quad> quads)
     {
         writer.Number(quads.Count);
@@ -443,7 +456,7 @@ public static class WorkerResponse
     {
         var reader = new WireReader(payload);
         var page = reader.Number(0, pageCount - 1, "annotation page");
-        var count = reader.Count(WireLimits.MaxAnnotationsPerPage, 17, "annotation");
+        var count = reader.Count(WireLimits.MaxAnnotationsPerPage, 33, "annotation");
         var result = new List<Annotation>(count);
         for (var i = 0; i < count; i++)
         {
@@ -460,7 +473,7 @@ public static class WorkerResponse
         var color = new AnnotationColor(reader.Small(), reader.Small(), reader.Small());
         var index = reader.Number(-1, int.MaxValue, "file index");
         var isReadOnly = reader.Flag();
-        var comment = CommentText.Normalize(reader.Text(CommentText.MaxLength, "comment"));
+        var (comment, author, modified) = ReadComment(ref reader);
         Annotation annotation = kind switch
         {
             KindHighlight => new HighlightAnnotation(AnnotationIds.Next(), color, ReadQuads(ref reader)),
@@ -469,7 +482,30 @@ public static class WorkerResponse
             KindForeignComment => ReadForeignComment(ref reader, color),
             _ => throw new WireFormatException("unknown annotation"),
         };
-        return annotation with { FileIndex = index, IsReadOnly = isReadOnly || annotation is ForeignComment, Comment = comment };
+        return annotation with { FileIndex = index, IsReadOnly = isReadOnly || annotation is ForeignComment, CommentContent = comment, Author = author, Modified = modified };
+    }
+
+    private static (CommentContent Content, string Author, DateTimeOffset? Modified) ReadComment(ref WireReader reader)
+    {
+        var text = reader.Text(CommentText.MaxLength, "comment");
+        var runs = new CommentRun[reader.Count(text.Length, 5, "comment format")];
+        var covered = 0L;
+        for (var i = 0; i < runs.Length; i++)
+        {
+            runs[i] = new CommentRun(reader.Number(1, text.Length, "comment format"), (CommentStyle)reader.Choice((int)CommentContent.AllStyles, "comment style"));
+            covered += runs[i].Length;
+        }
+
+        if (runs.Length > 0 && covered != text.Length)
+        {
+            throw new WireFormatException("comment formats do not fit the text");
+        }
+
+        var author = CommentByline.NormalizeName(reader.Text(CommentByline.MaxNameLength, "author"));
+        var ticks = reader.LongNumber();
+        return ticks < -1 || ticks > DateTime.MaxValue.Ticks
+            ? throw new WireFormatException("invalid comment date")
+            : (CommentContent.Create(text, runs), author, ticks < 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero));
     }
 
     private static ForeignComment ReadForeignComment(ref WireReader reader, AnnotationColor color)

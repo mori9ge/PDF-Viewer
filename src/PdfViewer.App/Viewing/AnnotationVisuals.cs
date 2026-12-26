@@ -116,8 +116,8 @@ internal static class AnnotationVisuals
             new RectangleGeometry(new Rect(1, 1, 14, 10.5), 2.5, 2.5),
             new PathGeometry(new[] { new PathFigure(new Point(4, 10), new PathSegment[] { new LineSegment(new Point(4, 15), true), new LineSegment(new Point(9, 10), true) }, true) }));
         var line = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1.2);
-        var group = new DrawingGroup();
-        group.Children.Add(new GeometryDrawing(Theme.DesignTokens.EditChromeBrush, Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1), bubble));
+        var group = new DrawingGroup { Transform = new ScaleTransform(CommentGeometry.SignSize / 16, CommentGeometry.SignSize / 16) }; // drawn on 16 x 16
+        group.Children.Add(new GeometryDrawing(Theme.DesignTokens.Frozen(Theme.DesignTokens.CommentSign), Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1), bubble));
         group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 4.75), new Point(12, 4.75))));
         group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 7.75), new Point(9.5, 7.75))));
         group.Freeze();

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using PdfViewer.App.Theme;
 using PdfViewer.App.Updates;
+using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Diagnostics;
 using PdfViewer.Core.Scrolling;
 using PdfViewer.Core.Search;
@@ -200,6 +201,10 @@ internal sealed class SettingsWindow : Window
                 _settings.FlattenFormsOnSave,
                 v => _settings.FlattenFormsOnSave = v)));
         panel.Children.Add(Card(
+            "Kommentare",
+            TextField("_Name in Kommentaren", _settings.CommentAuthor, CommentByline.MaxNameLength, v => _settings.CommentAuthor = CommentByline.NormalizeName(v)),
+            Description("Steht über Ihren neuen Kommentaren und wird mit ihnen in der PDF gespeichert; wer die Datei bekommt, kann ihn lesen. Leer: Kommentare ohne Namen.")));
+        panel.Children.Add(Card(
             "Updates",
             Switch(
                 "Automatisch nach _Updates suchen",
@@ -374,6 +379,23 @@ internal sealed class SettingsWindow : Window
             Apply();
         };
         return box;
+    }
+
+    private static DockPanel TextField(string label, string value, int maxLength, Action<string> store)
+    {
+        var box = new TextBox { Text = value, MaxLength = maxLength, Width = 240, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(box, label.Replace("_", string.Empty, StringComparison.Ordinal));
+        box.TextChanged += (_, _) =>
+        {
+            store(box.Text);
+            Apply();
+        };
+        var row = new DockPanel { Margin = new Thickness(0, T.Space1, 0, T.Space1) };
+        var caption = new Label { Content = new AccessText { Text = label, TextWrapping = TextWrapping.Wrap }, Target = box, Padding = new Thickness(0, 0, T.Space4, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(box, Dock.Right);
+        row.Children.Add(box);
+        row.Children.Add(caption);
+        return row;
     }
 
     private static DockPanel Choice(string label, string[] options, int selected, Action<int> store)

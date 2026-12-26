@@ -11,10 +11,11 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 ### Hinzugefügt
 
 - **Kommentare:** Text markieren oder in Scans und Abbildungen einen Bereich aufziehen und mit Strg+M, Rechtsklick oder dem neuen Symbol in der
-  Werkzeugleiste einen Kommentar schreiben. Ein Klick auf die Stelle zeigt ihn direkt daneben, dort lässt er sich ändern und löschen.
+  Werkzeugleiste einen Kommentar schreiben. Der Text kann fett, kursiv und unterstrichen sein. Ein Symbol am rechten Seitenrand zeigt, wo Kommentare stehen; ein Klick darauf oder
+  auf die Stelle öffnet ihn daneben mit Name und Zeit, dort lässt er sich ändern und löschen. Ihr Name steht nur dabei, wenn Sie ihn unter Einstellungen → Allgemein eintragen.
   Strg+Umschalt+M springt zum nächsten. Gespeichert wird er so, dass auch Adobe Reader, Edge und andere Programme Markierung und Text zeigen; gedruckt wird
   nur die Markierung.
-- **Kommentare aus anderen Programmen** werden angezeigt, auch an Notizen, Unterstrichenem, Formen und Stempeln.
+- **Kommentare aus anderen Programmen** werden angezeigt, mit Autor und Datum, auch an Notizen, Unterstrichenem, Formen und Stempeln.
 - **Dunkles Design:** Einstellungen → Anzeige → „Erscheinungsbild“ mit „Wie Windows“ (Standard), „Hell“ und „Dunkel“. Der Wechsel wirkt sofort in
   allen Fenstern und Tabs, auch wenn sich der App-Modus von Windows ändert. PDF-Seiten, Miniaturen, Druck und gespeicherte Dateien
   bleiben unverändert. Steht Windows auf „Dunkel“, startet das Programm nach dem Update dunkel.

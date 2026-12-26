@@ -278,30 +278,33 @@ der Kachel. Beides ist bei jedem Zoom und jeder Drehung scharf. Begründung und 
 ## Kommentare
 
 Ein Kommentar ist der Text einer Markierung (PDF: `/Contents` der Highlight-Annotation), keine eigene Annotationsart. Das ist die übliche
-Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–184).
+Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–186).
 
 | Aktion | Eingabe |
 |---|---|
 | Text kommentieren | Text markieren, Strg+M, Rechtsklick → „Kommentar hinzufügen …“ oder das Sprechblasen-Symbol der Werkzeugleiste |
 | Bereich kommentieren | ohne Auswahl Strg+M, Rechtsklick → „Bereich kommentieren …“ oder das Symbol, dann ein Rechteck aufziehen (Esc bricht ab) |
-| Lesen | Klick auf die Stelle oder ihr Zeichen; Enter bei ausgewählter Markierung |
+| Schreiben | Name und „Entwurf“, Text mit Fett (Strg+B), Kursiv (Strg+I) und Unterstrichen (Strg+U); „Kommentar speichern“ oder Strg+Enter übernimmt, „Abbrechen“ oder Esc verwirft |
+| Lesen | Klick auf die Stelle oder auf ihr Symbol am rechten Seitenrand; Enter bei ausgewählter Markierung öffnet gleich zum Bearbeiten |
 | Nächster Kommentar | Strg+Umschalt+M, von der ausgewählten Stelle oder der aktuellen Seite an, am Ende wieder von vorn |
-| Ändern | in den Text klicken und schreiben, Enter macht eine neue Zeile; „Fertig“, Strg+Enter, × oder ein Klick daneben übernimmt, Esc verwirft |
-| Löschen | „Löschen“ in der Karte (Kommentar und Markierung; bei einer Zeichnung nur der Kommentar), Entf bei ausgewählter Markierung |
-| In der Karte | Tab wechselt zwischen Text, „Fertig“, „Löschen“ und × |
+| Ändern | „…“ → „Bearbeiten“, Doppelklick auf den Text oder Enter in der Karte; ein Klick daneben übernimmt das Geschriebene |
+| Löschen | „…“ → „Kommentar und Markierung löschen“ (bei einer Zeichnung nur der Kommentar), Entf bei ausgewählter Markierung |
+| Eigener Name | Einstellungen → Allgemein → „Name in Kommentaren“ (Standard: leer) |
 
-- **Nichts bleibt zurück:** Ein neuer Kommentar steht erst mit „Hinzufügen“ im Dokument. Abgebrochen oder leer hinterlässt er weder Markierung noch
+- **Nichts bleibt zurück:** Ein neuer Kommentar steht erst mit „Kommentar speichern“ im Dokument. Abgebrochen oder leer hinterlässt er weder Markierung noch
   Undo-Schritt. Wird der Text eines vorhandenen Kommentars geleert, verschwindet nur der Kommentar, die Markierung bleibt.
 - **Angefangenes geht nicht verloren:** Speichern, Tabwechsel, Schließen, Drehen und Umsortieren übernehmen vorher, was in der Karte steht.
 - **Fremde Kommentare:** Kommentare an Markierungen und Zeichnungen lassen sich ändern; Autor, Datum der Anlage und alles Übrige bleiben. Notizen,
   Unterstrichenes, Formen, Stempel und Antworten sind lesbar, aber schreibgeschützt, ebenso alles, was die Datei sperrt.
-- **Drucken:** Die Markierung wird wie jede andere gedruckt, das Zeichen und der Text nie.
+- **Drucken:** Die Markierung wird wie jede andere gedruckt, das Symbol und der Text nie.
 
 **Bekannte Einschränkungen der Kommentare**
 
 - Über eine Seitengrenze hinweg entsteht je Seite eine Markierung; der Kommentar gehört zur ersten.
 - Ein Bereich lässt sich nur mit Maus, Stift oder Finger aufziehen, nicht mit der Tastatur.
-- Autor und Datum werden weder angezeigt noch bei eigenen Kommentaren geschrieben. Antworten erscheinen als einzelne Kommentare, ohne Bezug.
+- Antworten erscheinen als einzelne Kommentare, ohne Bezug. Antworten schreiben, Status („gelöst“), Reaktionen, Erwähnungen und Anhänge gibt es nicht.
+- Reicht eine markierte Zeile fast bis an den rechten Rand der Ansicht, steht die Karte unter ihr statt daneben; mit kleinerem Zoom oder breiterem Fenster rückt sie daneben.
+- Eine fremde Formatierung zeigt die Karte nur, soweit es Fett, Kursiv oder Unterstrichen ist. Erst wenn der Kommentar geändert wird, gehen andere Formate (Farbe, Schriftgröße) verloren.
 - Kommentare über 32.000 Zeichen werden gekürzt angezeigt und sind schreibgeschützt; in der Datei bleiben sie vollständig.
 - Werden Seiten neu zusammengestellt (gelöscht, dupliziert, extrahiert, aus mehreren Dateien), fallen die Popup-Fenster fremder Kommentare
   weg. Sie enthalten nur eine Fensterposition; der Text bleibt, andere Programme öffnen ein eigenes Fenster.
@@ -2246,12 +2249,13 @@ Unter Windows zu prüfen (Phase Z, ab Entscheidung 178).
 
 Unter Windows zu prüfen (Phase AA, ab Entscheidung 181). `samples/comments.pdf` (New-SamplePdfs.ps1) enthält Kommentare eines fremden Programms.
 
-1. Text markieren, Kommentar mit Umlauten und „§“ anlegen.
+1. Text markieren, Kommentar mit Umlauten und „§“ anlegen; ein Wort mit Strg+B, eines mit dem Symbol „Unterstrichen“ formatieren.
 2. In einem Scan einen Bereich aufziehen und kommentieren.
 3. Kommentar ändern, löschen, Rückgängig prüfen.
-4. Gespeicherte Datei in Adobe Reader oder Edge öffnen.
+4. Gespeicherte Datei in Adobe Reader oder Edge öffnen: Text, Name, Datum, in Adobe Reader auch die Formatierung.
 5. Gedrehte Seite, starker Zoom, Dunkel und hoher Kontrast.
 6. Drucken: Markierung wie erwartet, kein Kommentarfenster.
+7. Formatierten Text aus Word oder dem Browser einfügen: Nur der Text kommt an.
 
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
@@ -7246,14 +7250,34 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Kommentar daneben, gedreht, umsortiert, zweimal gespeichert; dazu zusammengestellte Seiten, Kopien, Extrahieren und eine geschützte Datei.
 
 184. **Die Karte (Phasen AA2 und AA4).** Ein Element über der Ansicht, kein Fenster: Scrollen und Zoomen gehen weiter, die Karte folgt der Stelle im selben Frame.
-     - **Ort:** `CommentGeometry.PlaceCard` (Core): rechts neben der Stelle, sonst links, darunter, darüber, immer ganz in der Ansicht und unter dem Such-Popup. Sie wächst
+     - **Ort:** `CommentGeometry.PlaceCard` (Core, Reihenfolge in Entscheidung 186), immer ganz in der Ansicht und unter dem Such-Popup. Sie wächst
        nicht mit dem Zoom. Füllt die Stelle die Ansicht, liegt die Karte unten rechts darauf. Wird die Stelle weggescrollt, schließt eine nur gelesene Karte; eine angefangene bleibt sichtbar.
-     - **Zeichen:** eine Sprechblase (16 DIP) an der oberen rechten Ecke der ersten Zeile, wie sie auf dem Bildschirm steht, immer auf der Seite. Sie gehört zur Ansicht, nicht zur Datei, und wird
-       nicht gedruckt. Notizen haben ihr eigenes Symbol und bekommen kein zweites.
+     - **Zeichen:** eine Sprechblase am rechten Seitenrand (Entscheidung 186). Sie gehört zur Ansicht, nicht zur Datei, und wird nicht gedruckt. Notizen haben ihr eigenes Symbol und
+       bekommen kein zweites.
      - **Farben und Stile** der Karte kommen aus den Design-Tokens. Das UI-Szenario „comments“ prüft Lage bei 25, 100 und 600 % in allen vier Drehungen an allen Seitenrändern, den
        Kontrast in Hell und Dunkel und die Zeichenzeit (gemessen höchstens rund 3 ms je Frame).
      - **Nächster Kommentar** liest nie angezeigte Seiten im Hintergrund. Das ist nur ein Sprung für die Tastatur, keine Übersicht.
      - **Kacheln:** Ein anderer Kommentartext ändert kein Pixel der Seite; `PageAnnotations` behält dann die `HighlightRevision`, und nichts wird neu gerendert.
+
+185. **Formatierter Text, Name und Datum in Kommentaren.** Der Besitzer hat das Aussehen der Karte mit zwei Bildern vorgegeben: Schreiben mit Name, „Entwurf“ und den Schaltflächen
+     Fett, Kursiv, Unterstrichen; Lesen mit Name, Zeit, Text und „…“.
+     - **Modell:** `Annotation.CommentContent` (Core) hält Text und Formate; für jedes Aussehen gibt es genau eine Form, sonst wäre schon das Anklicken eine Änderung. `Annotation.Comment` bleibt
+       der reine Text.
+     - **Datei:** `/Contents` enthält immer den reinen Text, `/RC` (XHTML) die Formate, nur wenn es welche gibt oder die Datei schon ein `/RC` hat. Gelesen wird `/RC` im Worker und nur
+       angewendet, wenn es bis auf Leerraum denselben Text sagt wie `/Contents` (`CommentRichText`); ohne DTD und ohne Verweise nach außen. Protokollversion 5.
+     - **Editor:** `CommentEditor`, ein `RichTextBox`, in dem alles abgeschaltet ist, was ein Kommentar nicht speichern kann (Listen, Ausrichtung, Schriftgrößen); eingefügt wird nur Text.
+     - **Name** (`/T`): nur aus der Einstellung „Name in Kommentaren“, Standard leer. Der Name des Windows-Kontos wird nie von selbst genommen: Er stünde sonst unbemerkt in jeder
+       weitergegebenen Datei. Ein fremder Kommentar behält seinen Autor auch nach einer Änderung. **Datum** (`/M`, bei neuen auch `/CreationDate`) in UTC, angezeigt in Ortszeit.
+     - **Lesen und Schreiben sind getrennt:** Ein Klick zeigt nur, damit niemand beim Lesen versehentlich ändert.
+     - **Nicht übernommen** aus den Bildern: Antworten, „Als gelöst markieren“, Reaktionen, Erwähnungen, Anhänge und Schlagwörter. Sie sind keine Formatierung, und Schaltflächen ohne Funktion
+       gibt es nicht.
+
+186. **Das Symbol steht am rechten Seitenrand, die Karte daneben.** Vorher saß es klein an der Ecke der Markierung und verdeckte Text.
+     - **Symbol** (`CommentGeometry.Signs`, 20 DIP): am rechten Rand der Seite, wie sie auf dem Bildschirm steht, auf Höhe der Markierung; ist die Seite breiter als die Ansicht, am Rand
+       der Ansicht. Symbole überdecken sich nicht, sie rücken nach unten, am Seitenende nach oben.
+     - **Karte** (`PlaceCard`): rechts neben dem Symbol, sonst zwischen Markierung und Symbol, sonst über dem Symbol, sonst unter, über oder links der Markierung. Die Markierung bleibt
+       lesbar, außer wenn sie die Ansicht füllt.
+     - **Linie** (`Connector`) vom Symbol oder von der Markierung zur Karte, wenn die Karte rechts davon steht.
 
 ## Bekannte Einschränkungen
 

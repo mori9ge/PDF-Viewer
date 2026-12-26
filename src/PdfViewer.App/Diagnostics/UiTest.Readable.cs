@@ -38,6 +38,16 @@ internal sealed partial class UiTest
                 }
             }
 
+            if (child is RichTextBox { Document.Foreground: SolidColorBrush written } field && BackgroundBehind(field) is { } behind)
+            {
+                _readableTexts++;
+                var ratio = ColorContrast.Ratio((written.Color.R, written.Color.G, written.Color.B), behind);
+                if (ratio < ColorContrast.TextMinimum)
+                {
+                    _unreadable.Add(string.Create(CultureInfo.InvariantCulture, $"{where}: rich text {written.Color} = {ratio:F1}:1"));
+                }
+            }
+
             CheckReadable(child, where);
         }
     }

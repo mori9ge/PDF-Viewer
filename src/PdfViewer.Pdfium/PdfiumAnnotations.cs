@@ -102,7 +102,7 @@ internal static class PdfiumAnnotations
                 {
                     // Programs often put a reply exactly on its parent: below it, a click there opens the parent.
                     result.Insert(annotation is ForeignComment && IsReply(page, annot) ? 0 : result.Count,
-                        annotation with { FileIndex = k, Comment = comment, IsReadOnly = cut || annotation is ForeignComment || (flags & FlagsLocked) != 0 });
+                        (subtype == SubtypeFreeText ? annotation : WithComment(annot, annotation, comment, cut)) with { FileIndex = k, IsReadOnly = cut || annotation is ForeignComment || (flags & FlagsLocked) != 0 });
                 }
             }
             finally
@@ -318,18 +318,11 @@ internal static class PdfiumAnnotations
 
             if (edit.NewComment)
             {
-                var comment = edit.Annotation!.Comment;
-                SetString(annot, "Contents", CommentText.ToFile(comment));
-                if (fpdf_annot.FPDFAnnotHasKey(annot, "RC") != 0)
-                {
-                    // The formatted version of the comment: other viewers prefer it, so the old text would stay there.
-                    SetString(annot, "RC", RichText(StyledText.Plain(comment, new TextStyle(TextBoxAnnotation.DefaultFontSize, TextBoxFont.Helvetica, default)), TextBoxAlignment.Left));
-                }
+                WriteComment(annot, edit.Annotation!);
             }
-
-            if (fpdf_annot.FPDFAnnotHasKey(annot, "M") != 0)
+            else if (fpdf_annot.FPDFAnnotHasKey(annot, "M") != 0)
             {
-                SetString(annot, "M", DateTime.UtcNow.ToString("'D:'yyyyMMddHHmmss'Z'", CultureInfo.InvariantCulture));
+                SetString(annot, "M", CommentByline.ToFile(DateTimeOffset.UtcNow));
             }
 
             return true;
@@ -876,11 +869,36 @@ internal static class PdfiumAnnotations
         }
     }
 
+    /// <summary>The annotation with its comment, its formats, author and date. A text that was cut has no formats: it is only read.</summary>
+    private static Annotation WithComment(FpdfAnnotationT annot, Annotation annotation, string comment, bool cut) => annotation with
+    {
+        CommentContent = cut || comment.Length == 0 ? CommentContent.Plain(comment) : CommentRichText.FromFile(GetString(annot, "RC"), comment),
+        Author = CommentByline.NormalizeName(GetString(annot, "T")),
+        Modified = CommentByline.FromFile(GetString(annot, "M")) ?? CommentByline.FromFile(GetString(annot, "CreationDate")),
+    };
+
+    /// <summary>
+    /// The comment of a new or changed annotation: plain text, the formatted version, author and date. A formatted version that is already
+    /// there is replaced in any case: other viewers prefer it, so the old text would stay there.
+    /// </summary>
     private static void WriteComment(FpdfAnnotationT annot, Annotation annotation)
     {
-        if (annotation.HasComment)
+        SetString(annot, "Contents", CommentText.ToFile(annotation.Comment));
+        if (annotation.CommentContent.IsFormatted || fpdf_annot.FPDFAnnotHasKey(annot, "RC") != 0)
         {
-            SetString(annot, "Contents", CommentText.ToFile(annotation.Comment));
+            SetString(annot, "RC", CommentRichText.ToFile(annotation.CommentContent));
+        }
+
+        if (annotation.Author.Length > 0)
+        {
+            SetString(annot, "T", annotation.Author);
+        }
+
+        var date = CommentByline.ToFile(annotation.Modified ?? DateTimeOffset.UtcNow);
+        SetString(annot, "M", date);
+        if (annotation.FileIndex < 0)
+        {
+            SetString(annot, "CreationDate", date);
         }
     }
 
@@ -906,7 +924,11 @@ internal static class PdfiumAnnotations
         var annot = Create(page, SubtypeHighlight);
         try
         {
-            WriteComment(annot, highlight);
+            if (highlight.HasComment)
+            {
+                WriteComment(annot, highlight);
+            }
+
             var c = highlight.Color;
             fpdf_annot.FPDFAnnotSetColor(annot, FPDFANNOT_COLORTYPE.FPDFANNOT_COLORTYPE_Color, c.R, c.G, c.B, 255);
             fpdf_annot.FPDFAnnotSetFlags(annot, FlagPrint);
@@ -941,7 +963,11 @@ internal static class PdfiumAnnotations
         var annot = Create(page, SubtypeInk);
         try
         {
-            WriteComment(annot, ink);
+            if (ink.HasComment)
+            {
+                WriteComment(annot, ink);
+            }
+
             var c = ink.Color;
             fpdf_annot.FPDFAnnotSetColor(annot, FPDFANNOT_COLORTYPE.FPDFANNOT_COLORTYPE_Color, c.R, c.G, c.B, (uint)Math.Round(AnnotationPalette.ClampOpacity(ink.Opacity) * 255));
             fpdf_annot.FPDFAnnotSetFlags(annot, FlagPrint);

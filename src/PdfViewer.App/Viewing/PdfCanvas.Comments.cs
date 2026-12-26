@@ -22,7 +22,7 @@ public sealed partial class PdfCanvas
     private CancellationTokenSource? _commentSearch;
 
     /// <summary>A comment shown in the card.</summary>
-    internal sealed class CommentEdit(int page, PageRef key, Annotation annotation, IReadOnlyList<(PageRef Page, Annotation Annotation)>? marks, bool canEdit)
+    internal sealed class CommentEdit(int page, PageRef key, Annotation annotation, IReadOnlyList<(PageRef Page, Annotation Annotation)>? marks, bool canEdit, bool isEditing)
     {
         /// <summary>Page of the list the card stands at (a page can be there twice).</summary>
         public int Page { get; } = page;
@@ -38,10 +38,13 @@ public sealed partial class PdfCanvas
 
         public bool CanEdit { get; } = canEdit;
 
-        /// <summary>What the card holds.</summary>
-        public string Text { get; set; } = annotation.Comment;
+        /// <summary>The text is being written; else the card only shows it (decision 185).</summary>
+        public bool IsEditing { get; set; } = canEdit && isEditing;
 
-        public bool IsChanged => CommentPolicy.OnClose(IsNew, Annotation.Comment, Text) != CommentAction.None;
+        /// <summary>What the card holds.</summary>
+        public CommentContent Content { get; set; } = annotation.CommentContent;
+
+        public bool IsChanged => CommentPolicy.OnClose(IsNew, Annotation.CommentContent, Content) != CommentAction.None;
     }
 
     /// <summary>The comment in the card, or null.</summary>
@@ -53,10 +56,27 @@ public sealed partial class PdfCanvas
     /// <summary>The view was drawn while a comment is open: the card follows its place.</summary>
     internal event EventHandler? OpenCommentMoved;
 
-    /// <summary>The place of the open comment in view coordinates.</summary>
-    internal RectD? OpenCommentAnchor => OpenComment is { } open && open.Page < PageCount
-        ? CommentGeometry.Anchor(open.Annotation, PageTextTransform(open.Page, PageViewRect(open.Page)))
-        : null;
+    /// <summary>The mark of the open comment and its sign (for a new one: where it will be) in view coordinates.</summary>
+    internal (RectD Mark, RectD Sign)? OpenCommentPlace
+    {
+        get
+        {
+            if (OpenComment is not { } open || open.Page >= PageCount || _session is not { } session)
+            {
+                return null;
+            }
+
+            var toView = PageTextTransform(open.Page, PageViewRect(open.Page));
+            var mark = CommentGeometry.Anchor(open.Annotation, toView);
+            if (!CommentGeometry.HasSign(open.Annotation) && !open.IsNew && open.Annotation.HasComment)
+            {
+                return (mark, mark); // a sticky note: its own picture is the sign
+            }
+
+            var sign = CommentGeometry.Signs(session.Model.GetAnnotations(open.Key).Comments, toView, _viewport.Width).Where(s => s.Annotation.Id == open.Annotation.Id).Select(s => (RectD?)s.Sign).FirstOrDefault();
+            return (mark, sign ?? CommentGeometry.SignPlace(open.Annotation, toView, _viewport.Width));
+        }
+    }
 
     // ---------------------------------------------------------------- new comments
 
@@ -92,7 +112,7 @@ public sealed partial class PdfCanvas
     {
         SetSelectedAnnotation(null);
         var key = AnnotationStore.Key(marks[0].Page);
-        Show(new CommentEdit(DisplayPageOf(key), key, marks[0].Annotation, marks, canEdit: true), focus: true);
+        Show(new CommentEdit(DisplayPageOf(key), key, marks[0].Annotation, marks, canEdit: true, isEditing: true), focus: true);
     }
 
     private void BeginArea(Point p)
@@ -159,7 +179,7 @@ public sealed partial class PdfCanvas
         SetSelectedAnnotation((key, annotation.Id));
         if (annotation.HasComment)
         {
-            Show(new CommentEdit(page, key, annotation, null, CommentPolicy.CanEdit(annotation) && !AnnotationsLocked), focus: false);
+            Show(new CommentEdit(page, key, annotation, null, CommentPolicy.CanEdit(annotation) && !AnnotationsLocked, isEditing: false), focus: false);
         }
     }
 
@@ -178,8 +198,18 @@ public sealed partial class PdfCanvas
         }
 
         CommitComment();
-        Show(new CommentEdit(DisplayPageOf(selected.Page), selected.Page, annotation, null, canEdit), focus: true);
+        Show(new CommentEdit(DisplayPageOf(selected.Page), selected.Page, annotation, null, canEdit, isEditing: true), focus: true);
         return true;
+    }
+
+    /// <summary>"Bearbeiten" in the card: from reading to writing.</summary>
+    internal void EditOpenComment()
+    {
+        if (OpenComment is { CanEdit: true, IsEditing: false } edit && !AnnotationsLocked)
+        {
+            edit.IsEditing = true;
+            OpenCommentChanged?.Invoke(this, true);
+        }
     }
 
     private void Show(CommentEdit edit, bool focus)
@@ -210,16 +240,17 @@ public sealed partial class PdfCanvas
             return;
         }
 
-        switch (CommentPolicy.OnClose(edit.IsNew, edit.Annotation.Comment, edit.Text))
+        var author = Settings.SettingsService.Current.CommentAuthor;
+        switch (CommentPolicy.OnClose(edit.IsNew, edit.Annotation.CommentContent, edit.Content))
         {
             case CommentAction.Add:
-                session.Model.AddAnnotations(CommentPolicy.Attach(edit.Marks!, edit.Text, (m, text) => (m.Page, m.Annotation with { Comment = text })), "Kommentar hinzugefügt");
+                session.Model.AddAnnotations(CommentPolicy.Attach(edit.Marks!, edit.Content, author, DateTimeOffset.UtcNow), "Kommentar hinzugefügt");
                 break;
             case CommentAction.Change:
-                Replace(session, edit, CommentText.Normalize(edit.Text), "Kommentar geändert");
+                Replace(session, edit, a => CommentPolicy.Write(a, edit.Content, author, DateTimeOffset.UtcNow), "Kommentar geändert");
                 break;
             case CommentAction.ClearText:
-                Replace(session, edit, string.Empty, "Kommentar entfernt");
+                Replace(session, edit, a => CommentPolicy.Clear(a, DateTimeOffset.UtcNow), "Kommentar entfernt");
                 break;
         }
     }
@@ -239,16 +270,16 @@ public sealed partial class PdfCanvas
         }
         else
         {
-            Replace(session, edit, string.Empty, "Kommentar gelöscht");
+            Replace(session, edit, a => CommentPolicy.Clear(a, DateTimeOffset.UtcNow), "Kommentar gelöscht");
         }
     }
 
     /// <summary>The annotation as it is now (its color may have changed) with another comment.</summary>
-    private static void Replace(DocumentSession session, CommentEdit edit, string comment, string description)
+    private static void Replace(DocumentSession session, CommentEdit edit, Func<Annotation, Annotation> change, string description)
     {
         if (session.Model.GetAnnotations(edit.Key).Find(edit.Annotation.Id) is { } current)
         {
-            session.Model.ReplaceAnnotation(edit.Key, current with { Comment = comment }, description);
+            session.Model.ReplaceAnnotation(edit.Key, change(current), description);
         }
     }
 
@@ -268,11 +299,11 @@ public sealed partial class PdfCanvas
         }
 
         var changed = edit.IsChanged;
-        var other = !string.Equals(current.Comment, edit.Annotation.Comment, StringComparison.Ordinal);
+        var other = !current.CommentContent.Equals(edit.Annotation.CommentContent);
         edit.Annotation = current;
         if (other && !changed)
         {
-            edit.Text = current.Comment;
+            edit.Content = current.CommentContent;
             OpenCommentChanged?.Invoke(this, false);
         }
     }
@@ -313,7 +344,7 @@ public sealed partial class PdfCanvas
                 {
                     EnsureVisible(page, next.Bounds);
                     SetSelectedAnnotation((key, next.Id));
-                    Show(new CommentEdit(page, key, next, null, CommentPolicy.CanEdit(next) && !AnnotationsLocked), focus: true);
+                    Show(new CommentEdit(page, key, next, null, CommentPolicy.CanEdit(next) && !AnnotationsLocked, isEditing: false), focus: true);
                     return true;
                 }
             }
@@ -375,15 +406,7 @@ public sealed partial class PdfCanvas
         }
 
         var transform = PageTextTransform(page, PageViewRect(page));
-        for (var i = comments.Count - 1; i >= 0; i--)
-        {
-            if (CommentGeometry.Sign(comments[i], transform) is { } sign && sign.Contains(new PointD(viewPoint.X, viewPoint.Y)))
-            {
-                return comments[i];
-            }
-        }
-
-        return null;
+        return CommentGeometry.Signs(comments, transform, _viewport.Width).LastOrDefault(s => s.Sign.Contains(new PointD(viewPoint.X, viewPoint.Y))).Annotation;
     }
 
     /// <summary>
@@ -401,9 +424,9 @@ public sealed partial class PdfCanvas
         }
 
         var transform = PageTextTransform(page, pageViewRect);
-        foreach (var comment in comments)
+        foreach (var (_, sign) in CommentGeometry.Signs(comments, transform, _viewport.Width))
         {
-            if (CommentGeometry.Sign(comment, transform) is { } sign && sign.Bottom > 0 && sign.Top < _viewport.Height)
+            if (sign.Bottom > 0 && sign.Top < _viewport.Height)
             {
                 signs.PushTransform(new TranslateTransform(sign.X, sign.Y));
                 signs.DrawDrawing(AnnotationVisuals.CommentSign);

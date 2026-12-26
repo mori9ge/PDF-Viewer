@@ -51,7 +51,20 @@ public abstract record Annotation(long Id, AnnotationColor Color)
     /// The comment on this place (PDF /Contents, decision 181), normalized by <see cref="CommentText"/>; empty if there is none.
     /// A text box has none: its /Contents is the text it shows.
     /// </summary>
-    public string Comment { get; init; } = string.Empty;
+    public string Comment
+    {
+        get => CommentContent.Text;
+        init => CommentContent = CommentContent.Plain(value);
+    }
+
+    /// <summary>The comment with its character formats (PDF /RC, decision 185).</summary>
+    public CommentContent CommentContent { get; init; } = CommentContent.Empty;
+
+    /// <summary>Who wrote the comment (PDF /T), empty if the file does not say.</summary>
+    public string Author { get; init; } = string.Empty;
+
+    /// <summary>When the comment was written or last changed (PDF /M), in UTC.</summary>
+    public DateTimeOffset? Modified { get; init; }
 
     /// <summary>There is a comment to show.</summary>
     public bool HasComment => !string.IsNullOrWhiteSpace(Comment);

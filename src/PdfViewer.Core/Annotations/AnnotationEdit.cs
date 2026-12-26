@@ -19,7 +19,7 @@ public enum AnnotationEditKind : byte
 /// <param name="FileIndex">Which annotation of the file (<see cref="Annotations.Annotation.FileIndex"/>); -1 for a new one.</param>
 /// <param name="Annotation">The annotation as it is now; null for <see cref="AnnotationEditKind.Remove"/>.</param>
 /// <param name="NewColor">An update changes the color.</param>
-/// <param name="NewComment">An update changes the comment.</param>
+/// <param name="NewComment">An update changes the comment: text or formats.</param>
 public sealed record AnnotationEdit(AnnotationEditKind Kind, int FileIndex, Annotation? Annotation, bool NewColor = false, bool NewComment = false)
 {
     /// <summary>What saving has to change; empty: the page keeps the annotations of its file.</summary>
@@ -44,7 +44,7 @@ public sealed record AnnotationEdit(AnnotationEditKind Kind, int FileIndex, Anno
                     break;
                 case var changed:
                     edits.Add(new AnnotationEdit(
-                        AnnotationEditKind.Update, original.FileIndex, changed, changed.Color != original.Color, !string.Equals(changed.Comment, original.Comment, StringComparison.Ordinal)));
+                        AnnotationEditKind.Update, original.FileIndex, changed, changed.Color != original.Color, !changed.CommentContent.Equals(original.CommentContent)));
                     break;
             }
         }

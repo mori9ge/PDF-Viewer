@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using PdfViewer.App.Theme;
 using PdfViewer.Core;
@@ -36,6 +38,8 @@ internal sealed partial class UiTest
         var copy = Path.Combine(dir, "kommentar.pdf");
         File.Copy(Path.Combine(folder, "toc.pdf"), copy, overwrite: true);
         var readSystem = ThemeService.ReadSystem;
+        var author = Settings.SettingsService.Current.CommentAuthor;
+        Settings.SettingsService.Current.CommentAuthor = "Max Beispiel"; // in memory only
         _window.CloseSearchForTest();
         try
         {
@@ -50,6 +54,7 @@ internal sealed partial class UiTest
         }
         finally
         {
+            Settings.SettingsService.Current.CommentAuthor = author;
             ThemeService.ReadSystem = readSystem;
             SetAppearance(AppearanceMode.Light);
         }
@@ -66,6 +71,14 @@ internal sealed partial class UiTest
     private void CardKey(Key key) => _window.CommentInputForTest.RaiseEvent(
         new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(_window)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
 
+    /// <summary>"…" of the card: 0 edit, 1 delete.</summary>
+    private void PickFromCommentMenu(int index)
+    {
+        var menu = _window.OpenCommentMenuForTest()!;
+        ((MenuItem)menu.Items[index]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.IsOpen = false;
+    }
+
     private async Task CommentSelectionForTestAsync(int page, int line)
     {
         var text = await Session.Text.GetAsync(page);
@@ -78,7 +91,7 @@ internal sealed partial class UiTest
     private Point SignOf(int page, Annotation comment)
     {
         var view = Canvas.PageViewRectForTest(page);
-        var sign = CommentGeometry.Sign(comment, Canvas.Layout.GetPageTransform(page) with { Origin = new PointD(view.X, view.Y) })!.Value;
+        var sign = CommentGeometry.Signs(CommentsOn(page), Canvas.Layout.GetPageTransform(page) with { Origin = new PointD(view.X, view.Y) }, Canvas.ActualWidth).Single(s => s.Annotation.Id == comment.Id).Sign;
         return new Point(sign.Center.X, sign.Center.Y);
     }
 
@@ -96,22 +109,46 @@ internal sealed partial class UiTest
         CardKey(Key.Escape);
         await CommentSelectionForTestAsync(0, 1);
         _window.CommentInputForTest.Text = "verworfen";
-        Press(_window.CommentDeleteButtonForTest); // "Abbrechen"
+        Press(_window.CommentCancelButtonForTest);
         await RenderFrameAsync();
         check(model.GetAnnotations(model[0]).Count == 0 && !model.IsDirty && !model.CanUndo && _window.CommentCardForTest is null, "a canceled or empty comment left something");
 
-        // With text: one step.
+        // With text: one step. The first word in bold, italic and underlined, by the buttons.
         await CommentSelectionForTestAsync(0, 1);
-        _window.CommentInputForTest.Text = CommentSample.Replace("\n", "\r\n", StringComparison.Ordinal);
+        check(_window.CommentBylineForTest == ("Kommentar hinzufügen", "Max Beispiel", "Entwurf", "MB"), $"the draft says {_window.CommentBylineForTest}");
+        var input = _window.CommentInputForTest;
+        input.Text = CommentSample.Replace("\n", "\r\n", StringComparison.Ordinal);
+        var start = input.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward)!;
+        input.Selection.Select(start, start.GetPositionAtOffset(7)!);
+        var (bold, italic, underline) = _window.CommentFormatButtonsForTest;
+        Press(bold);
+        Press(italic);
+        Press(underline);
+        Press(italic);
+        check((bold.IsChecked, italic.IsChecked, underline.IsChecked) == (true, false, true), "the format buttons do not show the format");
+        await RenderFrameAsync();
+        check(_window.CommentLineForTest is not null, "no line from the mark to the card");
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "1-schreiben", 1.0, 1.5);
         Press(_window.CommentDoneButtonForTest);
         await WaitIdleAsync();
         check(CommentsOn(0).Count == 1 && CommentsOn(0)[0].Comment == CommentSample && model.UndoDescription == "Kommentar hinzugefügt", "the comment was not added");
 
+        var formatted = CommentContent.Create(CommentSample, new[] { new CommentRun(7, CommentStyle.Bold | CommentStyle.Underline) });
+        check(CommentsOn(0)[0].CommentContent.Equals(formatted), "the formats were not kept: " + string.Join(",", CommentsOn(0)[0].CommentContent.Runs));
+
         // Read by click, changed, kept by a click beside it.
         ClickForTest(SignOf(0, CommentsOn(0)[0]));
         await RenderFrameAsync();
-        check(Canvas.OpenComment is { IsNew: false, CanEdit: true } && _window.CommentInputForTest.Text.ReplaceLineEndings("\n") == CommentSample, "a click on the sign does not show the comment");
+        check(Canvas.OpenComment is { IsNew: false, CanEdit: true, IsEditing: false } && _window.CommentInputForTest.IsReadOnly && _window.CommentInputForTest.Comment.Equals(formatted) && _window.CommentInputForTest.Text.ReplaceLineEndings("\n") == CommentSample, "a click on the sign does not show the comment");
         CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "2-lesen", 1.0, 1.5);
+        check(_window.CommentBylineForTest == ("Kommentar", "Max Beispiel", "Gerade eben", "MB"), $"the comment says {_window.CommentBylineForTest}");
+        var signAt = SignOf(0, CommentsOn(0)[0]);
+        var pageAt = Canvas.PageViewRectForTest(0);
+        check(signAt.X > Math.Min(pageAt.Right, Canvas.ActualWidth) - 20 && signAt.X < pageAt.Right, $"the sign is not at the right edge: {signAt} {pageAt}");
+        PickFromCommentMenu(0);
+        await RenderFrameAsync();
+        check(Canvas.OpenComment is { IsEditing: true } && !_window.CommentInputForTest.IsReadOnly && _window.CommentDoneButtonForTest.IsVisible, "\"Bearbeiten\" does not open the text");
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "2-bearbeiten", 1.0);
         _window.CommentInputForTest.Text = "Geändert";
         ClickForTest(new Point(5, 5));
         await RenderFrameAsync();
@@ -132,7 +169,7 @@ internal sealed partial class UiTest
 
         // Deleted with its mark, and back.
         ClickForTest(SignOf(0, CommentsOn(0)[0]));
-        Press(_window.CommentDeleteButtonForTest);
+        PickFromCommentMenu(1);
         check(model.GetAnnotations(model[0]).Count == 0 && model.UndoDescription == "Kommentar gelöscht", "delete leaves something");
         model.Undo();
         check(CommentsOn(0).Count == 1, "undo does not bring back a deleted comment");
@@ -191,6 +228,7 @@ internal sealed partial class UiTest
         Canvas.ScrollIntoViewForTest(1, marks[0].Bounds);
         await RenderFrameAsync();
         ClickForTest(SignOf(1, marks[0]));
+        Canvas.EditOpenComment();
         _window.CommentInputForTest.Text = "unfertig";
         Canvas.GoToPage(4);
         await RenderFrameAsync();
@@ -215,6 +253,7 @@ internal sealed partial class UiTest
         await _window.OpenFileForTestAsync(path);
         await WaitIdleAsync();
         check(CommentsOn(0).Select(c => c.Comment).Order(StringComparer.Ordinal).SequenceEqual(new[] { CommentSample, "noch offen §" }.Order(StringComparer.Ordinal)), "the comments did not come back from the file");
+        check(CommentsOn(0).Any(c => c.CommentContent.IsFormatted && c.CommentContent.Runs[0] == new CommentRun(7, CommentStyle.Bold | CommentStyle.Underline) && c.Author == "Max Beispiel"), "formats or name did not come back from the file");
         check(CommentsOn(1).Count == 0, "undone comments were saved");
 
         // Closing the tab counts a comment still being written as a change.
@@ -274,7 +313,7 @@ internal sealed partial class UiTest
         }
 
         check(string.Join(",", seen) == "Notiz,Antwort,Prüfen:,Unterstrichen:,Rechteck,Zeichnung,Gesperrter,Kommentar,Notiz", "order: " + string.Join(",", seen));
-        check(_window.CommentInputForTest.IsReadOnly && !_window.CommentDeleteButtonForTest.IsVisible && !Canvas.OpenComment!.CanEdit, "a sticky note of another program can be changed");
+        check(_window.CommentInputForTest.IsReadOnly && _window.OpenCommentMenuForTest() is null && !_window.CommentDoneButtonForTest.IsVisible && !Canvas.OpenComment!.CanEdit, "a sticky note of another program can be changed");
         Canvas.CommitComment();
         check(!Canvas.DeleteSelectedAnnotation() || Session.Model.IsDirty == false, "a sticky note of another program was deleted");
 

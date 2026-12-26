@@ -77,6 +77,33 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(600, read.Bounds.Top, 2);
     }
 
+    /// <summary>Formats, name and date (decision 185): read again by the worker, and as every program finds them in the file.</summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Formats_name_and_date_come_back()
+    {
+        var now = new DateTimeOffset(2026, 12, 27, 14, 5, 9, TimeSpan.Zero);
+        var content = CommentContent.Create("Prüfen: § 5 <x> & „y“ 😀\n  Zeile 2", new[] { new CommentRun(6, CommentStyle.Bold), new CommentRun(2, 0), new CommentRun(3, CommentStyle.Italic | CommentStyle.Underline) });
+        using var session = Open(Copy());
+        Show(session);
+        session.Model.AddAnnotations(new[] { (session.Model[0], CommentPolicy.Write(NewComment(string.Empty), content, "Max Österreich", now)) });
+        var changed = Find(session, 0, "Zeichnung");
+        session.Model.ReplaceAnnotation(session.Model[0], CommentPolicy.Write(changed, CommentContent.Create("Fett", new[] { new CommentRun(4, CommentStyle.Bold) }), "Max Österreich", now), "x");
+        var written = (await SaveAsync(session))[0];
+        Assert.Equal(("Max Österreich", "D:20261227140509Z", "D:20261227140509Z"), (AnnotationDump.Text(written[^1].Dict["/T"]), AnnotationDump.Text(written[^1].Dict["/M"]), AnnotationDump.Text(written[^1].Dict["/CreationDate"])));
+        Assert.Contains("font-weight:bold", AnnotationDump.Text(written[^1].Dict["/RC"]), StringComparison.Ordinal);
+
+        using var again = Open(Path.Combine(_folder, "b.pdf"));
+        Show(again);
+        var read = Find(again, 0, "Prüfen: § 5 <x>");
+        Assert.Equal((content, "Max Österreich", now), (read.CommentContent, read.Author, read.Modified));
+        var drawing = Find(again, 0, "Fett");
+        Assert.Equal((CommentStyle.Bold, "Erika Beispiel", now), (Assert.Single(drawing.CommentContent.Runs).Style, drawing.Author, drawing.Modified));
+
+        // Without formats again: the formatted version in the file must not keep them.
+        again.Model.ReplaceAnnotation(again.Model[0], CommentPolicy.Write(read, CommentContent.Plain(content.Text), string.Empty, now), "x");
+        Assert.DoesNotContain("bold", AnnotationDump.Text((await SaveAsync(again, "c.pdf"))[0][^1].Dict["/RC"]), StringComparison.Ordinal);
+    }
+
     [RequiresFact(TestRequirement.Sandbox)]
     public void Comments_of_other_programs_are_read_with_what_can_be_done_with_them()
     {
@@ -98,6 +125,9 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         var underline = Assert.IsType<ForeignComment>(items[3]);
         Assert.Equal((2, false), (underline.Quads.Count, underline.HasIcon));
         Assert.True(Assert.IsType<ForeignComment>(items[2]).HasIcon);
+        Assert.Equal(("Erika Beispiel", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), (items[1].Author, items[1].Modified));
+        Assert.Equal(("Max Beispiel", null), (items[0].Author, items[0].Modified));
+        Assert.False(items[1].CommentContent.IsFormatted); // its formatted version says something else
 
         // The rotated page: the mark lies on its text, which stands upright beside the CropBox in page coordinates.
         var mark = Assert.IsType<HighlightAnnotation>(Assert.Single(session.Model.GetAnnotations(session.Model[1]).Items));
@@ -172,7 +202,7 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         using var session = Open(Path.Combine(_folder, "a.pdf"));
         Show(session);
         var mark = Find(session, 0, "Prüfen");
-        Assert.True(session.Model.ReplaceAnnotation(session.Model[0], mark with { Comment = "Erledigt: § 6\nDanke" }, "Kommentar geändert"));
+        Assert.True(session.Model.ReplaceAnnotation(session.Model[0], CommentPolicy.Write(mark, CommentContent.Plain("Erledigt: § 6\nDanke"), "Max Beispiel", DateTimeOffset.UtcNow), "Kommentar geändert"));
         var written = (await SaveAsync(session))[0];
         Assert.Equal(original.Count, written.Count);
         Assert.Equal(original.Skip(1).Select(e => e.Text), written.Skip(1).Select(e => e.Text));

@@ -13,6 +13,7 @@ public sealed class CommentTests
 {
     private static readonly AnnotationColor Yellow = AnnotationPalette.DefaultHighlight;
     private static readonly AnnotationColor Red = new(200, 0, 0);
+    private static readonly DateTimeOffset Now = new(2026, 12, 27, 14, 5, 9, TimeSpan.Zero);
     private static readonly RectD Page = new(0, 0, 595, 842);
 
     private static HighlightAnnotation Highlight(RectD? rect = null, string comment = "", int fileIndex = -1, bool locked = false) =>
@@ -77,7 +78,7 @@ public sealed class CommentTests
     [InlineData(false, "", "", CommentAction.None)] // the card of a mark without a comment, closed again
     [InlineData(false, "", "erster", CommentAction.Change)]
     public void Closing_the_card_does_what_the_text_says(bool isNew, string before, string after, CommentAction expected) =>
-        Assert.Equal(expected, CommentPolicy.OnClose(isNew, before, after));
+        Assert.Equal(expected, CommentPolicy.OnClose(isNew, CommentContent.Plain(before), CommentContent.Create(after, Array.Empty<CommentRun>())));
 
     [Fact]
     public void Only_own_kinds_that_are_not_locked_can_be_edited()
@@ -96,8 +97,9 @@ public sealed class CommentTests
     {
         var model = Model(out var page);
         var marks = new[] { (page, (Annotation)Highlight()), (new PageRef(1, 1), Highlight()) };
-        Assert.True(model.AddAnnotations(CommentPolicy.Attach(marks, "Über\r\nzwei Seiten", (m, text) => (m.Item1, m.Item2 with { Comment = text })), "Kommentar hinzugefügt"));
-        Assert.Equal("Über\nzwei Seiten", Assert.Single(model.GetAnnotations(page).Comments).Comment);
+        Assert.True(model.AddAnnotations(CommentPolicy.Attach(marks, CommentContent.Create("Über\r\nzwei Seiten", Array.Empty<CommentRun>()), "Max Beispiel", Now), "Kommentar hinzugefügt"));
+        var comment = Assert.Single(model.GetAnnotations(page).Comments);
+        Assert.Equal(("Über\nzwei Seiten", "Max Beispiel", Now), (comment.Comment, comment.Author, comment.Modified));
         Assert.Empty(model.GetAnnotations(new PageRef(1, 1)).Comments);
         Assert.Equal("Kommentar hinzugefügt", model.UndoDescription);
         model.Undo();
@@ -213,10 +215,16 @@ public sealed class CommentTests
         var mark = Highlight(area, "Kommentar");
         AssertRect(drawn, CommentGeometry.Anchor(mark, transform));
 
-        // The sign is at the upper right corner as seen on screen, whatever the rotation.
-        var sign = CommentGeometry.Sign(mark, transform)!.Value;
+        // The sign is at the right edge as seen on screen, at the height of the mark, whatever the rotation.
+        var sign = Assert.Single(CommentGeometry.Signs(new Annotation[] { mark }, transform, 10_000)).Sign;
+        var page = transform.ToView(Page);
         Assert.Equal((CommentGeometry.SignSize, CommentGeometry.SignSize), (sign.Width, sign.Height));
-        Assert.True(sign.IntersectsWith(new RectD(drawn.Right - 4, drawn.Top - 4, 8, 8)), $"{sign}");
+        Assert.Equal(page.Right - CommentGeometry.SignMargin, sign.Right, 6);
+        Assert.Equal(drawn.Center.Y, sign.Center.Y, 6);
+        Assert.Equal(sign, CommentGeometry.SignPlace(mark, transform, 10_000));
+
+        // A page that is wider than the view: at the edge of the view.
+        Assert.Equal(400 - CommentGeometry.SignMargin, CommentGeometry.SignPlace(mark, transform, 400).Right, 6);
     }
 
     [Theory]
@@ -224,26 +232,35 @@ public sealed class CommentTests
     [InlineData(90)]
     [InlineData(180)]
     [InlineData(270)]
-    public void The_sign_never_leaves_the_page(int rotation)
+    public void Signs_never_leave_the_page_nor_cover_each_other(int rotation)
     {
         var transform = new PageTransform(Page, rotation, 2, new PointD(0, 0));
         var page = transform.ToView(Page);
-        foreach (var rect in new[] { new RectD(0, 0, 10, 10), new RectD(585, 0, 10, 10), new RectD(0, 832, 10, 10), new RectD(585, 832, 10, 10) })
+        var rects = new[] { new RectD(0, 0, 10, 10), new RectD(585, 0, 10, 10), new RectD(300, 3, 10, 10), new RectD(0, 832, 10, 10), new RectD(585, 832, 10, 10), new RectD(300, 830, 10, 10), new RectD(0, 0, 595, 842) };
+        var signs = CommentGeometry.Signs(rects.Select(r => (Annotation)Highlight(r, "x")).ToArray(), transform, 10_000);
+        Assert.Equal(rects.Length, signs.Count);
+        foreach (var (_, sign) in signs)
         {
-            var sign = CommentGeometry.Sign(Highlight(rect, "x"), transform)!.Value;
-            Assert.True(sign.Left >= page.Left && sign.Top >= page.Top && sign.Right <= page.Right && sign.Bottom <= page.Bottom, $"{rect}: {sign}");
+            Assert.True(sign.Left >= page.Left && sign.Top >= page.Top && sign.Right <= page.Right && sign.Bottom <= page.Bottom, $"{sign}");
+            Assert.Single(signs, s => s.Sign.IntersectsWith(sign));
         }
+    }
+
+    [Fact]
+    public void More_signs_than_the_page_is_high_stay_on_the_page()
+    {
+        var transform = new PageTransform(Page, 0, 0.1, new PointD(0, 0));
+        var signs = CommentGeometry.Signs(Enumerable.Range(0, 50).Select(i => (Annotation)Highlight(new RectD(72, 10 * i, 50, 9), "x")).ToArray(), transform, 1000);
+        Assert.All(signs, s => Assert.InRange(s.Sign.Top, 0, 84.2 - CommentGeometry.SignSize + 1e-6));
     }
 
     [Fact]
     public void Only_a_comment_without_a_sign_of_its_own_gets_one()
     {
         var transform = new PageTransform(Page, 0, 1, default);
-        Assert.Null(CommentGeometry.Sign(Highlight(), transform));
-        Assert.Null(CommentGeometry.Sign(Highlight(comment: " \n"), transform));
-        Assert.Null(CommentGeometry.Sign(Foreign(0, hasIcon: true), transform));
-        Assert.NotNull(CommentGeometry.Sign(Foreign(0), transform));
-        Assert.NotNull(CommentGeometry.Sign(Ink("x"), transform));
+        var with = new Annotation[] { Foreign(0), Ink("x"), Highlight(comment: "x") };
+        var without = new Annotation[] { Highlight(), Highlight(comment: " \n"), Foreign(0, hasIcon: true) };
+        Assert.Equal(with.Select(a => a.Id).Order(), CommentGeometry.Signs(without.Concat(with).ToArray(), transform, 1000).Select(s => s.Annotation.Id).Order());
     }
 
     /// <summary>Marks everywhere, also outside and larger than the view (zoom): the card is always completely visible.</summary>
@@ -261,7 +278,7 @@ public sealed class CommentTests
             {
                 foreach (var (w, h) in new[] { (20.0, 12.0), (500.0, 14.0), (3000.0, 3000.0) })
                 {
-                    var at = CommentGeometry.PlaceCard(new RectD(x, y, w, h), card, area);
+                    var at = CommentGeometry.PlaceCard(new RectD(x, y, w, h), new RectD(Math.Min(x + w + 30, width - 24), y, 20, 20), card, area);
                     Assert.True(at.X >= area.Left && at.Y >= area.Top && at.X + card.Width <= area.Right && at.Y + card.Height <= area.Bottom, $"mark {x},{y} {w}x{h}: {at}");
                 }
             }
@@ -269,16 +286,179 @@ public sealed class CommentTests
     }
 
     [Fact]
-    public void The_card_stands_beside_the_mark_and_covers_it_only_if_there_is_no_room()
+    public void The_card_stands_at_the_right_beside_sign_and_mark_and_covers_the_mark_only_if_there_is_no_room()
     {
         var area = new RectD(0, 0, 1000, 800);
         var card = new SizeD(300, 200);
-        Assert.Equal(new PointD(308, 100), CommentGeometry.PlaceCard(new RectD(100, 100, 200, 14), card, area));
-        Assert.Equal(new PointD(392, 100), CommentGeometry.PlaceCard(new RectD(700, 100, 200, 14), card, area)); // no room at the right
-        Assert.Equal(new PointD(150, 122), CommentGeometry.PlaceCard(new RectD(150, 100, 700, 14), card, area)); // neither right nor left
-        Assert.Equal(new PointD(150, 492), CommentGeometry.PlaceCard(new RectD(150, 700, 700, 14), card, area)); // at the lower edge
-        Assert.Equal(new PointD(692, 592), CommentGeometry.PlaceCard(new RectD(-50, -50, 2000, 2000), card, area)); // fills the view
+        PointD Place(RectD mark, double signLeft) => CommentGeometry.PlaceCard(mark, new RectD(signLeft, mark.Center.Y - 10, 20, 20), card, area);
+        Assert.Equal(new PointD(620 + CommentGeometry.LineLength, 47), Place(new RectD(100, 100, 200, 14), 600)); // room beside the page
+        Assert.Equal(new PointD(970 - 8 - 300, 47), Place(new RectD(100, 100, 200, 14), 970)); // the page fills the view: before the sign
+        Assert.Equal(new PointD(692, 47), Place(new RectD(100, 100, 575, 14), 970)); // little room: over all of the sign
+        Assert.Equal(new PointD(692, 125), Place(new RectD(150, 100, 700, 14), 970)); // a full line: below it, the sign stays visible
+        Assert.Equal(new PointD(692, 489), Place(new RectD(150, 700, 700, 14), 970)); // at the lower edge above it
+        Assert.Equal(new PointD(692, 592), Place(new RectD(-50, -50, 2000, 2000), 970)); // fills the view
     }
+
+    [Fact]
+    public void The_line_leads_from_the_sign_or_the_mark_to_a_card_at_the_right()
+    {
+        var (mark, sign) = (new RectD(100, 100, 200, 14), new RectD(600, 97, 20, 20));
+        Assert.Equal((new PointD(620, 107), new PointD(644, 107)), CommentGeometry.Connector(mark, sign, new RectD(644, 47, 300, 200)));
+        Assert.Equal((new PointD(300, 107), new PointD(644, 107)), CommentGeometry.Connector(mark, null, new RectD(644, 47, 300, 200))); // a new comment has no sign
+        Assert.Equal((new PointD(300, 107), new PointD(310, 107)), CommentGeometry.Connector(mark, sign, new RectD(310, 47, 280, 200))); // card between mark and sign
+        Assert.Equal((new PointD(620, 107), new PointD(644, 158)), CommentGeometry.Connector(mark, sign, new RectD(644, 150, 300, 200))); // ends at the card
+        Assert.Null(CommentGeometry.Connector(mark, sign, new RectD(200, 130, 300, 200)));
+    }
+
+    // ---------------------------------------------------------------- formats, author, date (decision 185)
+
+    private static CommentContent Styled(params (string Text, CommentStyle Style)[] pieces) =>
+        CommentContent.Create(string.Concat(pieces.Select(p => p.Text)), pieces.Select(p => new CommentRun(p.Text.Length, p.Style)));
+
+    [Fact]
+    public void Formats_have_one_form_for_each_look()
+    {
+        var content = Styled(("Fe", CommentStyle.Bold), ("tt", CommentStyle.Bold), ("\r\n", CommentStyle.Bold), ("a\0b", CommentStyle.Italic), (" Ende", 0));
+        Assert.Equal("Fett\nab Ende", content.Text);
+        Assert.Equal(new[] { new CommentRun(4, CommentStyle.Bold), new CommentRun(1, 0), new CommentRun(2, CommentStyle.Italic), new CommentRun(5, 0) }, content.Runs);
+        Assert.Equal(content, Styled(("Fett", CommentStyle.Bold), ("\n", CommentStyle.Underline), ("ab", CommentStyle.Italic), (" Ende", 0)));
+        Assert.NotEqual(content, CommentContent.Plain(content.Text));
+        Assert.Equal(CommentContent.Plain("a b"), Styled(("a", 0), (" b", 0)));
+        Assert.Equal(content.Text, string.Concat(content.Pieces().Select(p => p.Text)));
+        Assert.Equal(CommentStyle.Bold, CommentContent.Create("ab", new[] { new CommentRun(int.MaxValue, CommentStyle.Bold), new CommentRun(int.MaxValue, 0) }).Runs.Single().Style);
+        Assert.Equal(CommentText.MaxLength - 1, CommentContent.Create(new string('x', CommentText.MaxLength - 1) + "😀", Array.Empty<CommentRun>()).Text.Length);
+        Assert.DoesNotContain("Fett", content.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Another_format_is_a_change()
+    {
+        var (plain, bold) = (CommentContent.Plain("Text"), Styled(("Text", CommentStyle.Bold)));
+        Assert.Equal(CommentAction.Change, CommentPolicy.OnClose(false, plain, bold));
+        Assert.Equal(CommentAction.None, CommentPolicy.OnClose(false, bold, Styled(("Te", CommentStyle.Bold), ("xt", CommentStyle.Bold))));
+        var original = Highlight(comment: "Text", fileIndex: 0);
+        var model = Model(out var page, original);
+        model.ReplaceAnnotation(page, CommentPolicy.Write(original, bold, "Max", Now), "x");
+        Assert.True(Assert.Single(AnnotationEdit.ForSaving(model.GetAnnotations(page))).NewComment);
+    }
+
+    [Fact]
+    public void The_name_of_someone_else_stays_at_their_comment()
+    {
+        Assert.Equal("Erika", CommentPolicy.Write(Highlight(comment: "x") with { Author = "Erika" }, CommentContent.Plain("y"), "Max", Now).Author);
+        Assert.Equal("Max", CommentPolicy.Write(Highlight(), CommentContent.Plain("y"), " Max ", Now).Author);
+        Assert.Equal(string.Empty, CommentPolicy.Write(Highlight(), CommentContent.Plain("y"), "", Now).Author);
+    }
+
+    [Fact]
+    public void Formats_come_back_from_the_file()
+    {
+        foreach (var content in new[]
+                 {
+                     Styled(("Prüfen", CommentStyle.Bold | CommentStyle.Underline), (": § 5 <a> & \"b\" 'c'  😀\n\n\tEnde ", 0), ("kursiv ", CommentStyle.Italic), ("\n", 0)),
+                     Styled((" ", CommentStyle.Underline), ("x", 0)),
+                     CommentContent.Plain("Nur Text\nzweite Zeile"),
+                     CommentContent.Empty,
+                 })
+        {
+            Assert.Equal(content, CommentRichText.FromFile(CommentRichText.ToFile(content), content.Text));
+        }
+    }
+
+    [Theory]
+    [InlineData("<body><p>a <b>fett</b> <i>k</i></p></body>", "a fett k", "2,0;4,1;1,0;1,2")]
+    [InlineData("<?xml version=\"1.0\"?>\n<body xmlns=\"x\">\n <p style='font-weight:bold'>a</p>\n <p><span style=\"text-decoration: underline word\">b</span></p>\n</body>", "a\nb", "1,1;1,0;1,4")]
+    [InlineData("<body style=\"font:bold italic 12pt Helv\"><p>a<span style=\"font-weight:normal;font-style:normal\">b</span></p></body>", "ab", "1,3;1,0")]
+    [InlineData("<x:body xmlns:x=\"y\"><x:p>a&amp;&#98;<x:br/><!-- <c> --><x:u>&#x64;</x:u></x:p></x:body>", "a&b\nd", "4,0;1,4")]
+    [InlineData("<body><p><b>a  b</b></p></body>", "a b", "3,1")] // other white space
+    [InlineData("<body><p><b>anders</b></p></body>", "Text", "")] // says something else
+    [InlineData("<body><p><b>Text und mehr</b></p></body>", "Text", "")]
+    [InlineData("<body><p><b>Text</p></body>", "Text", "")] // broken
+    [InlineData("<body><p><b>Text</b></p>", "Text", "")]
+    [InlineData("<body><p><b>Text</b", "Text", "")]
+    [InlineData("<b>Text</b></p>", "Text", "")]
+    [InlineData("<b>Te</b><b>xt</b>", "Text", "")]
+    [InlineData("<b style=\"x>Text</b>", "Text", "")]
+    [InlineData("<!DOCTYPE b [<!ENTITY e \"Text\">]><b>&e;</b>", "Text", "")]
+    [InlineData("<b>Text&e;</b>", "Text", "")]
+    [InlineData("<b>Text&#xD800;</b>", "Text", "")]
+    [InlineData("<!-- <b>Text</b>", "Text", "")]
+    [InlineData("Text", "Text", "")]
+    [InlineData("<>Text</>", "Text", "")]
+    public void Formats_of_other_programs(string richText, string text, string runs)
+    {
+        var content = CommentRichText.FromFile(richText, text);
+        Assert.Equal(text, content.Text);
+        Assert.Equal(runs, string.Join(';', content.Runs.Select(r => $"{r.Length},{(int)r.Style}")));
+    }
+
+    [Fact]
+    public void Damaged_formats_never_throw_and_never_take_long()
+    {
+        var good = CommentRichText.ToFile(Styled(("fett & <x>", CommentStyle.Bold), ("\nn", 0)));
+        var random = new Random(185);
+        for (var i = 0; i < 3000; i++)
+        {
+            var damaged = good.ToCharArray();
+            for (var k = 0; k < 3; k++)
+            {
+                damaged[random.Next(damaged.Length)] = "<>&;\"'/=! p"[random.Next(11)];
+            }
+
+            Assert.Equal("fett & <x>\nn", CommentRichText.FromFile(new string(damaged)[..random.Next(damaged.Length)], "fett & <x>\nn").Text);
+        }
+
+        foreach (var piece in new[] { "<b>", "<", "&", "<!--", "<a b='", "</b>", "<p/>", "a=" })
+        {
+            Assert.False(CommentRichText.FromFile("<b>" + string.Concat(Enumerable.Repeat(piece, 900_000 / piece.Length)), "x").IsFormatted);
+        }
+    }
+
+    [Theory]
+    [InlineData("Max Krause", "MK")]
+    [InlineData("Dr. Elena Weber", "EW")]
+    [InlineData("  anna  maria von \t Österreich ", "AÖ")]
+    [InlineData("Max", "M")]
+    [InlineData("Dr.", "D")]
+    [InlineData("- 😀", "")]
+    [InlineData("", "")]
+    public void Initials(string name, string expected) => Assert.Equal(expected, CommentByline.Initials(name));
+
+    [Fact]
+    public void A_name_is_one_short_line()
+    {
+        Assert.Equal("Max Krause", CommentByline.NormalizeName(" Max\r\n\0Krause "));
+        Assert.Equal(string.Empty, CommentByline.NormalizeName(null));
+        Assert.Equal(CommentByline.MaxNameLength - 1, CommentByline.NormalizeName(new string('x', CommentByline.MaxNameLength - 1) + "😀").Length);
+    }
+
+    [Theory]
+    [InlineData(0, "Gerade eben")]
+    [InlineData(-30, "Gerade eben")] // clocks differ a little
+    [InlineData(60, "Vor 1 Minute")]
+    [InlineData(15 * 60, "Vor 15 Minuten")]
+    [InlineData(3600, "Vor 1 Stunde")]
+    [InlineData(14 * 3600, "Vor 14 Stunden")]
+    [InlineData(15 * 3600, "Gestern, 23:05")]
+    [InlineData(48 * 3600, "25.12.2026, 14:05")]
+    [InlineData(-3600, "27.12.2026, 15:05")]
+    public void How_long_ago(int seconds, string expected) => Assert.Equal(expected, CommentByline.Describe(Now.AddSeconds(-seconds), Now));
+
+    [Theory]
+    [InlineData("D:20261227140509Z", "2026-12-27T14:05:09")]
+    [InlineData("D:20261227140509+01'00'", "2026-12-27T13:05:09")]
+    [InlineData("D:20261227140509-0330", "2026-12-27T17:35:09")]
+    [InlineData("20261227", "2026-12-27T00:00:00")]
+    [InlineData("D:2026", "2026-01-01T00:00:00")]
+    [InlineData("D:20261327", null)]
+    [InlineData("D:00010101000000+01'00'", null)]
+    [InlineData("gestern", null)]
+    [InlineData("", null)]
+    public void Dates_of_a_file(string date, string? expected) =>
+        Assert.Equal(expected, CommentByline.FromFile(date)?.ToString("s", System.Globalization.CultureInfo.InvariantCulture));
+
+    [Fact]
+    public void A_date_comes_back_from_the_file() => Assert.Equal(Now, CommentByline.FromFile(CommentByline.ToFile(Now.ToOffset(TimeSpan.FromHours(5)))));
 
     // ---------------------------------------------------------------- keyboard
 

@@ -255,6 +255,7 @@ public sealed class SettingsTests : IDisposable
               "SidebarView": 5,
               "SidebarWidth": 5,
               "HighlightColor": "red",
+              "CommentAuthor": "  Max\n Beispiel ",
               "PenColor": "#12345",
               "PenWidth": 0,
               "PenOpacity": 3,
@@ -283,6 +284,7 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(SidebarView.Thumbnails, s.SidebarView);
         Assert.Equal(AppSettings.MinSidebarWidth, s.SidebarWidth);
         Assert.Equal(new AppSettings().HighlightColor, s.HighlightColor);
+        Assert.Equal("Max Beispiel", s.CommentAuthor);
         Assert.Equal(new AppSettings().PenColor, s.PenColor);
         Assert.Equal(0.5, s.PenWidth);
         Assert.Equal(1, s.PenOpacity);
@@ -487,5 +489,17 @@ public sealed class SettingsTests : IDisposable
             var s = new AppSettings { SettingsPage = page };
             Assert.Empty(s.Normalize());
         }
+    }
+
+    /// <summary>The name goes into files that are passed on: only what the user has entered, never a name of the computer (decision 185).</summary>
+    [Fact]
+    public void Comments_have_no_name_until_the_user_enters_one()
+    {
+        Assert.Equal(string.Empty, new AppSettings().CommentAuthor);
+        Assert.Equal(string.Empty, SettingsStore.Deserialize("""{ "SettingsVersion": 3, "CommentAuthor": null }""").CommentAuthor);
+        var s = SettingsStore.Deserialize("""{ "SettingsVersion": 3, "CommentAuthor": "Max Beispiel" }""");
+        Assert.Equal("Max Beispiel", s.CommentAuthor);
+        s.ResetPage(SettingsPages.General);
+        Assert.Equal(string.Empty, s.CommentAuthor);
     }
 }
