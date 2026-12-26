@@ -33,16 +33,20 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   Ursache, und Sie können es sofort erneut versuchen.
 - Textmarker und andere transparente Bereiche werden in voller Auflösung des Druckers gedruckt statt mit höchstens 300 dpi.
 - Ausgewählte Eingabefelder haben keinen blauen Balken mehr, die Seitenvorschau in der Seitenleiste keinen gestrichelten Rahmen.
+- „Datei öffnen“ im leeren Fenster ist nicht mehr blau, sondern neutral wie die anderen Schaltflächen.
 
 ### Behoben
 
 - **Paragrafenzeichen in Scans:** „§“ und „§§“ erscheinen in gescannten Seiten mit Textebene nicht mehr als „S“, „SS“, „5“ oder
   Lücke. Markieren, Kopieren und Suchen liefern das richtige Zeichen, die Suche nach „§ 433“ findet die Stelle. Angaben wie
   „SS 2026“ und „S. 12“ bleiben, wie sie sind; im Zweifel ändert das Programm nichts. Die PDF-Datei wird nicht verändert.
-- „Datei öffnen“ im leeren Fenster ist auf der blauen Schaltfläche besser lesbar.
 - Eine ungültige Internetadresse in einer PDF macht nicht mehr alle Links ihrer Seite unbrauchbar.
 - Das Programm reagiert wieder, wenn ein anderes Programm die Zwischenablage gerade belegt oder Windows gesperrt ist. Vorher konnte
   das Fenster so lange stehen bleiben.
+- **Schrift in Textfeldern:** Sie sieht in der Ansicht jetzt bei jedem Zoom glatt und gleichmäßig aus, auch während der Eingabe. Vorher war sie ausgefranst,
+  vor allem herausgezoomt. Umbruch, gespeicherte Dateien und Ausdrucke sind unverändert.
+- **Miniaturen in einer schmalen Seitenleiste** werden kleiner statt abgeschnitten, mit passender Seitenzahl und passendem Rahmen. Beim Ziehen der Trennlinie bleibt
+  dieselbe Seite oben, nach dem Verbreitern sind sie wieder so groß wie eingestellt.
 
 ## [1.1.3] - 2026-12-21
 

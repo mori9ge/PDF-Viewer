@@ -1,6 +1,11 @@
 namespace PdfViewer.Core.Layout;
 
 /// <summary>
+/// The place at the top of the sidebar independent of the thumbnail width: a page and how far into its cell (0..1).
+/// </summary>
+public readonly record struct ThumbnailAnchor(int Page, double Fraction);
+
+/// <summary>
 /// Vertical layout of the thumbnail sidebar in DIPs. Every page gets a cell with a fixed height derived from its
 /// aspect ratio: the image fits into <see cref="ThumbnailWidth"/> × (<see cref="ThumbnailWidth"/> × <see cref="MaxAspect"/>),
 /// the page number label sits below it. Reuses <see cref="DocumentLayout"/> (prefix sums, binary search, O(log n)
@@ -17,6 +22,12 @@ public sealed class ThumbnailLayout
 
     /// <summary>Part of the cell above the image (room for the selection frame).</summary>
     public const double CellPadding = 5;
+
+    /// <summary>Free space on either side of an image: the rounded highlight of the cell stays visible around it.</summary>
+    public const double SideSpace = 12;
+
+    /// <summary>Smallest image width, however narrow the sidebar is.</summary>
+    public const double MinThumbnailWidth = 16;
 
     private readonly DocumentLayout _layout;
 
@@ -47,6 +58,16 @@ public sealed class ThumbnailLayout
 
     /// <summary>Content width: the widest image plus margins.</summary>
     public double TotalWidth => _layout.TotalWidth;
+
+    /// <summary>
+    /// Image width for a sidebar: the width of the chosen size step, less if the sidebar is too narrow for it (decision 179).
+    /// Whole DIPs, so dragging the splitter by a fraction does not build a new layout. An unknown available width (not laid out
+    /// yet, hidden: zero or not finite) keeps the preferred one.
+    /// </summary>
+    public static double FitWidth(double preferredWidth, double availableWidth) =>
+        double.IsFinite(availableWidth) && availableWidth > 0
+            ? Math.Max(Math.Min(MinThumbnailWidth, preferredWidth), Math.Min(preferredWidth, Math.Floor(availableWidth - (2 * SideSpace))))
+            : preferredWidth;
 
     /// <summary>Image size in DIPs for a page of the given size.</summary>
     public static SizeD FitImage(SizeD pageSize, double thumbnailWidth)
@@ -81,6 +102,31 @@ public sealed class ThumbnailLayout
 
     /// <summary>Cell at a vertical position, clamped to the first/last cell; -1 without pages.</summary>
     public int GetPageAt(double y) => PageCount == 0 ? -1 : _layout.GetPageIndexAt(y + CellPadding);
+
+    /// <summary>What is shown at a scroll offset, to find the same place again in a layout of another width.</summary>
+    public ThumbnailAnchor GetAnchor(double offset)
+    {
+        if (PageCount == 0)
+        {
+            return default;
+        }
+
+        var page = GetPageAt(offset);
+        var cell = GetCellRect(page);
+        return new ThumbnailAnchor(page, Math.Clamp((offset - cell.Top) / cell.Height, 0, 1));
+    }
+
+    /// <summary>Scroll offset of an anchor (not clamped to the end of the content); the very top stays the very top.</summary>
+    public double GetOffset(ThumbnailAnchor anchor)
+    {
+        if (PageCount == 0 || anchor is { Page: <= 0, Fraction: <= 0 })
+        {
+            return 0;
+        }
+
+        var cell = GetCellRect(Math.Min(anchor.Page, PageCount - 1));
+        return cell.Top + (anchor.Fraction * cell.Height);
+    }
 
     /// <summary>Inclusive range of cells intersecting [top, bottom]; (0, -1) if none.</summary>
     public (int First, int Last) GetPagesInRange(double top, double bottom)

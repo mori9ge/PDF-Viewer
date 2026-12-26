@@ -1455,7 +1455,7 @@ Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nicht
 | Rückgängig / Wiederherstellen | Strg+Z / Strg+Y oder die Pfeil-Symbole in der Werkzeugleiste (Tooltip nennt die Aktion, z. B. „Rückgängig: Seite 4 nach rechts gedreht“); in Textfeldern gilt Strg+Z für das Feld, die Symbole immer für das Dokument |
 | Speichern / Speichern unter | Strg+S / Strg+Umschalt+S |
 | Seiten extrahieren | Strg+Umschalt+E oder Kontextmenü; oder markierte Seiten auf Desktop/Explorer ziehen |
-| Miniaturgröße | Kontextmenü der Leiste → Miniaturgröße (klein, mittel, groß) |
+| Miniaturgröße | Kontextmenü der Leiste → Miniaturgröße (klein, mittel, groß); in einer schmalen Leiste entsprechend kleiner |
 | Textmarker | Auswahl, dann Strg+H, Rechtsklick → Farbfeld oder Toolbar „Textmarker“; ohne Auswahl schaltet der Button den Textmarker-Modus ein (Esc beendet); Pfeil: Farbe |
 | Markierung/Strich bearbeiten | Klick wählt aus (gestrichelter Rahmen), Entf löscht; Rechtsklick → entfernen oder Farbe ändern |
 | Zeichnen | Toolbar „Stift“ (Pfeil: Farbe, Stärke, Deckkraft), ziehen mit Maus, Stift oder Finger; Esc beendet |
@@ -1614,6 +1614,8 @@ Weitere Stellschrauben als Konstanten im Code:
   „von N“, kein Überlauf der Werkzeugleiste bei 1000 DIP, Such-Panel mit Zähler „n / m“, Radius und Schatten).
   Große Dateien („limits“, Entscheidung 111: Ablehnung, Rückfrage, Tabs, Seiten und Undo unverändert) und der Leseprozess („worker“,
   Entscheidung 168: während der Anzeige beenden, automatischer Neustart, Fehleranzeige, „Neu laden“, Herausziehen, Andocken, Schließen).
+  Darstellung („display“, ab Entscheidung 178: Textfeld bei 25 bis 200 % mit glatten Kanten und gleicher Lage, Miniaturen bei jeder Leistenbreite,
+  Button der Startansicht in allen Designs).
   Ergebnis sind Screenshots und ein Messbericht. Benutzereinstellungen werden dabei nicht verändert.
 
 Gemessen auf der Entwicklungsmaschine (`sample-500.pdf`, 125 % DPI):
@@ -2192,6 +2194,17 @@ vorhanden ein eigener Scan mit Textebene.
 7. Dunkel: eine Seite drucken („Microsoft Print to PDF“) und ein Dokument speichern: Ergebnis wie im hellen Design.
 8. Windows-Einstellungen → Barrierefreiheit → Kontrastdesigns: ein Design einschalten. Die App nimmt dessen Farben an, bleibt
    bedienbar, Seiten haben einen Rand; nach dem Ausschalten gilt wieder die Einstellung.
+
+## Manuelle Prüfung: Textfelder, Miniaturen und Startansicht
+
+Unter Windows zu prüfen (Phase Z, ab Entscheidung 178).
+
+1. Text-Box anlegen, auf 25 % bis 50 % zoomen: Schrift gleichmäßig, Umbruch unverändert.
+2. Dasselbe während der Eingabe und bei 150 % Windows-Skalierung.
+3. Seitenleiste ganz schmal ziehen: Miniaturen vollständig und unverzerrt.
+4. Seitenleiste wieder verbreitern: Miniaturen scharf.
+5. App neu starten, Hell und Dunkel: „Datei öffnen“ nicht blau.
+6. Mit Tab zum Button: Fokus sichtbar.
 
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
@@ -7113,6 +7126,37 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        verhielt sich genauso. `SandboxPrintTests.Bands_fit_together_without_a_step` prüft, dass die Bänder zusammen die ganze Seite ergeben.
      - **Offen:** echte Drucker. Automatisch gedruckt wird nur in eine Datei; Druckbild und Linienmuster auf Papier stehen in der manuellen Liste
        im Abschnitt „Drucken“.
+
+178. **Textfelder mit glatter Schrift (Phase Z1).** Nachgestellt im UI-Szenario „display“: Die Schrift eines Textfelds hatte bei jedem Zoom nur volle oder leere
+     Pixel, keinen einzigen Zwischenton. Bei 100 % wirkte sie ausgefranst, herausgezoomt wurden Striche und Abstände ungleichmäßig.
+     - **Ursache:** Die Hauptansicht zeichnete alles mit `EdgeMode.Aliased`, damit zwischen den Kacheln keine Nähte entstehen. Text-Boxen sind Vektorpfade
+       (Entscheidung 44) in derselben Zeichnung und verloren damit ebenfalls die Kantenglättung. Umbruch und Position waren richtig, die gespeicherte
+       und die gedruckte Datei nie betroffen. Miniaturen und Druckvorschau auch nicht: Sie setzen den Modus nicht.
+     - **Lösung:** Kinder erben den Modus und können ihn nicht zurücknehmen. Er steht deshalb nicht mehr am `PdfCanvas`, sondern an einzelnen Ebenen
+       (`AliasedVisual`): Seiten mit Kacheln und Strichen, darüber die Textfelder mit glatten Kanten, darüber Auswahl und Rahmen. In der Ebene des
+       bearbeiteten Textfelds ist nur der Text glatt; Rahmen, Cursor und Markierung bleiben hart (`DrawAliased`).
+       `RenderOptions.SetEdgeMode` wirkt nur auf `UIElement` und `DrawingGroup`, bei einem `DrawingVisual` bleibt es ohne Meldung wirkungslos; dort zählt `VisualEdgeMode`.
+     - **Geprüft:** 25, 50, 100 und 200 %, während der Eingabe und danach, bei 100 und 150 % Anzeigeskalierung: Zwischentöne vorhanden, Text an derselben Stelle der
+       Seite, Seitenkante weiterhin hart. Die Ansicht neben dem Textfeld ist im Vergleich mit dem Stand davor pixelgleich.
+     - **Nicht geändert:** Striche des Stifts werden in der Hauptansicht weiterhin ohne Glättung gezeichnet (dieselbe Ursache, nicht Teil dieser Phase).
+
+179. **Miniaturen passen sich der Breite der Seitenleiste an (Phase Z2).** Nachgestellt im UI-Szenario „display“: In der schmalsten Leiste (80 DIP, davon 66 sichtbar)
+     blieb eine mittlere Miniatur 144 DIP breit und wurde rechts abgeschnitten, ihr Auswahlrahmen mit; die Seitenzahl stand mittig in der Leiste statt unter dem Bild.
+     - **Ursache:** `ThumbnailLayout` bekam immer die feste Breite der gewählten Größe (96, 144, 200 DIP), die Breite der Leiste kam nirgends vor.
+     - **Lösung:** `ThumbnailLayout.FitWidth` (Core): die gewählte Größe, höchstens aber der Platz in der Leiste abzüglich 12 DIP je Seite, in ganzen DIP. Die gewählte
+       Größe ist damit eine Obergrenze; breiter als eingestellt wird eine Miniatur nie. In der schmalsten Leiste sind es 41 DIP. Höhe, Seitenzahl, Rahmen, Einfügemarke
+       und Treffer beim Klicken folgen aus demselben Layout, Hoch- und Querformat behalten ihr Seitenverhältnis.
+     - **Kein neues Rendern:** Gerendert und gecacht wird weiter in der gewählten Größe, eine schmale Leiste zeichnet dasselbe Bild kleiner. Beim Ziehen der Trennlinie
+       entsteht deshalb kein Renderauftrag, nichts blitzt weiß auf, und nach dem Verbreitern ist die Miniatur sofort scharf.
+     - **Bildlaufleiste:** Ihr Platz ist immer abgezogen, auch wenn sie fehlt. Sonst könnten kleinere Miniaturen sie überflüssig machen, dadurch wieder wachsen und sie
+       zurückholen, ohne Ende. Gerechnet wird mit der Breite des `ScrollViewer`, nicht mit der des sichtbaren Bereichs.
+     - **Position:** Oben bleibt beim Ziehen dieselbe Seite stehen (`ThumbnailAnchor`: Seite und Anteil der Zelle). Auch `SidebarState` merkt sich diese Stelle, weil
+       die Leiste beim nächsten Anzeigen eines Tabs oder in einem anderen Fenster eine andere Breite haben kann.
+
+180. **„Datei öffnen“ in der Startansicht ist neutral (Phase Z3).** Das Blau war kein automatisch gesetzter Fokus: Der Button trug ausdrücklich den Stil `AccentButton`.
+     Er nimmt jetzt den Standardstil aller anderen Schaltflächen, an den Stilen selbst ändert sich nichts. Hover, Klick und der 2-px-Fokusring kommen aus diesem Stil, im
+     Kontrastdesign gelten dessen Farben (Rand und Text in der Textfarbe). „Neu laden“ in der Fehleranzeige bleibt in der Akzentfarbe: Dort ist es die eine Handlung, die
+     weiterhilft. Das UI-Szenario „display“ prüft Farben und Fokusring in Hell, Dunkel und hohem Kontrast.
 
 ## Bekannte Einschränkungen
 

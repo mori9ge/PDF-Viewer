@@ -70,4 +70,60 @@ public class ThumbnailLayoutTests
         Assert.Equal(layout.GetCellRect(2).Top, layout.GetInsertionMarkerY(2), 6);
         Assert.Equal(layout.GetCellRect(4).Bottom, layout.GetInsertionMarkerY(5), 6);
     }
+
+    [Theory]
+    [InlineData(144, 400, 144)] // room enough: the chosen size, never larger
+    [InlineData(144, 168, 144)] // exactly enough
+    [InlineData(144, 167.9, 143)]
+    [InlineData(144, 100, 76)]
+    [InlineData(200, 65, 41)] // narrowest sidebar (80 DIP without the scroll bar)
+    [InlineData(96, 65, 41)]
+    [InlineData(144, 10, 16)] // never vanishes
+    [InlineData(144, 0, 144)] // not laid out yet
+    [InlineData(144, -15, 144)]
+    [InlineData(144, double.NaN, 144)]
+    [InlineData(144, double.PositiveInfinity, 144)]
+    public void Width_follows_the_sidebar_up_to_the_chosen_size(double preferred, double available, double expected) =>
+        Assert.Equal(expected, ThumbnailLayout.FitWidth(preferred, available), 6);
+
+    [Fact]
+    public void Every_width_shows_whole_undistorted_thumbnails_with_their_labels()
+    {
+        var sizes = new[] { A4, A4Landscape, new SizeD(100, 1000), new SizeD(1000, 100), A4 };
+        foreach (var preferred in new[] { 96.0, 144, 200 })
+        {
+            for (var available = 65.0; available <= 505; available += 0.5)
+            {
+                var layout = new ThumbnailLayout(sizes, ThumbnailLayout.FitWidth(preferred, available));
+                Assert.True(layout.TotalWidth <= available, $"cut off at {available}");
+                for (var i = 0; i < sizes.Length; i++)
+                {
+                    var image = layout.GetImageRect(i);
+                    Assert.Equal(sizes[i].Height / sizes[i].Width, image.Height / image.Width, 6);
+                    Assert.Equal(image.Bottom, layout.GetLabelRect(i).Top, 6);
+                    Assert.True(i == 0 || image.Top >= layout.GetLabelRect(i - 1).Bottom);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void The_place_at_the_top_is_found_again_in_a_layout_of_another_width()
+    {
+        var sizes = Enumerable.Range(0, 200).Select(i => i % 3 == 0 ? A4Landscape : A4).ToArray();
+        var wide = new ThumbnailLayout(sizes, 144);
+        var narrow = new ThumbnailLayout(sizes, 41);
+        var offset = wide.GetCellRect(120).Top + (wide.GetCellRect(120).Height / 4);
+
+        var there = narrow.GetOffset(wide.GetAnchor(offset));
+
+        Assert.Equal(120, narrow.GetPageAt(there));
+        Assert.Equal(offset, wide.GetOffset(narrow.GetAnchor(there)), 6);
+        Assert.Equal(0, narrow.GetOffset(wide.GetAnchor(0)));
+
+        // Fewer pages than before, or none.
+        Assert.Equal(new ThumbnailLayout(new[] { A4 }, 96).GetCellRect(0).Top + 1, new ThumbnailLayout(new[] { A4 }, 96).GetOffset(new ThumbnailAnchor(7, 1 / new ThumbnailLayout(new[] { A4 }, 96).GetCellRect(0).Height)), 6);
+        Assert.Equal(0, new ThumbnailLayout(Array.Empty<SizeD>(), 96).GetOffset(new ThumbnailAnchor(7, 0.5)));
+        Assert.Equal(default, new ThumbnailLayout(Array.Empty<SizeD>(), 96).GetAnchor(50));
+    }
 }

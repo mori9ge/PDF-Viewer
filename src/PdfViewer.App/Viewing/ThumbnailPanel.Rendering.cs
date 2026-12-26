@@ -51,7 +51,7 @@ public sealed partial class ThumbnailPanel
             // The tab is shown again: selection and scroll position as it was left.
             var state = session.Sidebar;
             Selection.Restore(PageCount, state.SelectedPages, state.Anchor, state.Focus);
-            _offsetY = state.OffsetY;
+            _offsetY = state.Top is { } top ? _layout.GetOffset(top) : state.OffsetY;
             ClampOffset();
             ScrollOwner?.InvalidateScrollInfo();
             InvalidateVisual();
@@ -64,12 +64,19 @@ public sealed partial class ThumbnailPanel
     {
         if (_session is { } session)
         {
-            session.Sidebar = new Core.Sessions.SidebarState(Selection.SelectedPages.ToArray(), Selection.Anchor, Selection.Focus, _offsetY);
+            session.Sidebar = new Core.Sessions.SidebarState(Selection.SelectedPages.ToArray(), Selection.Anchor, Selection.Focus, _offsetY) { Top = _layout.GetAnchor(_offsetY) };
         }
     }
 
-    /// <summary>Thumbnail key of a page at the current size step and DPI.</summary>
+    /// <summary>
+    /// Thumbnail key of a page at the current size step and DPI. The size of the step counts, not the width drawn: a narrow
+    /// sidebar scales the same thumbnail down, so dragging the splitter renders nothing and it is sharp again when widened.
+    /// </summary>
     private ThumbnailKey KeyFor(int page, int sizeStep) => KeyFor(_session!.PageAt(page), _pageSizes[page], sizeStep);
+
+    /// <summary>The thumbnail of a page is rendered with at least the pixels it is drawn with (scripted UI test).</summary>
+    internal bool IsSharpForTest(int page) =>
+        _session is { } session && session.ThumbnailCache.TryPeek(KeyFor(page, _sizeStep), out var bitmap) && bitmap.PixelWidth >= Math.Floor(ImageViewRect(page).Width * _dpiScale);
 
     private ThumbnailKey KeyFor(Core.Documents.PageRef pageRef, Core.SizeD displaySize, int sizeStep)
     {
