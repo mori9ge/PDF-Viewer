@@ -7224,6 +7224,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Bearbeitbar** (`CommentPolicy.CanEdit`) sind Kommentare an Markierungen und Strichen ohne die Merkmale ReadOnly, Locked oder LockedContents. Gesperrtes lehnt schon
        `PageListModel` ab, auch Farbe und Löschen.
      - **Versteckte Markierungen** (Hidden, NoView) wurden bisher übernommen und damit sichtbar. Sie bleiben jetzt, wo sie sind, und unsichtbar.
+     - **Links** in einer fremden, kommentierten Form bleiben anklickbar; ihr Kommentar öffnet sich neben dem Link und über das Zeichen.
      - **Antworten** (`/IRT`) sind einzelne Kommentare und liegen unter ihrem Bezug: Viele Programme legen sie genau darauf, ein Klick soll den ersten Kommentar öffnen.
      - **Worker:** Protokollversion 4. Das Programm nimmt höchstens 32.000 Zeichen je Kommentar an, entfernt Steuerzeichen selbst und setzt „schreibgeschützt“ bei
        fremden Arten selbst. `Annotation.ToString` nennt nie einen Text, damit keiner über eine Meldung ins Log gelangt.

@@ -230,7 +230,7 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         foreach (var page in new[] { 0, 2, 3 })
         {
             output.WriteLine($"{page}: {string.Join(", ", written[page].Select(e => e.Subtype))}");
-            Assert.Equal(10, written[page].Count); // 11, without the window and the drawing, with the new one
+            Assert.Equal(11, written[page].Count); // 12, without the window and the drawing, with the new one
             Assert.Single(written[page], e => e.Contents == Text.Replace('\n', '\r'));
             Assert.Single(written[page], e => e.Contents == "geändert");
             Assert.DoesNotContain(written[page], e => e.Subtype == "Ink");

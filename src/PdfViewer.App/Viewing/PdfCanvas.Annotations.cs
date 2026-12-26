@@ -227,8 +227,15 @@ public sealed partial class PdfCanvas
         }
 
         var pageRef = session.PageAt(page);
-        var hit = (inkOnly ? null : HitCommentSign(session, page, viewPoint)) ?? session.Model.GetAnnotations(pageRef).HitTest(_layout.ToPagePoint(page, layoutPoint), AnnotationHitTolerance / _layout.Scale, inkOnly ? a => a is InkAnnotation : a => a is not TextBoxAnnotation);
-        return hit is null ? null : (page, AnnotationStore.Key(pageRef), hit);
+        if (!inkOnly && HitCommentSign(session, page, viewPoint) is { } signed)
+        {
+            return (page, AnnotationStore.Key(pageRef), signed);
+        }
+
+        var hit = session.Model.GetAnnotations(pageRef).HitTest(_layout.ToPagePoint(page, layoutPoint), AnnotationHitTolerance / _layout.Scale, inkOnly ? a => a is InkAnnotation : a => a is not TextBoxAnnotation);
+
+        // A rectangle of another program around a link must not cover it; its comment opens beside the link and by its sign.
+        return hit is null || (hit is ForeignComment && HitLink(viewPoint) is not null) ? null : (page, AnnotationStore.Key(pageRef), hit);
     }
 
     /// <summary>The pointer is on the sign of a comment (which counts more than the text below).</summary>

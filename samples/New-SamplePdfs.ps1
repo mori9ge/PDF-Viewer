@@ -847,7 +847,7 @@ if (Test-Wanted 'links.pdf') { Write-LinksPdf (Join-Path $OutDir 'links.pdf') }
 # ---------------------------------------------------------------- comments of other programs (decision 182)
 # Page 1: a highlight with everything a comment of another program has (author, date, formatted text, half transparent, pop-up window,
 # a reply), a sticky note, underlined text over two lines, a rectangle around a figure, a locked highlight, a drawing with a comment, a
-# hidden highlight, a link, a stamp without a comment. Page 2: /Rotate 90 with a CropBox that does not start at 0,0.
+# hidden highlight, a link, a stamp without a comment, a link inside the rectangle. Page 2: /Rotate 90 with a CropBox that does not start at 0,0.
 # Pure ASCII: texts with umlauts and the section sign are UTF-16 in hex.
 function Write-CommentsPdf([string]$path) {
     $objects = [Collections.Generic.List[string]]::new()
@@ -886,6 +886,7 @@ function Write-CommentsPdf([string]$path) {
     $hidden = & $add "<< /Type /Annot /Subtype /Highlight /Rect $(Rect $h1) /QuadPoints [$(& $quad $h1)] /C [0 1 1] /F 2 /Contents (Versteckt) >>"
     $link = & $add '<< /Type /Annot /Subtype /Link /Rect [72 355 300 372] /Border [0 0 0] /A << /S /URI /URI (https://example.com/kommentare) >> >>'
     $stamp = & $add '<< /Type /Annot /Subtype /Stamp /Name /Draft /Rect [400 380 520 420] /F 4 >>'
+    $covered = & $add '<< /Type /Annot /Subtype /Link /Rect [172 500 252 550] /Border [0 0 0] /A << /S /URI /URI (https://example.com/im-rechteck) >> >>'
     $r1 = [double[]]@(72, 700, 300, 714)
     $rotated = & $add "<< /Type /Annot /Subtype /Highlight /Rect $(Rect $r1) /QuadPoints [$(& $quad $r1)] /C [1 0.94 0.4] /F 4 /T (Erika Beispiel) /Contents (Kommentar auf der gedrehten Seite) >>"
 
@@ -899,7 +900,7 @@ function Write-CommentsPdf([string]$path) {
     $content2 = & $stream "BT /F1 12 Tf 72 704 Td (Markierung auf der gedrehten Seite) Tj ET"
 
     $refs = { param($ids) ($ids | ForEach-Object { "$_ 0 R" }) -join ' ' }
-    $annots1 = @($highlight, $popup, $reply, $note, $underline, $square, $locked, $ink, $hidden, $link, $stamp)
+    $annots1 = @($highlight, $popup, $reply, $note, $underline, $square, $locked, $ink, $hidden, $link, $stamp, $covered)
     $objects[$pages - 1] = "<< /Type /Pages /Kids [$page1 0 R $page2 0 R] /Count 2 >>"
     $objects[$page1 - 1] = "<< /Type /Page /Parent $pages 0 R /MediaBox [0 0 595 842] /Resources $res /Contents $content1 0 R /Annots [$(& $refs $annots1)] >>"
     $objects[$page2 - 1] = "<< /Type /Page /Parent $pages 0 R /MediaBox [0 0 595 842] /CropBox [20 20 575 822] /Rotate 90 /Resources $res /Contents $content2 0 R /Annots [$rotated 0 R] >>"

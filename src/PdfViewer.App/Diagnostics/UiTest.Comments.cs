@@ -278,6 +278,13 @@ internal sealed partial class UiTest
         Canvas.CommitComment();
         check(!Canvas.DeleteSelectedAnnotation() || Session.Model.IsDirty == false, "a sticky note of another program was deleted");
 
+        // A link inside a commented rectangle still works; beside it a click opens the comment.
+        await Session.Links.GetAsync(Session.Model[0]);
+        check(Canvas.LinkAtForTest(Canvas.PageToViewPoint(0, new PointD(212, 317)))?.Target == "https://example.com/im-rechteck", "the rectangle covers its link");
+        ClickForTest(Canvas.PageToViewPoint(0, new PointD(160, 260)));
+        check(Canvas.OpenComment?.Annotation.Comment.StartsWith("Rechteck", StringComparison.Ordinal) == true, "a click into the rectangle does not open its comment");
+        Canvas.CommitComment();
+
         foreach (var (name, prepare) in new (string, Action)[]
                  {
                      ("hell", () => SetAppearance(AppearanceMode.Light)),
