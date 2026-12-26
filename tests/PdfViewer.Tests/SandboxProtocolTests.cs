@@ -152,7 +152,10 @@ public sealed class SandboxProtocolTests
         var annotations = SampleAnnotations();
         var (page, read) = WorkerResponse.ReadAnnotations(Payload(w => WorkerResponse.WriteAnnotations(w, 2, annotations)), 3);
         Assert.Equal(2, page);
-        Assert.Equal(3, read.Count);
+        Assert.Equal(annotations.Length, read.Count);
+        Assert.Equal(annotations.Select(a => (a.Comment, a.FileIndex, a.IsReadOnly)), read.Select(a => (a.Comment, a.FileIndex, a.IsReadOnly)));
+        var foreign = Assert.IsType<ForeignComment>(read[3]);
+        Assert.Equal((true, true), (foreign.HasIcon, foreign.Quads.SequenceEqual(((ForeignComment)annotations[3]).Quads)));
         Assert.Empty(read.Select(a => a.Id).Intersect(annotations.Select(a => a.Id)));
         var (h, ink, box) = (Assert.IsType<HighlightAnnotation>(read[0]), Assert.IsType<InkAnnotation>(read[1]), Assert.IsType<TextBoxAnnotation>(read[2]));
         Assert.Equal(((HighlightAnnotation)annotations[0]).Quads, h.Quads);
@@ -162,6 +165,18 @@ public sealed class SandboxProtocolTests
         Assert.Equal(expectedInk.Strokes, ink.Strokes);
         Assert.Equal((TextBoxAnnotation)annotations[2] with { Id = box.Id, Styles = null }, box with { Styles = null });
         Assert.Equal(((TextBoxAnnotation)annotations[2]).Content, box.Content);
+    }
+
+    /// <summary>A worker cannot pass off a comment of another program as editable, nor send texts the app would not show.</summary>
+    [Fact]
+    public void Comments_of_a_worker_are_checked()
+    {
+        ForeignComment Comment(string text) => new(1, default, new[] { Quad.FromRect(new RectD(1, 1, 5, 5)) }, false) { Comment = text };
+        List<Annotation> Read(Annotation a) => WorkerResponse.ReadAnnotations(Payload(w => WorkerResponse.WriteAnnotations(w, 0, new[] { a })), 1).Annotations;
+        var read = Assert.Single(Read(Comment("a\0b\r\nc")));
+        Assert.Equal(("ab\nc", true), (read.Comment, read.IsReadOnly));
+        Assert.Throws<WireFormatException>(() => Read(Comment(new string('x', CommentText.MaxLength + 1))));
+        Assert.Throws<WireFormatException>(() => Read(Comment("a") with { FileIndex = -2 }));
     }
 
     // ---------------------------------------------------------------- manipulated messages
@@ -391,10 +406,11 @@ public sealed class SandboxProtocolTests
 
     private static Annotation[] SampleAnnotations() => new Annotation[]
     {
-        new HighlightAnnotation(AnnotationIds.Next(), new AnnotationColor(1, 2, 3), new[] { Quad.FromRect(new RectD(10, 20, 30, 5)) }),
+        new HighlightAnnotation(AnnotationIds.Next(), new AnnotationColor(1, 2, 3), new[] { Quad.FromRect(new RectD(10, 20, 30, 5)) }) { Comment = "Prüfen: § 5\nZeile 2 😀", FileIndex = 7, IsReadOnly = true },
         new InkAnnotation(AnnotationIds.Next(), new AnnotationColor(4, 5, 6), 2.5, new IReadOnlyList<PointD>[] { new[] { new PointD(1, 2), new PointD(3, 4) }, Array.Empty<PointD>() }, 0.5, false),
         new TextBoxAnnotation(AnnotationIds.Next(), new AnnotationColor(7, 8, 9), new RectD(1, 1, 100, 40), "Notiz", 12, TextBoxFont.HelveticaBold, TextBoxAlignment.Right, 90)
             .WithContent(StyledText.Create("Notiz", new[] { new TextRun(2, new TextStyle(12, TextBoxFont.HelveticaBold, new AnnotationColor(7, 8, 9))), new TextRun(3, new TextStyle(18, TextBoxFont.Helvetica, new AnnotationColor(1, 1, 1))) }, default)),
+        new ForeignComment(AnnotationIds.Next(), new AnnotationColor(1, 1, 1), new[] { Quad.FromRect(new RectD(1, 2, 3, 4)) }, true) { Comment = "Notiz", FileIndex = 0, IsReadOnly = true },
     };
 
     private static FormWidgetData Widget(string name, FormFieldType type, int page) => new(

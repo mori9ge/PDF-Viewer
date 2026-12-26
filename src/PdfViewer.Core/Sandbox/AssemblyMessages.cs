@@ -7,7 +7,7 @@ namespace PdfViewer.Core.Sandbox;
 /// <param name="Source">Which <see cref="AddSourceRequest"/> it comes from (0-based, in the order they were sent).</param>
 /// <param name="Page">0-based page of that source.</param>
 /// <param name="Rotation">Additional clockwise rotation: 0, 90, 180 or 270.</param>
-/// <param name="Annotations">Which <see cref="AddAnnotationsRequest"/> replaces its annotations; -1: it keeps those of the source.</param>
+/// <param name="Annotations">Which <see cref="AddAnnotationsRequest"/> changes its annotations; -1: it keeps those of the source.</param>
 public readonly record struct AssemblyPage(int Source, int Page, int Rotation, int Annotations);
 
 /// <summary>
@@ -46,12 +46,39 @@ public sealed record AddSourceRequest(
     public override string ToString() => "AddSource"; // never the passwords
 }
 
-/// <summary>The annotations of one or more pages (a page refers to them by their order). No answer.</summary>
-public sealed record AddAnnotationsRequest(IReadOnlyList<Annotation> Items) : WorkerRequest(WorkPriority.Visible)
+/// <summary>The changes to the annotations of one or more pages (a page refers to them by their order). No answer.</summary>
+public sealed record AddAnnotationsRequest(IReadOnlyList<AnnotationEdit> Items) : WorkerRequest(WorkPriority.Visible)
 {
     public override WorkerMessage Kind => WorkerMessage.AddAnnotations;
 
-    protected override void WriteBody(WireWriter writer) => WorkerResponse.WriteAnnotations(writer, Items);
+    protected override void WriteBody(WireWriter writer)
+    {
+        writer.Number(Items.Count);
+        foreach (var edit in Items)
+        {
+            writer.Small((byte)edit.Kind).Number(edit.FileIndex).Flag(edit.NewColor).Flag(edit.NewComment);
+            if (edit.Kind != AnnotationEditKind.Remove)
+            {
+                WorkerResponse.WriteAnnotation(writer, edit.Annotation ?? throw new InvalidOperationException("edit without annotation"));
+            }
+        }
+    }
+
+    internal static AddAnnotationsRequest ReadBody(ref WireReader reader)
+    {
+        var items = new AnnotationEdit[reader.Count(int.MaxValue, 7, "annotation")];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var kind = (AnnotationEditKind)reader.Choice((int)AnnotationEditKind.Remove, "edit");
+            var index = reader.Number(-1, int.MaxValue, "file index");
+            var (color, comment) = (reader.Flag(), reader.Flag());
+            items[i] = new AnnotationEdit(kind, index, kind == AnnotationEditKind.Remove ? null : WorkerResponse.ReadAnnotation(ref reader), color, comment);
+        }
+
+        return new AddAnnotationsRequest(items);
+    }
+
+    public override string ToString() => "AddAnnotations"; // never the texts
 }
 
 /// <summary>

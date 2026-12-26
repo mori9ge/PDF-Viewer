@@ -29,7 +29,7 @@ if (-not $exe) { throw 'Debug-Build von PdfViewer.exe nicht gefunden - ohne -NoB
 
 # The samples are not checked in (decision 126): write the missing ones first, e.g. on a fresh clone.
 $samples = @('sample-500.pdf', 'rotated.pdf', 'watermark.pdf', 'notext.pdf', 'search-large-synthetic.pdf', 'broken.pdf',
-    'form.pdf', 'form-two-pages.pdf', 'links.pdf', 'toc.pdf', 'columns.pdf', 'form-registration.pdf', 'watermark-scan.pdf', 'section-scan.pdf')
+    'form.pdf', 'form-two-pages.pdf', 'links.pdf', 'toc.pdf', 'columns.pdf', 'comments.pdf', 'form-registration.pdf', 'watermark-scan.pdf', 'section-scan.pdf')
 $missing = @($samples | Where-Object { -not (Test-Path (Join-Path $PSScriptRoot $_)) })
 if ($missing.Count -gt 0) {
     Write-Host "Beispiel-PDFs fehlen, werden erzeugt: $($missing -join ', ')"

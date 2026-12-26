@@ -258,14 +258,14 @@ public sealed class PageListModel
         return true;
     }
 
-    /// <summary>Removes whole annotations by id as one undo step; false if none of them exists.</summary>
-    public bool RemoveAnnotations(IReadOnlyList<(PageRef Page, long Id)> items)
+    /// <summary>Removes whole annotations by id as one undo step; false if none of them exists. Read-only ones stay.</summary>
+    public bool RemoveAnnotations(IReadOnlyList<(PageRef Page, long Id)> items, string? description = null)
     {
         var store = Annotations;
         var removed = new List<Annotation>();
         foreach (var (page, id) in items)
         {
-            if (BaseForEdit(store, page) is { } current && current.Find(id) is { } annotation)
+            if (BaseForEdit(store, page) is { } current && current.Find(id) is { IsReadOnly: false } annotation)
             {
                 removed.Add(annotation);
                 store = store.Set(page, current.Remove(id));
@@ -277,7 +277,7 @@ public sealed class PageListModel
             return false;
         }
 
-        var description = removed.All(a => a is HighlightAnnotation) ? (removed.Count == 1 ? "Markierung entfernt" : $"{removed.Count} Markierungen entfernt")
+        description ??= removed.All(a => a is HighlightAnnotation) ? (removed.Count == 1 ? "Markierung entfernt" : $"{removed.Count} Markierungen entfernt")
             : removed.All(a => a is InkAnnotation) ? (removed.Count == 1 ? "Strich entfernt" : $"{removed.Count} Striche entfernt")
             : removed.All(a => a is TextBoxAnnotation) ? (removed.Count == 1 ? "Textfeld gelöscht" : $"{removed.Count} Textfelder gelöscht")
             : $"{removed.Count} Annotationen entfernt";
@@ -291,7 +291,7 @@ public sealed class PageListModel
     public bool SetAnnotationColor(PageRef page, long id, AnnotationColor color)
     {
         var store = Annotations;
-        if (BaseForEdit(store, page) is not { } current || current.Find(id) is not { } annotation || annotation.Color == color)
+        if (BaseForEdit(store, page) is not { } current || current.Find(id) is not { IsReadOnly: false } annotation || annotation.Color == color)
         {
             return false;
         }
@@ -307,7 +307,7 @@ public sealed class PageListModel
     public bool ReplaceAnnotation(PageRef page, Annotation annotation, string description)
     {
         var store = Annotations;
-        if (BaseForEdit(store, page) is not { } current || current.Find(annotation.Id) is not { } old || old.Equals(annotation))
+        if (BaseForEdit(store, page) is not { } current || current.Find(annotation.Id) is not { IsReadOnly: false } old || old.Equals(annotation))
         {
             return false;
         }

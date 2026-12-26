@@ -36,7 +36,7 @@ public sealed class PdfiumAssembler : IPdfAssembler
     public FormSavePlan Assemble(IReadOnlyList<PageRef> pages, AssembleOptions options, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
-        var (plan, input) = Decide(pages, options);
+        var (plan, input) = Decide(pages, options, AnnotationEdit.ForSaving);
         var ownPagesOnly = input.Sources.All(s => s.Document is PdfiumDocument);
         if (ownPagesOnly)
         {
@@ -62,14 +62,15 @@ public sealed class PdfiumAssembler : IPdfAssembler
     internal SandboxedPrint PreparePrint(IReadOnlyList<PageRef> pages, AssembleOptions options, IProgress<double>? progress, CancellationToken cancellation)
     {
         var sw = Stopwatch.StartNew();
-        var (plan, input) = Decide(pages, options);
+        var (plan, input) = Decide(pages, options, AnnotationEdit.ForPrinting);
         var print = SandboxedPrint.Prepare(input, progress, cancellation);
         AppLog.Info(LogCategory.General, $"print: {pages.Count} pages put together (worker), forms {plan.Mode}, {sw.ElapsedMilliseconds} ms");
         return print;
     }
 
     /// <summary>What the app decides itself.</summary>
-    private (FormSavePlan Plan, AssemblyInput Input) Decide(IReadOnlyList<PageRef> pages, AssembleOptions options)
+    /// <param name="editsOf">What has to be changed about the annotations a page has in its file (decision 183).</param>
+    private (FormSavePlan Plan, AssemblyInput Input) Decide(IReadOnlyList<PageRef> pages, AssembleOptions options, Func<PageAnnotations, IReadOnlyList<AnnotationEdit>> editsOf)
     {
         if (pages.Count == 0)
         {
@@ -83,10 +84,30 @@ public sealed class PdfiumAssembler : IPdfAssembler
             FormSaveMode.None => WholeSourceWithoutForm(pages),
             _ => null,
         };
-        var annotations = options.AnnotationsOf is { } annotationsOf ? pages.Select(annotationsOf).ToArray() : null;
+        var annotations = options.AnnotationsOf is { } annotationsOf ? EditsOf(pages, annotationsOf, editsOf) : null;
         var values = options.FormValues ?? FormFieldValueStore.Empty;
         var sources = pages.Select(p => p.SourceId).Distinct().Select(_sources.Get).ToList();
         return (plan, new AssemblyInput(sources, pages, annotations, baseSource, plan.Mode == FormSaveMode.Flatten, id => options.FormModelOf?.Invoke(id) is { HasFields: true }, values));
+    }
+
+    /// <summary>Per page its changes, one list for all copies of a page; null: nothing to change, or the page was never loaded.</summary>
+    private static IReadOnlyList<AnnotationEdit>?[] EditsOf(IReadOnlyList<PageRef> pages, Func<PageRef, PageAnnotations?> annotationsOf, Func<PageAnnotations, IReadOnlyList<AnnotationEdit>> editsOf)
+    {
+        var known = new Dictionary<PageAnnotations, IReadOnlyList<AnnotationEdit>>(ReferenceEqualityComparer.Instance);
+        return pages.Select(page =>
+        {
+            if (annotationsOf(page) is not { } annotations)
+            {
+                return null;
+            }
+
+            if (!known.TryGetValue(annotations, out var edits))
+            {
+                known.Add(annotations, edits = editsOf(annotations));
+            }
+
+            return edits.Count == 0 ? null : edits;
+        }).ToArray();
     }
 
     /// <summary>
@@ -130,7 +151,22 @@ public sealed class PdfiumAssembler : IPdfAssembler
 
         public FormFieldValueStore Values => values;
 
-        public ImportSource OpenForImport() => new(document, isOwner: false);
+        /// <summary>A second document if annotations were taken over from this one: the edits refer to those of the file.</summary>
+        public ImportSource OpenForImport()
+        {
+            if (!document.HasTakenOverAnnotations)
+            {
+                return new ImportSource(document, isOwner: false);
+            }
+
+            var copy = document.OpenAgain();
+            if (model is not null)
+            {
+                copy.UseFormModel(model);
+            }
+
+            return new ImportSource(copy, isOwner: true);
+        }
 
         public WorkingCopy OpenWorkingCopy() => document.OpenWorkingCopy();
     }

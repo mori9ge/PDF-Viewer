@@ -47,6 +47,24 @@ public readonly record struct Quad(PointD UpperLeft, PointD UpperRight, PointD L
 /// <param name="Color">Highlight: the multiply color; ink: the stroke color.</param>
 public abstract record Annotation(long Id, AnnotationColor Color)
 {
+    /// <summary>
+    /// The comment on this place (PDF /Contents, decision 181), normalized by <see cref="CommentText"/>; empty if there is none.
+    /// A text box has none: its /Contents is the text it shows.
+    /// </summary>
+    public string Comment { get; init; } = string.Empty;
+
+    /// <summary>There is a comment to show.</summary>
+    public bool HasComment => !string.IsNullOrWhiteSpace(Comment);
+
+    /// <summary>
+    /// Where the annotation stands on the page of its file, not counting form fields and pop-up windows; -1: made in the viewer. Saving finds the
+    /// original by it and changes only what the user has changed (<see cref="AnnotationEdit"/>, decision 183).
+    /// </summary>
+    public int FileIndex { get; init; } = -1;
+
+    /// <summary>Shown but never changed: the file has locked it, or the viewer cannot write this kind.</summary>
+    public bool IsReadOnly { get; init; }
+
     /// <summary>Bounds in page coordinates (ink: including half the stroke width).</summary>
     public abstract RectD Bounds { get; }
 
@@ -55,6 +73,9 @@ public abstract record Annotation(long Id, AnnotationColor Color)
 
     /// <summary>The same annotation with another color.</summary>
     public abstract Annotation WithColor(AnnotationColor color);
+
+    /// <summary>Never the comment or text: what a user writes must not reach the log by accident.</summary>
+    public sealed override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{GetType().Name} {Id}");
 }
 
 /// <summary>A text highlight (PDF /Subtype /Highlight): one quad per line, drawn in multiply mode.</summary>
@@ -68,6 +89,25 @@ public sealed record HighlightAnnotation(long Id, AnnotationColor Color, IReadOn
         _bounds.Inflate(tolerance, tolerance).Contains(point) && Quads.Any(q => q.Bounds.Inflate(tolerance, tolerance).Contains(point));
 
     public override Annotation WithColor(AnnotationColor color) => this with { Color = color };
+}
+
+/// <summary>
+/// A comment of another program on something the viewer does not manage: a sticky note, underlined text, a rectangle, a stamp
+/// (decision 182). It stays on the page, where PDFium draws it; the viewer only shows its text. Always read-only.
+/// </summary>
+/// <param name="Quads">Where a click opens the comment: the marked lines, or the rectangle of the annotation.</param>
+/// <param name="HasIcon">The annotation looks like a comment by itself (a sticky note), so it gets no second sign.</param>
+public sealed record ForeignComment(long Id, AnnotationColor Color, IReadOnlyList<Quad> Quads, bool HasIcon) : Annotation(Id, Color)
+{
+    private readonly RectD _bounds = Quads.Aggregate(RectD.Empty, (acc, q) => acc.Union(q.Bounds));
+
+    public override RectD Bounds => _bounds;
+
+    public override bool HitTest(PointD point, double tolerance) =>
+        _bounds.Inflate(tolerance, tolerance).Contains(point) && Quads.Any(q => q.Bounds.Inflate(tolerance, tolerance).Contains(point));
+
+    /// <summary>Its color belongs to the file.</summary>
+    public override Annotation WithColor(AnnotationColor color) => this;
 }
 
 /// <summary>Freehand drawing (PDF /Subtype /Ink): strokes of points, width in points, optional opacity.</summary>

@@ -14,7 +14,7 @@ namespace PdfViewer.Worker;
 internal sealed class AssemblyWork(Action<WireWriter> send)
 {
     private readonly Dictionary<int, IAssemblySource> _sources = new();
-    private readonly List<PageAnnotations> _annotations = new();
+    private readonly List<IReadOnlyList<AnnotationEdit>> _annotations = new();
 
     public void Add(AddSourceRequest request)
     {
@@ -35,7 +35,7 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
         _sources.Add(id, new MappedSource(data, request.Length, request.Passwords, request.Widgets is null ? null : FormModelBuilder.Build(id, request.FormKind, request.Widgets), values));
     }
 
-    public void Add(AddAnnotationsRequest request) => _annotations.Add(PageAnnotations.Create(request.Items));
+    public void Add(AddAnnotationsRequest request) => _annotations.Add(request.Items);
 
     /// <summary>Writes the file and sends it in parts.</summary>
     public void Run(AssembleRequest request, int requestId, CancellationToken cancellationToken)

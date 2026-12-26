@@ -20,6 +20,9 @@
   links.pdf       Link-Annotationen auf http, https (Schema in Grossbuchstaben), javascript:, file:, einen internen
                   Link, einen Programmstart, zwei nur im Text stehende URLs (https://... und www....), eine Ruecksprung-
                   Seite und eine um 90 Grad gedrehte Seite mit CropBox (reines ASCII, wie LinkPdf der Integrationstests)
+  comments.pdf    Kommentare aus einem fremden Programm (Entscheidung 182): Markierung mit Autor, Datum, formatiertem Text,
+                  Popup und Antwort, Notiz, unterstrichener Text, Rechteck um eine Abbildung, gesperrte und versteckte
+                  Markierung, Zeichnung mit Kommentar, Link und Stempel; Seite 2 um 90 Grad gedreht mit CropBox
   columns.pdf     Tabelle wie in einem Lehrbuch: Ueberschrift und Einleitung ueber die ganze Breite, fuenf schmale
                   Textspalten mit Linien dazwischen, Fusszeile (Spaltenerkennung, Entscheidung 102)
   toc.pdf         Sechs Seiten mit Inhaltsverzeichnis (Lesezeichen) in drei Ebenen: Ziele mit und ohne Position, ein
@@ -840,6 +843,83 @@ function Write-LinksPdf([string]$path) {
 }
 
 if (Test-Wanted 'links.pdf') { Write-LinksPdf (Join-Path $OutDir 'links.pdf') }
+
+# ---------------------------------------------------------------- comments of other programs (decision 182)
+# Page 1: a highlight with everything a comment of another program has (author, date, formatted text, half transparent, pop-up window,
+# a reply), a sticky note, underlined text over two lines, a rectangle around a figure, a locked highlight, a drawing with a comment, a
+# hidden highlight, a link, a stamp without a comment. Page 2: /Rotate 90 with a CropBox that does not start at 0,0.
+# Pure ASCII: texts with umlauts and the section sign are UTF-16 in hex.
+function Write-CommentsPdf([string]$path) {
+    $objects = [Collections.Generic.List[string]]::new()
+    $add = { param([string]$dict) $objects.Add($dict); return $objects.Count }
+    $stream = { param([string]$content) return (& $add "<< /Length $($content.Length) >>`nstream`n$content`nendstream") }
+    $hex = { param([string]$text) '<FEFF' + (($text.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join '') + '>' }
+    $quad = { param([double[]]$r) "$(F $r[0]) $(F $r[3]) $(F $r[2]) $(F $r[3]) $(F $r[0]) $(F $r[1]) $(F $r[2]) $(F $r[1])" }
+
+    $helv = & $add '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
+    $pages = & $add 'PAGES'
+    $page1 = & $add 'PAGE1'
+    $page2 = & $add 'PAGE2'
+    $res = "<< /Font << /F1 $helv 0 R >> >>"
+
+    # The highlight and its companions refer to each other: numbers first.
+    $highlight = & $add 'HIGHLIGHT'
+    $popup = & $add 'POPUP'
+    $reply = & $add 'REPLY'
+    $text = "Pr$([char]0xFC)fen: $([char]0xA7) 5 Absatz 2`rZweite Zeile mit $([char]0xC4)$([char]0xD6)$([char]0xDC)"
+    $lines = [double[]]@(72, 736, 300, 750)
+    $objects[$highlight - 1] = "<< /Type /Annot /Subtype /Highlight /Rect $(Rect $lines) /QuadPoints [$(& $quad $lines)] /C [0.6 0.9 0.6] /CA 0.5 /F 4 /P $page1 0 R" +
+        " /T (Erika Beispiel) /Subj (Hervorheben) /NM (fremd-1) /M (D:20260102030405Z) /CreationDate (D:20260102030405Z) /Popup $popup 0 R" +
+        " /Contents $(& $hex $text) /RC (<?xml version=`"1.0`"?><body xmlns=`"http://www.w3.org/1999/xhtml`"><p>Formatierter Text</p></body>) >>"
+    $objects[$popup - 1] = "<< /Type /Annot /Subtype /Popup /Rect [400 650 580 750] /Parent $highlight 0 R /Open false /F 28 >>"
+    $objects[$reply - 1] = "<< /Type /Annot /Subtype /Text /Rect [300 736 318 754] /IRT $highlight 0 R /RT /R /T (Max Beispiel) /Contents (Antwort auf den ersten Kommentar) /F 28 >>"
+
+    $note = & $add "<< /Type /Annot /Subtype /Text /Name /Note /Rect [500 780 520 800] /C [1 0.9 0.2] /F 28 /T (Erika Beispiel) /Contents $(& $hex "Notiz mit $([char]0xDF)") >>"
+    $u1 = [double[]]@(72, 676, 300, 690)
+    $u2 = [double[]]@(72, 656, 200, 670)
+    $underline = & $add "<< /Type /Annot /Subtype /Underline /Rect [72 656 300 690] /QuadPoints [$(& $quad $u1) $(& $quad $u2)] /C [1 0 0] /F 4 /T (Erika Beispiel) /Contents (Unterstrichen: bitte belegen) >>"
+    $square = & $add '<< /Type /Annot /Subtype /Square /Rect [72 480 272 600] /C [0 0 1] /BS << /W 2 >> /F 4 /T (Erika Beispiel) /Contents (Rechteck um die Abbildung) >>'
+    $l1 = [double[]]@(72, 436, 300, 450)
+    $locked = & $add "<< /Type /Annot /Subtype /Highlight /Rect $(Rect $l1) /QuadPoints [$(& $quad $l1)] /C [1 0.8 0.4] /F 132 /T (Erika Beispiel) /Contents (Gesperrter Kommentar) >>"
+    $ink = & $add '<< /Type /Annot /Subtype /Ink /Rect [340 480 460 600] /InkList [[350 490 400 590 450 490]] /C [0.8 0 0] /BS << /W 3 >> /F 4 /T (Erika Beispiel) /Contents (Zeichnung mit Kommentar) >>'
+    $h1 = [double[]]@(72, 396, 300, 410)
+    $hidden = & $add "<< /Type /Annot /Subtype /Highlight /Rect $(Rect $h1) /QuadPoints [$(& $quad $h1)] /C [0 1 1] /F 2 /Contents (Versteckt) >>"
+    $link = & $add '<< /Type /Annot /Subtype /Link /Rect [72 355 300 372] /Border [0 0 0] /A << /S /URI /URI (https://example.com/kommentare) >> >>'
+    $stamp = & $add '<< /Type /Annot /Subtype /Stamp /Name /Draft /Rect [400 380 520 420] /F 4 >>'
+    $r1 = [double[]]@(72, 700, 300, 714)
+    $rotated = & $add "<< /Type /Annot /Subtype /Highlight /Rect $(Rect $r1) /QuadPoints [$(& $quad $r1)] /C [1 0.94 0.4] /F 4 /T (Erika Beispiel) /Contents (Kommentar auf der gedrehten Seite) >>"
+
+    $text1 = [Text.StringBuilder]::new("BT /F1 16 Tf 72 790 Td (Fremde Kommentare \(Testdatei\)) Tj ET`n")
+    foreach ($l in @(@(740, '1. Markierung mit Kommentar und Antwort'), @(680, '2. Unterstrichener Text, der ueber zwei'), @(660, 'Zeilen geht'),
+                     @(440, '4. Gesperrte Markierung'), @(400, '5. Versteckte Markierung'), @(360, '6. Link'))) {
+        [void]$text1.Append("BT /F1 12 Tf 72 $($l[0]) Td ($($l[1])) Tj ET`n")
+    }
+    [void]$text1.Append('0.8 g 92 500 60 80 re f 0.5 g 172 500 80 50 re f')
+    $content1 = & $stream $text1.ToString()
+    $content2 = & $stream "BT /F1 12 Tf 72 704 Td (Markierung auf der gedrehten Seite) Tj ET"
+
+    $refs = { param($ids) ($ids | ForEach-Object { "$_ 0 R" }) -join ' ' }
+    $annots1 = @($highlight, $popup, $reply, $note, $underline, $square, $locked, $ink, $hidden, $link, $stamp)
+    $objects[$pages - 1] = "<< /Type /Pages /Kids [$page1 0 R $page2 0 R] /Count 2 >>"
+    $objects[$page1 - 1] = "<< /Type /Page /Parent $pages 0 R /MediaBox [0 0 595 842] /Resources $res /Contents $content1 0 R /Annots [$(& $refs $annots1)] >>"
+    $objects[$page2 - 1] = "<< /Type /Page /Parent $pages 0 R /MediaBox [0 0 595 842] /CropBox [20 20 575 822] /Rotate 90 /Resources $res /Contents $content2 0 R /Annots [$rotated 0 R] >>"
+    $catalog = & $add "<< /Type /Catalog /Pages $pages 0 R >>"
+
+    $sb = [Text.StringBuilder]::new("%PDF-1.7`n")
+    $offsets = [Collections.Generic.List[int]]::new()
+    for ($i = 0; $i -lt $objects.Count; $i++) {
+        $offsets.Add($sb.Length) # ASCII only: characters == bytes
+        [void]$sb.Append("$($i + 1) 0 obj`n$($objects[$i])`nendobj`n")
+    }
+    $xref = $sb.Length
+    [void]$sb.Append("xref`n0 $($objects.Count + 1)`n0000000000 65535 f `n")
+    foreach ($o in $offsets) { [void]$sb.Append(('{0:D10} 00000 n ' -f $o) + "`n") }
+    [void]$sb.Append("trailer`n<< /Size $($objects.Count + 1) /Root $catalog 0 R >>`nstartxref`n$xref`n%%EOF`n")
+    [IO.File]::WriteAllBytes($path, [Text.Encoding]::ASCII.GetBytes($sb.ToString()))
+    Write-Host $path
+}
+
+if (Test-Wanted 'comments.pdf') { Write-CommentsPdf (Join-Path $OutDir 'comments.pdf') }
 
 function Write-TocPdf([string]$path) {
     # Same objects, order and bytes as TocPdf in the integration tests.
