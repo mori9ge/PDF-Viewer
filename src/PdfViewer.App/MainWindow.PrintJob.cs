@@ -9,10 +9,10 @@ using PdfViewer.Core.Diagnostics;
 namespace PdfViewer.App;
 
 /// <summary>
-/// Print execution (H4): the dialog closes, a non-modal progress dialog shows the job. First the print PDF is assembled
-/// from a snapshot (decision 56: during these milliseconds editing and saving are blocked, as while saving, so the
-/// sources stay unchanged), then the sides are rendered and sent to the spooler on the print thread while the document
-/// can be edited, saved or closed again. Cancel aborts the job in the spooler and deletes the temp files.
+/// Print execution (H4): the dialog closes, a non-modal progress dialog shows the job. First a print worker puts
+/// the pages of a snapshot together (decisions 56, 175: meanwhile editing and saving are blocked, as while saving, so the
+/// sources stay unchanged), then the sides are drawn by it and sent to the spooler on the print thread while the document
+/// can be edited, saved or closed again. Cancel ends the worker and aborts the job in the spooler.
 /// </summary>
 public partial class MainWindow
 {
@@ -36,7 +36,7 @@ public partial class MainWindow
         var sw = Stopwatch.StartNew();
         try
         {
-            if (!await MayWriteAsync(session, "Drucken", opensHere: true))
+            if (!await MayWriteAsync(session, "Drucken"))
             {
                 return;
             }
@@ -90,8 +90,7 @@ public partial class MainWindow
         }
         finally
         {
-            job?.Dispose(); // print PDF closed, temp folder deleted (also after cancel and errors)
-            LastPrintTempFolder = job?.TempFolder;
+            job?.Dispose(); // ends the worker (also after cancel and errors)
             progressWindow?.Finish();
             _printCts = null;
             CommandManager.InvalidateRequerySuggested();
@@ -102,9 +101,6 @@ public partial class MainWindow
     private void CancelPrint() => _printCts?.Cancel();
 
     // ---------------------------------------------------------------- UI test access
-
-    /// <summary>Temp folder of the last job (must be gone afterwards).</summary>
-    internal string? LastPrintTempFolder { get; private set; }
 
     /// <summary>Error message of the last job (UI test: no message box).</summary>
     internal string? LastPrintError { get; private set; }

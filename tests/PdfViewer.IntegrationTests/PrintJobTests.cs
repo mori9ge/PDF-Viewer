@@ -3,31 +3,41 @@ using PdfViewer.App.Printing;
 using PdfViewer.App.Viewing;
 using PdfViewer.Core;
 using PdfViewer.Core.Documents;
-using PdfViewer.Core.IO;
 using PdfViewer.Core.Printing;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using Xunit.Abstractions;
 
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
 /// H4/H5: complete print jobs through the real Windows spooler with "Microsoft Print to PDF" (part of Windows, prints
-/// into a file, no paper): the GDI printer path of PDFium against the preview, cancellation, errors, temp files.
+/// into a file, no paper): the pages of the print worker against the preview and against the way before
+/// (<see cref="DirectPrintDocument"/>), cancellation, errors, resources. Never a real printer.
 /// Without that printer (it can be removed in Windows) the spooler tests are skipped (decision 138).
 /// </summary>
-public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
+[Collection(SandboxTestGroup.Name)]
+public sealed partial class PrintJobTests(ITestOutputHelper output) : IDisposable
 {
     internal const string PdfPrinter = "Microsoft Print to PDF";
     private const double Dpi = 150;
     private readonly string _root = Path.Combine(Path.GetTempPath(), "PdfViewerPrintJob-" + Guid.NewGuid().ToString("N"));
 
-    private AppTempFolder Temp => new(Path.Combine(_root, "work"));
-
     public void Dispose()
     {
-        if (Directory.Exists(_root))
+        SandboxedPrint.StartedForTests = null;
+        SandboxedPrint.ForgeForTests = null;
+        WorkerConnection.TimeLimitForTests = null;
+        for (var i = 0; Directory.Exists(_root); i++)
         {
-            Directory.Delete(_root, recursive: true);
+            try
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+            catch (IOException) when (i < 100)
+            {
+                Thread.Sleep(100); // the spooler still holds the file of a job that was taken back
+            }
         }
     }
 
@@ -72,7 +82,7 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
         return buffer.Pixels[..(width * height * 4)];
     }
 
-    [RequiresFact(TestRequirement.PdfPrinter)]
+    [RequiresFact(TestRequirement.PdfPrinter, TestRequirement.Sandbox)]
     public async Task Printed_pdf_through_the_spooler_matches_the_preview()
     {
         var caps = PdfPrinterCapabilities()!;
@@ -84,7 +94,7 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
             var outFile = Path.Combine(_root, "out.pdf");
             Directory.CreateDirectory(_root);
             var settings = Settings(caps, outFile, new PrintSelection(PrintRangeKind.Custom, "1-2"));
-            using var job = PrintJob.Create(session, settings, caps, 0, Array.Empty<int>(), Temp);
+            using var job = PrintJob.Create(session, settings, caps, 0, Array.Empty<int>());
             job.Assemble(null, CancellationToken.None);
             await PrintJobRunner.RunAsync(job, null, CancellationToken.None);
             await WaitForFileAsync(outFile);
@@ -108,8 +118,8 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
         }
     }
 
-    [RequiresFact(TestRequirement.PdfPrinter)]
-    public async Task Cancel_after_the_first_page_aborts_the_job_and_removes_the_temp_files()
+    [RequiresFact(TestRequirement.PdfPrinter, TestRequirement.Sandbox)]
+    public async Task Cancel_after_the_first_page_aborts_the_job_and_ends_the_worker()
     {
         var caps = PdfPrinterCapabilities()!;
 
@@ -119,11 +129,11 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
         Directory.CreateDirectory(_root);
         var outFile = Path.Combine(_root, "canceled.pdf");
         using var cts = new CancellationTokenSource();
-        var job = PrintJob.Create(session, Settings(caps, outFile), caps, 0, Array.Empty<int>(), Temp);
+        var workers = SandboxedDocument.WorkerCount;
+        var job = PrintJob.Create(session, Settings(caps, outFile), caps, 0, Array.Empty<int>());
         try
         {
             job.Assemble(null, CancellationToken.None);
-            Assert.True(File.Exists(job.TempPath));
             var progress = new SyncProgress(p =>
             {
                 if (p.Text.StartsWith("Seite 2 ", StringComparison.Ordinal))
@@ -138,13 +148,13 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
             job.Dispose();
         }
 
-        Assert.False(Directory.Exists(job.TempFolder), "temp folder of the job is deleted");
+        await WaitAsync(() => SandboxedDocument.WorkerCount == workers);
         await Task.Delay(1000);
         var complete = File.Exists(outFile) && new FileInfo(outFile).Length > 0 && TryPageCount(outFile) == 6;
         Assert.False(complete, "the aborted job must not produce the complete document");
     }
 
-    [RequiresFact(TestRequirement.PdfPrinter)]
+    [RequiresFact(TestRequirement.PdfPrinter, TestRequirement.Sandbox)]
     public async Task Four_pages_per_sheet_through_the_spooler()
     {
         var caps = PdfPrinterCapabilities()!;
@@ -155,7 +165,7 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
         Directory.CreateDirectory(_root);
         var outFile = Path.Combine(_root, "nup.pdf");
         var settings = Settings(caps, outFile) with { Layout = new PrintLayoutOptions(), PagesPerSheet = 4, NUp = new NUpOptions(Frames: true) };
-        using (var job = PrintJob.Create(session, settings, caps, 0, Array.Empty<int>(), Temp))
+        using (var job = PrintJob.Create(session, settings, caps, 0, Array.Empty<int>()))
         {
             job.Assemble(null, CancellationToken.None);
             await PrintJobRunner.RunAsync(job, null, CancellationToken.None);
@@ -191,15 +201,16 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
         }
     }
 
-    [Fact]
-    public async Task Unknown_printer_fails_with_a_clear_message_and_removes_the_temp_files()
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Unknown_printer_fails_with_a_clear_message_and_ends_the_worker()
     {
         using var sources = new PdfiumSources();
         var s = sources.Add(PdfiumDocument.Open(PdfiumSourcesTests.CreateTextPdf("Fehler", pages: 2)), "fehler.pdf", null);
         using var session = new DocumentSession(sources, s);
         var caps = new PrinterCapabilities("Gibt es nicht", true, Array.Empty<PrinterPaper>(), null, false, false, false, 1, false, true);
         var settings = Settings(caps, Path.Combine(_root, "x.pdf"), printer: "Drucker, den es nicht gibt " + Guid.NewGuid().ToString("N")[..6]);
-        var job = PrintJob.Create(session, settings, caps, 0, Array.Empty<int>(), Temp);
+        var workers = SandboxedDocument.WorkerCount;
+        var job = PrintJob.Create(session, settings, caps, 0, Array.Empty<int>());
         Exception? error;
         try
         {
@@ -215,7 +226,7 @@ public sealed class PrintJobTests(ITestOutputHelper output) : IDisposable
         var message = PrintErrors.Describe(error!, settings.PrinterName);
         output.WriteLine($"{error!.GetType().Name}: {message}");
         Assert.Contains(settings.PrinterName, message, StringComparison.Ordinal);
-        Assert.False(Directory.Exists(job.TempFolder));
+        await WaitAsync(() => SandboxedDocument.WorkerCount == workers);
     }
 
     /// <summary>Progress that reports synchronously on the print thread (the test reacts at once).</summary>

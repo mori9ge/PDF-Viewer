@@ -1,36 +1,28 @@
-using System.IO;
 using PdfViewer.App.Printing;
 using PdfViewer.App.Viewing;
 using PdfViewer.Core;
 using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Documents;
 using PdfViewer.Core.Forms;
-using PdfViewer.Core.IO;
+using PdfViewer.Core.Sandbox;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using Xunit.Abstractions;
 
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
-/// H1: the print path against real PDFium. The print PDF (assembled like a save, decision 52) is rendered through the
-/// GDI printer path into an enhanced metafile (decision 51): text and paths stay vectors, black text stays dark under a
-/// highlighter in the vector and in the raster path, and the print preview built from the live pipeline matches the
-/// print path pixel by pixel within a small tolerance (decision 53).
+/// H1: the print path against real PDFium. The pages, put together like a save (decision 52), are drawn by the print worker as the app draws
+/// them on a printer (decision 174), here into a bitmap: text and paths stay vectors, black text stays dark under a highlighter in the vector
+/// and in the raster path, and the print preview built from the live pipeline matches the print path pixel by pixel within a small
+/// tolerance (decision 53).
 /// </summary>
-public sealed class PrintPathTests(ITestOutputHelper output) : IDisposable
+[Collection(SandboxTestGroup.Name)]
+public sealed class PrintPathTests(ITestOutputHelper output)
 {
     private const double Dpi = 150;
     private static readonly AnnotationColor Yellow = AnnotationPalette.DefaultHighlight;
     private static readonly AnnotationColor Red = new(0xE5, 0x39, 0x35);
-    private readonly AppTempFolder _temp = new(Path.Combine(Path.GetTempPath(), "PdfViewerPrintTest-" + Guid.NewGuid().ToString("N")));
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_temp.Root))
-        {
-            Directory.Delete(_temp.Root, recursive: true);
-        }
-    }
 
     /// <summary>A session with a text page (highlight, ink, text box) and the first page of a form (a filled field).</summary>
     internal static async Task<(DocumentSession Session, RectD Highlight)> CreateAnnotatedSessionAsync()
@@ -54,31 +46,36 @@ public sealed class PrintPathTests(ITestOutputHelper output) : IDisposable
         return (session, line);
     }
 
-    private PrintTempFile Assemble(DocumentSession session, IReadOnlyList<PageRef> pages, bool annotations) =>
-        PrintAssembly.Create(new PdfiumAssembler(session.Sources), pages, PrintAssembly.OptionsFor(session, annotations), _temp, null, CancellationToken.None);
+    private static SandboxedPrint Prepare(DocumentSession session, IReadOnlyList<PageRef> pages, bool annotations) =>
+        new PdfiumAssembler(session.Sources).PreparePrint(pages, PrintAssembly.OptionsFor(session, annotations), null, CancellationToken.None);
+
+    private static PageRecording Record(SandboxedPrint print, int page, int width, int height, bool annotations) =>
+        print.RecordPage(page, new PrintTarget(width, height, 0, 0, width, height, 0, 0, width, height, 0), annotations)!;
 
     private static (int Width, int Height) PixelSize(SizeD size) =>
         ((int)Math.Round(size.Width * Dpi / 72), (int)Math.Round(size.Height * Dpi / 72));
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public void Vector_output_keeps_text_as_paths_and_is_far_smaller_than_a_raster_page()
     {
-        using var sources = new PdfiumSources();
+        var sources = new PdfiumSources();
         var s = sources.Add(PdfiumDocument.Open(PdfiumSourcesTests.CreateTextPdf("Vektor", pages: 1)), "v.pdf", null);
-        using var temp = PrintAssembly.Create(new PdfiumAssembler(sources), sources.PagesOf(s.Id), new AssembleOptions(), _temp, null, CancellationToken.None);
-        using var doc = PdfiumPrintDocument.Open(temp.Path);
+        using var session = new DocumentSession(sources, s);
+        using var print = Prepare(session, session.Model.Pages, annotations: true);
 
         // 300 dpi like a typical laser printer.
         var width = (int)Math.Round(595 * 300 / 72.0);
         var height = (int)Math.Round(842 * 300 / 72.0);
-        var emf = PrintTestHelpers.RenderViaEmf(doc, 0, width, height, PrintRenderOptions.Annotations);
+        var recording = Record(print, 0, width, height, annotations: true);
+        var drawn = new PrintTestHelpers.CountingTarget();
+        recording.Play(drawn, CancellationToken.None);
         var rasterBytes = (long)width * height * 4;
-        output.WriteLine($"EMF {emf.EmfBytes / 1024} KB, raster page {rasterBytes / 1024 / 1024} MB, paths {emf.RecordCounts.GetValueOrDefault(PrintTestHelpers.EmrBeginPath)}, bitmaps {emf.RecordCounts.GetValueOrDefault(PrintTestHelpers.EmrStretchDiBits)}");
+        output.WriteLine($"recording {recording.Length / 1024} KB, raster page {rasterBytes / 1024 / 1024} MB, paths {drawn.Paths}, bitmaps {drawn.Bitmaps}");
 
-        Assert.True(emf.RecordCounts.GetValueOrDefault(PrintTestHelpers.EmrBeginPath) > 100, "glyphs are vector paths");
-        Assert.Equal(0, emf.RecordCounts.GetValueOrDefault(PrintTestHelpers.EmrStretchDiBits)); // nothing rasterized
-        Assert.True(emf.EmfBytes * 20L < rasterBytes, "vector spool data is far smaller than one raster page");
-        Assert.True(FormDisplayTestsDark(emf.Pixels) > 2000, "text is drawn");
+        Assert.True(drawn.Paths > 100, "glyphs are vector paths");
+        Assert.Equal(0, drawn.Bitmaps); // nothing rasterized
+        Assert.True(recording.Length * 20L < rasterBytes, "vector spool data is far smaller than one raster page");
+        Assert.True(FormDisplayTestsDark(PrintTestHelpers.Draw(recording, width, height)) > 2000, "text is drawn");
     }
 
     private static int FormDisplayTestsDark(byte[] bgra)
@@ -95,24 +92,17 @@ public sealed class PrintPathTests(ITestOutputHelper output) : IDisposable
         return dark;
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Black_text_stays_dark_under_the_highlighter_in_the_vector_and_the_raster_path()
     {
         var (session, line) = await CreateAnnotatedSessionAsync();
         using (session)
         {
-            using var temp = Assemble(session, new[] { session.Model[0] }, annotations: true);
-            using var doc = PdfiumPrintDocument.Open(temp.Path);
-            var (width, height) = PixelSize(doc.GetPageSize(0));
-            var emf = PrintTestHelpers.RenderViaEmf(doc, 0, width, height, PrintRenderOptions.Annotations);
-            byte[] raster;
-            using (var page = doc.LoadPage(0))
-            using (var band = page.RenderBand(width, height, 0, 0, height, PrintRenderOptions.Annotations, CancellationToken.None))
-            {
-                raster = band.Pixels[..(width * height * 4)];
-            }
-
-            foreach (var (name, pixels) in new[] { ("vector", emf.Pixels), ("raster", raster) })
+            using var print = Prepare(session, new[] { session.Model[0] }, annotations: true);
+            var (width, height) = PixelSize(session.PageSizes[0]);
+            var vector = PrintTestHelpers.Draw(Record(print, 0, width, height, annotations: true), width, height);
+            var raster = PrintTestHelpers.Band(print, 0, width, height, 0, 0, height, true, false);
+            foreach (var (name, pixels) in new[] { ("vector", vector), ("raster", raster) })
             {
                 var (marker, dark, total) = CountInside(pixels, width, line);
                 output.WriteLine($"{name}: {marker} marker pixels, {dark} dark pixels of {total} in the highlighted line");
@@ -149,12 +139,11 @@ public sealed class PrintPathTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// The preview (live pipeline: tile render path, multiplied highlights, vector ink and text boxes, form values through
-    /// the form environment) against the print PDF as PDFium renders it for printing (<c>FPDF_PRINTING</c>, the
-    /// written annotations, the flattened fields). Both are anti-aliased bitmaps, so the tolerance is tight. The GDI
-    /// printer path of the same file is compared end to end through the spooler in <c>PrintJobTests</c>.
+    /// The preview (live pipeline: tile render path, multiplied highlights, vector ink and text boxes, form values through the form environment)
+    /// against what the worker prints: its bands (both are anti-aliased, so the tolerance is tight) and its recordings, which GDI draws
+    /// without anti-aliasing. End to end through the spooler: <c>PrintJobTests</c>.
     /// </summary>
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Preview_from_the_live_pipeline_matches_the_print_pdf()
     {
         PdfiumGlyphOutlines.Get(); // text box outlines (the views load them in the background)
@@ -162,23 +151,20 @@ public sealed class PrintPathTests(ITestOutputHelper output) : IDisposable
         using (session)
         {
             var pages = new[] { session.Model[0], session.Model[1] }; // text page with annotations, form page with a value
-            using var temp = Assemble(session, pages, annotations: true);
-            using var doc = PdfiumPrintDocument.Open(temp.Path);
+            using var print = Prepare(session, pages, annotations: true);
             for (var i = 0; i < pages.Length; i++)
             {
-                var (width, height) = PixelSize(doc.GetPageSize(i));
-                byte[] printed;
-                using (var printPage = doc.LoadPage(i))
-                using (var band = printPage.RenderBand(width, height, 0, 0, height, PrintRenderOptions.Annotations, CancellationToken.None))
-                {
-                    printed = band.Pixels[..(width * height * 4)];
-                }
-
+                var (width, height) = PixelSize(session.PageSizes[i]);
+                var printed = PrintTestHelpers.Band(print, i, width, height, 0, 0, height, true, false);
                 var preview = RenderPreview(session, pages[i], width, height, annotations: true);
                 var (max, mean) = PrintTestHelpers.CompareBlocks(preview, printed, width, height, 8);
                 output.WriteLine($"page {i + 1}: block difference max {max:F1}, mean {mean:F2} (0..255)");
                 Assert.True(mean < 0.5, $"page {i + 1}: mean block difference {mean:F2}");
                 Assert.True(max < 40, $"page {i + 1}: largest block difference {max:F1} (a missing or shifted element is far above 60)");
+                var drawn = PrintTestHelpers.Draw(Record(print, i, width, height, annotations: true), width, height);
+                (max, mean) = PrintTestHelpers.CompareBlocks(preview, drawn, width, height, 8);
+                output.WriteLine($"page {i + 1} as vectors: block difference max {max:F1}, mean {mean:F2}");
+                Assert.True(mean < 1.0 && max < 70, $"page {i + 1} as vectors: mean {mean:F2}, max {max:F1}");
             }
         }
     }
@@ -192,7 +178,7 @@ public sealed class PrintPathTests(ITestOutputHelper output) : IDisposable
         return PrintTestHelpers.OnSta(() => PrintTestHelpers.PixelsOf(PrintPreviewRenderer.Compose(baseBitmap, pageAnnotations, page, unrotated, width, height)));
     }
 
-    [Fact]
+    [RequiresFact(TestRequirement.Sandbox)]
     public async Task Without_annotations_neither_preview_nor_print_shows_them()
     {
         PdfiumGlyphOutlines.Get();
@@ -200,10 +186,9 @@ public sealed class PrintPathTests(ITestOutputHelper output) : IDisposable
         using (session)
         {
             var page = session.Model[0];
-            using var temp = Assemble(session, new[] { page }, annotations: false);
-            using var doc = PdfiumPrintDocument.Open(temp.Path);
-            var (width, height) = PixelSize(doc.GetPageSize(0));
-            var printed = PrintTestHelpers.RenderViaEmf(doc, 0, width, height, PrintRenderOptions.None).Pixels;
+            using var print = Prepare(session, new[] { page }, annotations: false);
+            var (width, height) = PixelSize(session.PageSizes[0]);
+            var printed = PrintTestHelpers.Draw(Record(print, 0, width, height, annotations: false), width, height);
             var baseBitmap = PrintPreviewRenderer.RenderBase(session, page, width, height, annotations: false, CancellationToken.None);
             var unrotated = session.Sources.Get(page.SourceId).Document.GetPageSize(page.SourcePageIndex);
             var preview = PrintTestHelpers.OnSta(() => PrintTestHelpers.PixelsOf(PrintPreviewRenderer.Compose(baseBitmap, null, page, unrotated, width, height)));

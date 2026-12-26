@@ -144,7 +144,7 @@ internal static partial class PrintJobRunner
         document.Print();
         if (failure is not null)
         {
-            AppLog.Warning(LogCategory.Exception, $"print {job.Name}: aborted after {index} of {sides.Count} sides: {failure.GetType().Name}: {failure.Message}");
+            AppLog.Warning(LogCategory.General, $"print: aborted after {index} of {sides.Count} sides: {failure.GetType().Name}");
             ExceptionDispatchInfo.Throw(failure);
         }
 

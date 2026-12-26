@@ -21,23 +21,14 @@ internal static class SandboxedAssembly
     /// <summary>Called with the running worker before it gets any work (tests end or stop it).</summary>
     internal static Action<WorkerConnection>? StartedForTests { get; set; }
 
-    /// <param name="handlesForm">Whether the form of a source is written (its fields and values are handed over).</param>
-    /// <remarks>The other parameters are those of <see cref="PageAssembly.Run"/>.</remarks>
     /// <exception cref="WritingFailedException">The file could not be written.</exception>
-    public static void Run(
-        IReadOnlyList<PdfSource> sources, IReadOnlyList<PageRef> pages, IReadOnlyList<PageAnnotations?>? annotations, int? baseSource, bool flattenForms,
-        Func<int, bool> handlesForm, FormFieldValueStore values, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
+    public static void Run(AssemblyInput input, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var files = new List<SharedMemory>(sources.Count);
+        using var files = SharedFiles.Of(input);
         try
         {
-            foreach (var source in sources)
-            {
-                files.Add(source.Document.ShareFile());
-            }
-
-            var size = files.Sum(f => f.Length);
+            var size = files.Size;
             var output = new Output(target, new OutputGuard(OutputGuard.LimitFor(size)), progress);
             using var connection = WorkerConnection.Start(WorkerMemory.LimitForWriting(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, size));
             connection.OutputReceived = output.Take;
@@ -46,8 +37,7 @@ internal static class SandboxedAssembly
             {
                 // Ends it at once, wherever it is: also while a message to it is still on its way.
                 using var ending = cancellationToken.Register(connection.Dispose);
-                var (request, sets) = Describe(sources, pages, annotations, baseSource, flattenForms);
-                connection.Request(request, ReadNothing, cancellationToken, c => Prepare(c, sources, files, handlesForm, values, sets));
+                Send(connection, input, files, pages => pages, ReadNothing, cancellationToken);
                 output.Complete();
             }
             catch (Exception ex) when (ex is WorkerLostException or ObjectDisposedException && cancellationToken.IsCancellationRequested)
@@ -88,13 +78,14 @@ internal static class SandboxedAssembly
         {
             throw new WritingFailedException(WorkerFailure.OutOfMemory, ex); // shared memory for the app's own pages
         }
-        finally
-        {
-            foreach (var file in files)
-            {
-                file.Dispose();
-            }
-        }
+    }
+
+    /// <summary>Hands over the sources, form values and annotations, then what to do with them, and waits for the answer.</summary>
+    /// <param name="wrap">The request for these pages.</param>
+    public static T Send<T>(WorkerConnection connection, AssemblyInput input, SharedFiles files, Func<AssembleRequest, WorkerRequest> wrap, AnswerReader<T> read, CancellationToken cancellationToken)
+    {
+        var (request, sets) = Describe(input);
+        return connection.Request(wrap(request), read, cancellationToken, c => Prepare(c, input, files, sets));
     }
 
     private static bool ReadNothing(ReadOnlySpan<byte> payload)
@@ -104,9 +95,9 @@ internal static class SandboxedAssembly
     }
 
     /// <summary>The pages with the numbers the worker knows; annotations shared by several pages are sent once.</summary>
-    private static (AssembleRequest Request, List<PageAnnotations> Sets) Describe(
-        IReadOnlyList<PdfSource> sources, IReadOnlyList<PageRef> pages, IReadOnlyList<PageAnnotations?>? annotations, int? baseSource, bool flattenForms)
+    private static (AssembleRequest Request, List<PageAnnotations> Sets) Describe(AssemblyInput input)
     {
+        var (sources, pages, annotations) = (input.Sources, input.Pages, input.Annotations);
         var numbers = new Dictionary<int, int>();
         for (var i = 0; i < sources.Count; i++)
         {
@@ -129,21 +120,21 @@ internal static class SandboxedAssembly
             described[i] = new AssemblyPage(numbers[pages[i].SourceId], pages[i].SourcePageIndex, pages[i].Rotation, set);
         }
 
-        return (new AssembleRequest(described, baseSource is { } id ? numbers[id] : AssembleRequest.NewDocument, flattenForms), sets);
+        return (new AssembleRequest(described, input.BaseSource is { } id ? numbers[id] : AssembleRequest.NewDocument, input.FlattenForms), sets);
     }
 
     /// <summary>What the worker needs first; each message is sent before the next one is made. The password forms live only that long.</summary>
-    private static IEnumerable<WorkerRequest> Prepare(
-        WorkerConnection connection, IReadOnlyList<PdfSource> sources, List<SharedMemory> files, Func<int, bool> handlesForm, FormFieldValueStore values, List<PageAnnotations> sets)
+    private static IEnumerable<WorkerRequest> Prepare(WorkerConnection connection, AssemblyInput input, SharedFiles files, List<PageAnnotations> sets)
     {
+        var sources = input.Sources;
         for (var i = 0; i < sources.Count; i++)
         {
             var (id, document) = (sources[i].Id, sources[i].Document);
-            var widgets = handlesForm(id) ? document.FormWidgets ?? throw new InvalidOperationException("Die Formularfelder des Dokuments sind noch nicht gelesen.") : null;
+            var widgets = input.HandlesForm(id) ? document.FormWidgets ?? throw new InvalidOperationException("Die Formularfelder des Dokuments sind noch nicht gelesen.") : null;
             var passwords = string.IsNullOrEmpty(document.OpenPassword) ? Array.Empty<byte[]>() : PasswordRules.OpenEncodings(document.OpenPassword);
             try
             {
-                yield return new AddSourceRequest(Grant(connection, files[i]), files[i].Length, passwords, document.FormKind, widgets, widgets is null ? Array.Empty<(string, FormValue)>() : values.EditedOf(id).ToList());
+                yield return new AddSourceRequest(Grant(connection, files[i]), files[i].Length, passwords, document.FormKind, widgets, widgets is null ? Array.Empty<(string, FormValue)>() : input.Values.EditedOf(id).ToList());
             }
             finally
             {
@@ -154,6 +145,51 @@ internal static class SandboxedAssembly
         foreach (var set in sets)
         {
             yield return new AddAnnotationsRequest(set.Items);
+        }
+    }
+
+    /// <summary>The bytes of all sources, kept while a worker is given them.</summary>
+    internal sealed class SharedFiles : IDisposable
+    {
+        private readonly List<SharedMemory> _files = new();
+
+        public SharedMemory this[int index] => _files[index];
+
+        public long Size => _files.Sum(f => f.Length);
+
+        /// <exception cref="WritingFailedException">No memory for the pages the app has made itself.</exception>
+        public static SharedFiles Of(AssemblyInput input)
+        {
+            var files = new SharedFiles();
+            try
+            {
+                foreach (var source in input.Sources)
+                {
+                    files._files.Add(source.Document.ShareFile());
+                }
+
+                return files;
+            }
+            catch (Exception ex)
+            {
+                files.Dispose();
+                if (ex is OutOfMemoryException)
+                {
+                    throw new WritingFailedException(WorkerFailure.OutOfMemory, ex);
+                }
+
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var file in _files)
+            {
+                file.Dispose();
+            }
+
+            _files.Clear();
         }
     }
 

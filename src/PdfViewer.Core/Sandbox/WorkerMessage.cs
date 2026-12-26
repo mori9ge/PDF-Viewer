@@ -20,6 +20,15 @@ public enum WorkerMessage : byte
     /// <summary>Puts pages of the sources together into a new file (a writing worker, decision 171).</summary>
     Assemble = 11,
 
+    /// <summary>Puts the pages of a print job together and keeps them (a print worker, decision 175).</summary>
+    PreparePrint = 12,
+
+    /// <summary>Draws one of them as vectors.</summary>
+    PrintPage = 13,
+
+    /// <summary>Renders some rows of one of them.</summary>
+    PrintBand = 14,
+
     // App to worker, without an answer.
     ReleasePages = 20,
     SetFormModel = 21,
@@ -45,7 +54,7 @@ public enum WorkerMessage : byte
     /// <summary>How far an assembly is; also the sign that the worker is alive.</summary>
     Progress = 44,
 
-    /// <summary>The next bytes of the assembled file (sent before the answer).</summary>
+    /// <summary>The next bytes of the assembled file or of a drawn page (sent before the answer).</summary>
     Output = 45,
 
     /// <summary>
@@ -78,6 +87,9 @@ public enum WorkerError : byte
 
     /// <summary>Assembling: PDFium could not write the file.</summary>
     NotWritten = 7,
+
+    /// <summary>Printing: the page draws something the app does not accept from a worker (decision 174).</summary>
+    NotPrintable = 8,
 }
 
 /// <summary>What the worker does first (lower first, decision 165): the tiles in view before everything else.</summary>

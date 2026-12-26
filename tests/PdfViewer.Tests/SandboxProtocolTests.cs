@@ -175,6 +175,7 @@ public sealed class SandboxProtocolTests
         ("page sizes", Payload(w => WorkerResponse.WritePageSizes(w, Enumerable.Repeat(new SizeD(595, 842), 5).ToArray())), p => WorkerResponse.ReadPageSizes(p, 5)),
         ("empty", Array.Empty<byte>(), p => { WorkerResponse.ReadEmpty(p); return null; }),
         ("progress", Payload(w => WorkerResponse.WriteProgress(w, 0.5)), p => WorkerResponse.ReadProgress(p)),
+        ("prepared pages", Payload(w => w.Number(5)), p => { WorkerResponse.ReadPreparedPages(p, 5); return null; }),
         ("flag", Payload(w => w.Flag(true)), p => WorkerResponse.ReadFlag(p)),
         ("text", Payload(w => WorkerResponse.WriteText(w, SampleText())), p => WorkerResponse.ReadText(p, 9)),
         ("links", Payload(w => WorkerResponse.WriteLinks(w, SampleLinks())), p => WorkerResponse.ReadLinks(p, 5)),

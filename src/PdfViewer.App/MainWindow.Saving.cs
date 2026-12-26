@@ -56,7 +56,7 @@ public partial class MainWindow
             Canvas.CommitPendingEdits(); // a value being typed belongs to what is saved
         }
 
-        if (!await MayWriteAsync(session, "Speichern", opensHere: false))
+        if (!await MayWriteAsync(session, "Speichern"))
         {
             return false;
         }

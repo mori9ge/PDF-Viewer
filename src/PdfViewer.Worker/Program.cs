@@ -16,25 +16,35 @@ internal static class Program
     // No error dialogs and no Windows Error Reporting: a report would contain parts of the document (decision 168).
     private const uint NoErrorDialogs = 0x0001 | 0x0002 | 0x8000;
 
+    /// <summary>Command line of a print worker (<see cref="WorkerLauncher.PrintOption"/>).</summary>
+    private const string PrintOption = WorkerLauncher.PrintOption;
+
     public static int Main(string[] args)
     {
         _ = SandboxNative.SetErrorMode(NoErrorDialogs);
-        if (args.Length != 2 || !long.TryParse(args[0], out _) || !long.TryParse(args[1], out _))
+        if (args is not [.. var options, var input, var output] || !long.TryParse(input, out _) || !long.TryParse(output, out _) || options is not ([] or [PrintOption]))
         {
             return WorkerExit.BadRequest;
         }
 
         try
         {
-            PdfiumLibrary.EnsureInitialized();
+            if (options.Length > 0)
+            {
+                PdfiumLibrary.InitializeWithoutGdiPlus();
+            }
+            else
+            {
+                PdfiumLibrary.EnsureInitialized();
+            }
         }
         catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
         {
             return WorkerExit.NoPdfium;
         }
 
-        using var requests = new AnonymousPipeClientStream(PipeDirection.In, args[0]);
-        using var answers = new AnonymousPipeClientStream(PipeDirection.Out, args[1]);
+        using var requests = new AnonymousPipeClientStream(PipeDirection.In, input);
+        using var answers = new AnonymousPipeClientStream(PipeDirection.Out, output);
         return new WorkerHost(requests, answers).Run();
     }
 }

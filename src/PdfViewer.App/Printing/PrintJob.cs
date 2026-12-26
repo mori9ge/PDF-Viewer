@@ -3,9 +3,10 @@ using System.IO;
 using PdfViewer.App.Viewing;
 using PdfViewer.Core;
 using PdfViewer.Core.Documents;
-using PdfViewer.Core.IO;
 using PdfViewer.Core.Printing;
+using PdfViewer.Core.Sandbox;
 using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
 using PdfViewer.Core.Diagnostics;
 
 namespace PdfViewer.App.Printing;
@@ -18,11 +19,11 @@ internal sealed record PrintProgress(string Text, double Fraction);
 /// <list type="number">
 /// <item><see cref="Create"/> (UI thread): a snapshot of the pages to print, their sizes and the annotations and form
 /// values (the immutable stores of this moment); the job name.</item>
-/// <item><see cref="Assemble"/> (background): the temporary print PDF of only these pages (decision 52), opened for
-/// printing. Only this step reads the document's sources; the caller keeps them unchanged meanwhile.</item>
-/// <item><see cref="BuildPlan"/> and <see cref="RenderSide"/> (print thread): the sides of the plan, each rendered into
-/// the printer DC as vectors or in raster bands, one page loaded at a time.</item>
-/// <item><see cref="Dispose"/>: closes the print PDF and deletes its folder, also after cancellation and errors.</item>
+/// <item><see cref="Assemble"/> (background): a print worker puts only these pages together and keeps them in its memory
+/// (decision 175). Only this step reads the document's sources; the caller keeps them unchanged meanwhile.</item>
+/// <item><see cref="BuildPlan"/> and <see cref="RenderSide"/> (print thread): the sides of the plan, each page drawn by
+/// the worker, checked and then put on the printer DC as vectors or in raster bands, one at a time.</item>
+/// <item><see cref="Dispose"/>: ends the worker, also after cancellation and errors. There is no print file on the disk.</item>
 /// </list>
 /// </summary>
 internal sealed class PrintJob : IDisposable
@@ -30,20 +31,15 @@ internal sealed class PrintJob : IDisposable
     /// <summary>Largest raster band in bytes (H4.4: memory stays bounded however large the page is).</summary>
     public const int MaxBandBytes = 8 * 1024 * 1024;
 
-    private readonly IPdfAssembler _assembler;
+    private readonly PdfiumAssembler _assembler;
     private readonly AssembleOptions _options;
-    private readonly AppTempFolder? _temp;
-    private readonly bool _encrypt;
-    private PrintTempFile? _file;
-    private PdfiumPrintDocument? _document;
+    private SandboxedPrint? _print;
     private int _disposed;
 
-    private PrintJob(IPdfAssembler assembler, AssembleOptions options, AppTempFolder? temp, bool encrypt, PrintJobSettings settings, PrinterCapabilities capabilities, IReadOnlyList<PageRef> pages, IReadOnlyList<SizeD> pageSizes, string name)
+    private PrintJob(PdfiumAssembler assembler, AssembleOptions options, PrintJobSettings settings, PrinterCapabilities capabilities, IReadOnlyList<PageRef> pages, IReadOnlyList<SizeD> pageSizes, string name)
     {
         _assembler = assembler;
         _options = options;
-        _temp = temp;
-        _encrypt = encrypt;
         Settings = settings;
         Capabilities = capabilities;
         Pages = pages;
@@ -64,20 +60,10 @@ internal sealed class PrintJob : IDisposable
     /// <summary>Name in the Windows print queue.</summary>
     public string Name { get; }
 
-    /// <summary>The temporary print PDF (null before <see cref="Assemble"/> and after <see cref="Dispose"/>).</summary>
-    public string? TempPath => _file?.Path;
-
-    /// <summary>The one-time password of an encrypted print PDF (tests only; never logged).</summary>
-    internal string? TempPassword => _file?.Password;
-
-    /// <summary>Folder of the print PDF; stays set after <see cref="Dispose"/> (tests check that it is gone).</summary>
-    public string? TempFolder { get; private set; }
-
     public PrintPlan? Plan { get; private set; }
 
     /// <summary>Snapshot of what to print (UI thread). Throws <see cref="InvalidOperationException"/> with a German message for an invalid range.</summary>
-    /// <param name="temp">Temp folder (null: the application's).</param>
-    public static PrintJob Create(DocumentSession session, PrintJobSettings settings, PrinterCapabilities capabilities, int currentPage, IReadOnlyList<int> selectedPages, AppTempFolder? temp = null)
+    public static PrintJob Create(DocumentSession session, PrintJobSettings settings, PrinterCapabilities capabilities, int currentPage, IReadOnlyList<int> selectedPages)
     {
         var pages = session.Model.Pages;
         var selection = settings.Selection.Resolve(pages.Count, currentPage, selectedPages);
@@ -88,21 +74,15 @@ internal sealed class PrintJob : IDisposable
 
         var sizes = selection.PageIndices.Select(i => session.PageSizes[i]).ToList();
         var name = PrintJobName.Format(Path.GetFileName(session.FilePath), selection.PageNumbers, pages.Count);
-        // Protected sources: the print PDF in the temp folder is encrypted (decision 115).
-        return new PrintJob(new PdfiumAssembler(session.Sources), PrintAssembly.OptionsFor(session, settings.Annotations), temp, session.Protection.IsProtected, settings, capabilities, selection.ToPageRefs(pages), sizes, name);
+        return new PrintJob(new PdfiumAssembler(session.Sources), PrintAssembly.OptionsFor(session, settings.Annotations), settings, capabilities, selection.ToPageRefs(pages), sizes, name);
     }
 
-    /// <summary>Background: assembles and opens the print PDF.</summary>
+    /// <summary>Background: starts the print worker, which puts the pages together. <paramref name="cancellationToken"/> ends it at any time until <see cref="Dispose"/>.</summary>
+    /// <exception cref="PrintingFailedException">The worker could not do it.</exception>
     public void Assemble(IProgress<double>? progress, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed != 0, this);
-        _file = PrintAssembly.Create(_assembler, Pages, _options, _temp, _encrypt, progress, cancellationToken);
-        TempFolder = _file.Folder;
-        _document = PdfiumPrintDocument.Open(_file.Path, _file.Password);
-        if (_document.PageCount != Pages.Count)
-        {
-            throw new IOException($"Die Druckdatei hat {_document.PageCount} statt {Pages.Count} Seiten.");
-        }
+        _print = _assembler.PreparePrint(Pages, _options, progress, cancellationToken);
     }
 
     /// <summary>Builds the sides with the sheets the printer reports for portrait and landscape.</summary>
@@ -115,7 +95,7 @@ internal sealed class PrintJob : IDisposable
     /// </summary>
     public void RenderSide(PrintSide side, IntPtr hdc, CancellationToken cancellationToken)
     {
-        var document = _document ?? throw new InvalidOperationException("Die Druckdatei ist nicht zusammengesetzt.");
+        var print = _print ?? throw new InvalidOperationException("Die Seiten sind noch nicht zusammengesetzt.");
         if (side.IsBlank)
         {
             return;
@@ -129,26 +109,37 @@ internal sealed class PrintJob : IDisposable
             side = PrintPlanner.PlaceSide(side.Pages.Select(p => p.Position).ToList(), PageSizes, side.Landscape, actual, Settings.PlanOptions(Capabilities));
         }
 
-        var options = (Settings.Annotations ? PrintRenderOptions.Annotations : PrintRenderOptions.None)
-            | (Settings.Color || !Capabilities.SupportsColor ? PrintRenderOptions.None : PrintRenderOptions.Grayscale);
+        var grayscale = !Settings.Color && Capabilities.SupportsColor;
         foreach (var printed in side.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var placement = printed.Placement;
             var (x, y, w, h) = geometry.ToDevice(placement.Bounds);
             var (cx, cy, cw, ch) = geometry.ToDevice(placement.Clip);
-            using var page = document.LoadPage(printed.Position);
+            var turns = ((placement.QuarterTurns % 4) + 4) % 4;
+
+            // Drawn and checked completely before anything of it reaches the printer. Null: as a picture, chosen by the user or because the
+            // page cannot be drawn with the pens of Windows.
+            var recording = Settings.AsImage
+                ? null
+                : print.RecordPage(printed.Position, new PrintTarget(geometry.Width, geometry.Height, x, y, w, h, cx, cy, cw, ch, turns), Settings.Annotations);
+            if (recording is null && !Settings.AsImage)
+            {
+                AppLog.Info(LogCategory.General, "print: a page is not drawable as vectors, rendered instead");
+            }
+
+            using var player = new RecordingPlayer(hdc); // disposed after RestoreDC: nothing it created is selected any more
             var saved = GdiNative.SaveDC(hdc);
             try
             {
                 _ = GdiNative.IntersectClipRect(hdc, cx, cy, cx + cw, cy + ch);
-                if (Settings.AsImage)
+                if (recording is null)
                 {
-                    RenderBands(page, hdc, (x, y, w, h), placement, geometry, options, cancellationToken);
+                    RenderBands(print, printed.Position, hdc, (x, y, w, h), placement, turns, geometry, grayscale, cancellationToken);
                 }
                 else
                 {
-                    page.RenderToDevice(hdc, x, y, w, h, placement.QuarterTurns, options);
+                    recording.Play(player, cancellationToken);
                 }
             }
             finally
@@ -167,7 +158,7 @@ internal sealed class PrintJob : IDisposable
     /// "Als Bild drucken": the page at the chosen resolution (at most the printer's) in horizontal bands of at most
     /// <see cref="MaxBandBytes"/>, each sent and released before the next one is rendered.
     /// </summary>
-    private void RenderBands(PdfiumPrintDocument.PrintPage page, IntPtr hdc, (int X, int Y, int W, int H) target, PagePlacement placement, DeviceGeometry geometry, PrintRenderOptions options, CancellationToken cancellationToken)
+    private void RenderBands(SandboxedPrint print, int page, IntPtr hdc, (int X, int Y, int W, int H) target, PagePlacement placement, int turns, DeviceGeometry geometry, bool grayscale, CancellationToken cancellationToken)
     {
         var dpi = Math.Min(PrintQuality.Normalize(Settings.QualityDpi), geometry.DpiX);
         var pixelWidth = Math.Max(1, (int)Math.Round(placement.Bounds.Width / 72 * dpi));
@@ -177,10 +168,11 @@ internal sealed class PrintJob : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var rows = Math.Min(bandHeight, pixelHeight - top);
-            using var band = page.RenderBand(pixelWidth, pixelHeight, placement.QuarterTurns, top, rows, options, cancellationToken);
             var y0 = target.Y + (int)((long)top * target.H / pixelHeight);
             var y1 = target.Y + (int)((long)(top + rows) * target.H / pixelHeight);
-            GdiNative.DrawBand(hdc, target.X, y0, target.W, Math.Max(1, y1 - y0), band.Pixels, pixelWidth, rows);
+            print.RenderBand(
+                page, pixelWidth, pixelHeight, turns, top, rows, Settings.Annotations, grayscale,
+                pixels => GdiNative.DrawBand(hdc, target.X, y0, target.W, Math.Max(1, y1 - y0), pixels, pixelWidth, rows));
         }
     }
 
@@ -195,7 +187,7 @@ internal sealed class PrintJob : IDisposable
             || Math.Abs(planned.Imageable.Height - actual.Imageable.Height) > tolerance;
     }
 
-    /// <summary>Closes the print PDF and deletes its folder (idempotent, any thread).</summary>
+    /// <summary>Ends the worker with the pages (idempotent, any thread).</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
@@ -203,9 +195,7 @@ internal sealed class PrintJob : IDisposable
             return;
         }
 
-        _document?.Dispose();
-        _document = null;
-        _file?.Dispose();
-        _file = null;
+        _print?.Dispose();
+        _print = null;
     }
 }

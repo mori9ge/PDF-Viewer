@@ -8,7 +8,7 @@ namespace PdfViewer.App;
 
 /// <summary>
 /// A document whose PDF worker is gone (decision 168): the view shows why, with "Neu laden". Other tabs go on, nothing the user
-/// changed is lost. Before such a document is printed the user is asked, because printing still opens its pages in this process.
+/// changed is lost. Saving, extracting and printing need no question then: each runs in a worker of its own (decisions 171, 176).
 /// </summary>
 public partial class MainWindow
 {
@@ -94,10 +94,9 @@ public partial class MainWindow
 
     /// <summary>
     /// Whether the document can be written now for <paramref name="what"/> (save, extract, print). Refuses while its form fields are
-    /// unknown, because they would be lost. Writing itself runs in a worker of its own (decision 171) and needs no question; what
-    /// <paramref name="opensHere"/> (printing, until its rendering moves to a worker as well) asks if the document has ended a worker before.
+    /// unknown, because they would be lost.
     /// </summary>
-    private async Task<bool> MayWriteAsync(DocumentSession session, string what, bool opensHere)
+    private async Task<bool> MayWriteAsync(DocumentSession session, string what)
     {
         if (!session.HasLostWorker && session.Unavailable is null)
         {
@@ -105,19 +104,12 @@ public partial class MainWindow
         }
 
         await session.WhenFormModelsLoadedAsync();
-        if (session.IsFormMissing)
-        {
-            ShowWarning(what, "Die Formularfelder des Dokuments konnten noch nicht gelesen werden und gingen sonst verloren.\n\nBitte zuerst „Neu laden“ wählen.");
-            return false;
-        }
-
-        if (!opensHere || Confirm($"{what} trotzdem versuchen?", "Dieses Dokument hat den abgeschotteten Leseprozess schon einmal beendet. Zum Drucken öffnet es das Programm selbst: Stürzt es dabei ab, gehen ungespeicherte Änderungen in allen Tabs verloren.\n\n"
-            + "Speichern Sie andere Dokumente am besten vorher.\n\nTrotzdem fortfahren?"))
+        if (!session.IsFormMissing)
         {
             return true;
         }
 
-        SetStatus($"{what} abgebrochen");
+        ShowWarning(what, "Die Formularfelder des Dokuments konnten noch nicht gelesen werden und gingen sonst verloren.\n\nBitte zuerst „Neu laden“ wählen.");
         return false;
     }
 

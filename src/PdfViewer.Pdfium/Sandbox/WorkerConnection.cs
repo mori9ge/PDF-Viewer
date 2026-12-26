@@ -75,26 +75,27 @@ internal sealed class WorkerConnection : IDisposable
     /// <summary>Starts a worker; returns once it runs with PDFium loaded.</summary>
     /// <exception cref="SandboxStartException">It could not be started with its restrictions.</exception>
     /// <param name="memoryLimit">See <see cref="WorkerLauncher.Start"/>.</param>
-    public static WorkerConnection Start(long? memoryLimit = null)
+    /// <param name="printing">See <see cref="WorkerLauncher.Start"/>.</param>
+    public static WorkerConnection Start(long? memoryLimit = null, bool printing = false)
     {
         var lessPrivileged = WorkerLauncher.IsLessPrivileged;
         try
         {
-            return Start(lessPrivileged, memoryLimit);
+            return Start(lessPrivileged, memoryLimit, printing);
         }
         catch (SandboxStartException ex) when (lessPrivileged && ex.Step == StepWorkerEnded && ex.Code is not (WorkerExit.NoPdfium or WorkerExit.BadRequest))
         {
             // This Windows does not run it as LPAC: the ordinary app container, also without network and files of the user
             // (decision 166). No document was involved yet, so no file can cause this.
-            var connection = Start(lessPrivileged: false, memoryLimit);
+            var connection = Start(lessPrivileged: false, memoryLimit, printing);
             WorkerLauncher.UseAppContainer();
             return connection;
         }
     }
 
-    private static WorkerConnection Start(bool lessPrivileged, long? memoryLimit)
+    private static WorkerConnection Start(bool lessPrivileged, long? memoryLimit, bool printing)
     {
-        var connection = new WorkerConnection(WorkerLauncher.Start(lessPrivileged, memoryLimit));
+        var connection = new WorkerConnection(WorkerLauncher.Start(lessPrivileged, memoryLimit, printing));
         try
         {
             connection._ready.Task.GetAwaiter().GetResult();

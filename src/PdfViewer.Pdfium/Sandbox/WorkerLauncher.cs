@@ -7,6 +7,9 @@ namespace PdfViewer.Pdfium.Sandbox;
 /// <summary>Starts <c>PdfViewer.Worker.exe</c> with all restrictions (decision 166).</summary>
 internal static class WorkerLauncher
 {
+    /// <summary>The only argument besides the pipes: this worker prints, PDFium does without GDI+ (decision 174).</summary>
+    public const string PrintOption = "print";
+
     private static int _lessPrivileged = 1;
 
     /// <summary>Folder with the worker's files: next to the app.</summary>
@@ -21,10 +24,11 @@ internal static class WorkerLauncher
     /// <exception cref="SandboxStartException">The worker could not be started; nothing runs without restrictions instead.</exception>
     /// <param name="lessPrivileged">As LPAC, else in the ordinary app container.</param>
     /// <param name="memoryLimit">Most private memory; null: the usual limit of a document (<see cref="WorkerMemory.LimitFor"/>).</param>
-    public static SandboxedProcess Start(bool lessPrivileged, long? memoryLimit = null)
+    /// <param name="printing">A worker for a print job.</param>
+    public static SandboxedProcess Start(bool lessPrivileged, long? memoryLimit = null, bool printing = false)
     {
         var folder = WorkerFiles.Prepare(ProgramFolder, AppContainer.Sid);
-        var info = new SandboxStartInfo(Path.Combine(folder, WorkerFiles.ExeName), string.Empty, memoryLimit ?? WorkerMemory.LimitFor(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes))
+        var info = new SandboxStartInfo(Path.Combine(folder, WorkerFiles.ExeName), printing ? PrintOption : string.Empty, memoryLimit ?? WorkerMemory.LimitFor(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes))
         {
             LessPrivileged = lessPrivileged,
             Environment = new Dictionary<string, string>

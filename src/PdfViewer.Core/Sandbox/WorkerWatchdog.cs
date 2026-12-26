@@ -19,6 +19,9 @@ public sealed class WorkerWatchdog
     /// <summary>Assembling: a single PDFium call (importing all pages of a source) reports nothing meanwhile. The user can cancel.</summary>
     public static readonly TimeSpan AssembleLimit = TimeSpan.FromSeconds(300);
 
+    /// <summary>Drawing a page for the printer, at its full resolution; it reports nothing meanwhile. The user can cancel.</summary>
+    public static readonly TimeSpan PrintLimit = TimeSpan.FromSeconds(180);
+
     /// <summary>A longer gap between two checks means the computer slept or the process was stopped: it does not count.</summary>
     public static readonly TimeSpan MaxCheckGap = TimeSpan.FromSeconds(5);
 
@@ -36,7 +39,8 @@ public sealed class WorkerWatchdog
     {
         WorkerMessage.Hello => StartLimit,
         WorkerMessage.Open or WorkerMessage.PageSizes => OpenLimit,
-        WorkerMessage.Assemble => AssembleLimit,
+        WorkerMessage.Assemble or WorkerMessage.PreparePrint => AssembleLimit,
+        WorkerMessage.PrintPage or WorkerMessage.PrintBand => PrintLimit,
         _ => RequestLimit,
     };
 
@@ -56,7 +60,7 @@ public sealed class WorkerWatchdog
         _lastProgress = now;
     }
 
-    /// <summary>A sign of life that is no answer: progress or a part of the assembled file.</summary>
+    /// <summary>A sign of life that is no answer: progress, or a part of a file or page.</summary>
     public void OnProgress(TimeSpan now) => _lastProgress = now;
 
     /// <summary>True if the worker is stuck. Call it regularly (about every second).</summary>

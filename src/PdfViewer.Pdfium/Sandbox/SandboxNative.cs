@@ -228,6 +228,25 @@ internal static partial class SandboxNative
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     public static partial IntPtr GetCurrentProcess();
 
+    [LibraryImport(Kernel32)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    public static partial IntPtr GetCurrentThread();
+
+    [LibraryImport(Kernel32, StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    public static partial IntPtr GetModuleHandleW(string name);
+
+    /// <summary>The thread has the rights of nobody until <see cref="RevertToSelf"/>.</summary>
+    [LibraryImport(AdvApi32)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ImpersonateAnonymousToken(IntPtr thread);
+
+    [LibraryImport(AdvApi32)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool RevertToSelf();
+
     [LibraryImport(User32, SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     public static unsafe partial IntPtr CreateDesktopW(char* name, IntPtr device, IntPtr mode, uint flags, uint access, SecurityAttributes* attributes);

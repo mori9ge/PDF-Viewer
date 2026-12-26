@@ -66,7 +66,9 @@ public sealed record AssembleRequest(IReadOnlyList<AssemblyPage> Pages, int Base
 
     public override WorkerMessage Kind => WorkerMessage.Assemble;
 
-    protected override void WriteBody(WireWriter writer)
+    protected override void WriteBody(WireWriter writer) => WritePages(writer);
+
+    internal void WritePages(WireWriter writer)
     {
         writer.Number(BaseSource).Flag(FlattenForms).Number(Pages.Count);
         writer.Reserve(checked(Pages.Count * 16));

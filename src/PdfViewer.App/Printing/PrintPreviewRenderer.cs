@@ -13,8 +13,8 @@ namespace PdfViewer.App.Printing;
 /// The print preview of one page (decision 53), built from the live pipeline: the page bitmap comes from the same
 /// render path as tiles and thumbnails (<see cref="DocumentSession.RenderPrintPreview"/>: PDFium, form values,
 /// multiplied highlights, but as the printer sees it), ink and text boxes are drawn on top as the same vector drawings
-/// the views use (<see cref="AnnotationVisuals"/>, <see cref="TextBoxVisuals"/>). The real print renders the temporary
-/// print PDF instead; an integration test compares both pixel by pixel.
+/// the views use (<see cref="AnnotationVisuals"/>, <see cref="TextBoxVisuals"/>). The real print comes
+/// from the print worker (decision 174); an integration test compares both pixel by pixel.
 /// </summary>
 internal static class PrintPreviewRenderer
 {
