@@ -58,7 +58,7 @@ public partial class MainWindow
         };
 
         TabBar.ActivateRequested += (_, tab) => _tabs.Activate(tab);
-        TabBar.CloseRequested += (_, tab) => _tabs.CloseAsync(tab).Forget("close tab");
+        TabBar.CloseRequested += (_, tab) => CloseTabs(() => _tabs.CloseAsync(tab), "close tab");
         TabBar.MoveRequested += (_, e) => _tabs.Move(e.Tab, e.Index);
         TabBar.FilesDropped += (_, e) => OnTabBarFilesDropped(e.Files, e.Index);
         TabBar.ContextMenuFor = CreateTabContextMenu;
@@ -226,11 +226,28 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- closing
 
+    /// <summary>The question about unsaved changes of one document; null: the dialog (the UI test answers it itself).</summary>
+    internal Func<string, UnsavedChangesChoice>? AskUnsaved { get; set; }
+
+    /// <summary>
+    /// Closes tabs. What is still being written (a comment, a text box, a form field) belongs to the document first: only then the
+    /// question about unsaved changes comes.
+    /// </summary>
+    private void CloseTabs(Func<Task> close, string label)
+    {
+        if (_session is not null)
+        {
+            Canvas.CommitPendingEdits();
+        }
+
+        close().Forget(label);
+    }
+
     private void CloseActiveTab()
     {
         if (_tabs.ActiveTab is { } tab)
         {
-            _tabs.CloseAsync(tab).Forget("close tab");
+            CloseTabs(() => _tabs.CloseAsync(tab), "close tab");
         }
     }
 
@@ -424,10 +441,10 @@ public partial class MainWindow
             return item;
         }
 
-        Entry("_Schließen", "Strg+W", true, () => _tabs.CloseAsync(tab).Forget("close tab"));
-        Entry("_Andere schließen", string.Empty, _tabs.Count > 1, () => _tabs.CloseOthersAsync(tab).Forget("close other tabs"));
-        Entry("Tabs _rechts schließen", string.Empty, index >= 0 && index < _tabs.Count - 1, () => _tabs.CloseRightOfAsync(tab).Forget("close tabs to the right"));
-        Entry("A_lle schließen", string.Empty, true, () => _tabs.CloseAllAsync().Forget("close all tabs"));
+        Entry("_Schließen", "Strg+W", true, () => CloseTabs(() => _tabs.CloseAsync(tab), "close tab"));
+        Entry("_Andere schließen", string.Empty, _tabs.Count > 1, () => CloseTabs(() => _tabs.CloseOthersAsync(tab), "close other tabs"));
+        Entry("Tabs _rechts schließen", string.Empty, index >= 0 && index < _tabs.Count - 1, () => CloseTabs(() => _tabs.CloseRightOfAsync(tab), "close tabs to the right"));
+        Entry("A_lle schließen", string.Empty, true, () => CloseTabs(() => _tabs.CloseAllAsync(), "close all tabs"));
         menu.Items.Add(new Separator());
         var hasFile = tab.Session?.HasFile ?? true;
         Entry("_Pfad kopieren", string.Empty, hasFile, () => CopyPath(tab.FilePath));

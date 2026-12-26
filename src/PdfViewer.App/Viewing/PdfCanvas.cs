@@ -191,11 +191,13 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
         session.TextSelection = Selection.Capture();
     }
 
-    /// <summary>Commits a form field being edited and a text box being written (before the document is left or saved).</summary>
+    /// <summary>Commits a form field being edited, a text box and a comment being written (before the document is left or saved).</summary>
     public void CommitPendingEdits()
     {
         CloseFormEditor(commit: true);
         CommitTextBoxEdit();
+        CommitComment();
+        CancelArea();
         CancelTextBoxGestures();
         CancelStroke();
     }
@@ -343,6 +345,7 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
 
             DrawPageTiles(pages, session, page, pageRect, grid, visible, CollectSearchHits(session, page, pageRect));
             DrawPageAnnotations(pages, textBoxes, overlays, session, page, pageRect);
+            DrawPageComments(textBoxes, overlays, session, page, pageRect);
             DrawPageOverlays(overlays, session, page, pageRect);
             DrawFormFocus(overlays, page, pageRect);
             DrawTextDebug(overlays, session, page, pageRect);
@@ -357,6 +360,11 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
         if (_textBoxEdit is not null || _textBoxCreate is not null || _textBoxDrag is not null)
         {
             RenderTextBoxOverlay(); // ... and so do the box being edited, drawn or dragged
+        }
+
+        if (OpenComment is not null)
+        {
+            OpenCommentMoved?.Invoke(this, EventArgs.Empty); // ... and the card of the open comment
         }
 
         DrawDebugOverlay(overlays, session, grid, first, last);
@@ -662,6 +670,8 @@ public sealed partial class PdfCanvas : FrameworkElement, IScrollInfo, Theme.ITh
         HideLinkTip();
         OnPagesChangedForForms();
         CommitTextBoxEdit();
+        CommitComment(); // it stands at a page of the old list
+        CancelArea();
         CancelTextBoxGestures();
         Selection.Clear();
         _selectionRects.Clear();

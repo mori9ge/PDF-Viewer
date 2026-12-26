@@ -86,6 +86,7 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(
             new[]
             {
+                (typeof(ForeignComment), "Antwort auf den ersten Kommentar", true), // at the bottom: a click on both opens the parent
                 (typeof(HighlightAnnotation), "Prüfen: § 5 Absatz 2\nZweite Zeile mit ÄÖÜ", false),
                 (typeof(ForeignComment), "Notiz mit ß", true),
                 (typeof(ForeignComment), "Unterstrichen: bitte belegen", true),
@@ -94,9 +95,9 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
                 (typeof(InkAnnotation), "Zeichnung mit Kommentar", false),
             },
             items.Select(a => (a.GetType(), a.Comment, a.IsReadOnly)));
-        var underline = Assert.IsType<ForeignComment>(items[2]);
+        var underline = Assert.IsType<ForeignComment>(items[3]);
         Assert.Equal((2, false), (underline.Quads.Count, underline.HasIcon));
-        Assert.True(Assert.IsType<ForeignComment>(items[1]).HasIcon);
+        Assert.True(Assert.IsType<ForeignComment>(items[2]).HasIcon);
 
         // The rotated page: the mark lies on its text, which stands upright beside the CropBox in page coordinates.
         var mark = Assert.IsType<HighlightAnnotation>(Assert.Single(session.Model.GetAnnotations(session.Model[1]).Items));
@@ -198,7 +199,7 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(new AnnotationColor(255, 0, 0), Find(session, 0, "Prüfen").Color);
     }
 
-    /// <summary>A deleted comment takes its pop-up window along. The reply of someone else stays, and is shown now that it stands alone.</summary>
+    /// <summary>A deleted comment takes its pop-up window along. The reply of someone else stays.</summary>
     [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_deleted_comment_goes_with_its_window_and_nothing_else()
     {
@@ -266,7 +267,7 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Show(again);
         Assert.Equal(Text, Find(again, 0, "Prüfen: § 5 Abs. 2, „").Comment);
         Assert.IsType<HighlightAnnotation>(Find(again, 0, "geändert §"));
-        Assert.Equal(7, again.Model.GetAnnotations(again.Model[0]).Comments.Count);
+        Assert.Equal(8, again.Model.GetAnnotations(again.Model[0]).Comments.Count);
     }
 
     /// <summary>A comment changes nothing on the paper: neither its text nor a sign is part of the page.</summary>

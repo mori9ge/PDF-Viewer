@@ -35,6 +35,7 @@ public partial class MainWindow
         Canvas.Selection.Changed += (_, _) => CommandManager.InvalidateRequerySuggested();
         PreviewKeyDown += OnAnnotationPreviewKeyDown;
         InitializePen();
+        InitializeComments();
         UpdateToolButtons();
     }
 
@@ -111,6 +112,7 @@ public partial class MainWindow
         var mode = Canvas.Tools.Mode;
         HighlighterButton.IsChecked = mode == ToolMode.Highlighter;
         HighlighterColorBar.Background = new SolidColorBrush(AnnotationVisuals.ToColor(Canvas.HighlightColor));
+        CommentButton.IsChecked = mode == ToolMode.Comment;
         UpdatePenButtons(mode);
     }
 

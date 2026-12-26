@@ -122,7 +122,7 @@ internal sealed class SessionFactory(MainWindow owner) : ITabSessionFactory<Docu
 /// <summary>The questions of closing tabs and windows as WPF dialogs owned by the window.</summary>
 internal sealed class TabDialogService(Window owner) : IDialogService
 {
-    public SaveChoice AskSaveChanges(ITabSession session) => Map(UnsavedChangesDialog.Ask(owner, session.DisplayName));
+    public SaveChoice AskSaveChanges(ITabSession session) => Map((owner as MainWindow)?.AskUnsaved?.Invoke(session.DisplayName) ?? UnsavedChangesDialog.Ask(owner, session.DisplayName));
 
     public SaveChoice AskSaveChanges(IReadOnlyList<ITabSession> sessions) =>
         Map(UnsavedChangesDialog.Ask(owner, sessions.Select(s => s.DisplayName).ToList()));

@@ -88,7 +88,7 @@ internal static class PdfiumAnnotations
                 {
                     remove.Add(positions[k]);
                 }
-                else if (!CanCarryComment(subtype) || IsReply(page, annot))
+                else if (!CanCarryComment(subtype))
                 {
                     continue;
                 }
@@ -100,7 +100,9 @@ internal static class PdfiumAnnotations
                 var (comment, cut) = subtype == SubtypeFreeText ? (string.Empty, false) : CommentText.FromFile(GetString(annot, "Contents"));
                 if (annotation is HighlightAnnotation or InkAnnotation or TextBoxAnnotation || (annotation is not null && !string.IsNullOrWhiteSpace(comment)))
                 {
-                    result.Add(annotation with { FileIndex = k, Comment = comment, IsReadOnly = cut || annotation is ForeignComment || (flags & FlagsLocked) != 0 });
+                    // Programs often put a reply exactly on its parent: below it, a click there opens the parent.
+                    result.Insert(annotation is ForeignComment && IsReply(page, annot) ? 0 : result.Count,
+                        annotation with { FileIndex = k, Comment = comment, IsReadOnly = cut || annotation is ForeignComment || (flags & FlagsLocked) != 0 });
                 }
             }
             finally
@@ -365,7 +367,7 @@ internal static class PdfiumAnnotations
     /// <summary>Markup annotations whose /Contents is a comment. FreeText shows its text itself.</summary>
     private static bool CanCarryComment(int subtype) => subtype is SubtypeText or (>= SubtypeLine and <= SubtypeInk) or SubtypeFileAttachment;
 
-    /// <summary>An answer to another annotation of the page: kept, but not shown (its parent is).</summary>
+    /// <summary>An answer to another annotation of the page.</summary>
     private static bool IsReply(FpdfPageT page, FpdfAnnotationT annot) => LinkedPosition(page, annot, "IRT") >= 0;
 
     /// <summary>Position on the page of the annotation another one refers to, or -1.</summary>

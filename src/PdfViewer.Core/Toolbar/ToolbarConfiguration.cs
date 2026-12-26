@@ -16,7 +16,7 @@ public enum ToolbarGroup
     /// <summary>Form fields (only for documents with form fields).</summary>
     Forms,
 
-    /// <summary>Pen, highlighter, eraser, text box.</summary>
+    /// <summary>Pen, highlighter, comment, eraser, text box.</summary>
     Tools,
     Search,
 }
@@ -109,6 +109,7 @@ public static class ToolbarConfiguration
             new ToolbarItem("PenMenuButton", "Stifteinstellungen", Hint: "Farbe, Strichstärke und Deckkraft"),
             new ToolbarItem("HighlighterButton", "Textmarker", "Strg+H", "Markiert die Textauswahl; ohne Auswahl Textmarker-Modus ein/aus (Esc beendet)"),
             new ToolbarItem("HighlighterMenuButton", "Textmarkerfarbe"),
+            new ToolbarItem("CommentButton", "Kommentar", "Strg+M", "Kommentiert die Textauswahl; ohne Auswahl einen Bereich aufziehen (Esc beendet)"),
             new ToolbarItem("EraserButton", "Radieren", Hint: "Klick oder Ziehen über einen Strich entfernt ihn ganz; Esc beendet"),
             new ToolbarItem("TextBoxButton", "Textfeld", Hint: "Rechteck aufziehen (Klick: Standardgröße) und Text eingeben; Esc bestätigt, erneut Esc beendet"),
         }),
