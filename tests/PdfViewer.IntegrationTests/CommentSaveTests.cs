@@ -1,0 +1,302 @@
+using System.IO;
+using PdfViewer.App.Documents;
+using PdfViewer.App.Tabs;
+using PdfViewer.App.Viewing;
+using PdfViewer.Core;
+using PdfViewer.Core.Annotations;
+using PdfViewer.Core.Documents;
+using PdfViewer.Core.Security;
+using PdfViewer.Pdfium;
+using PdfViewer.Pdfium.Sandbox;
+using Xunit.Abstractions;
+
+namespace PdfViewer.IntegrationTests;
+
+/// <summary>
+/// Comments in real files (decisions 181 to 183), read and written like the app does it, in workers: the text comes back character by
+/// character, and what other programs wrote (<c>comments.pdf</c> of the sample script) stays as it was, unless the user changes it.
+/// </summary>
+[Collection(SandboxTestGroup.Name)]
+public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
+{
+    private const string Text = "Prüfen: § 5 Abs. 2, „Zitat“ – 5 €\nZweite Zeile\n\n  eingerückt,\tTabulator 😀 Ж ";
+    private static readonly int[] First = { 0 };
+    private readonly string _folder = Directory.CreateTempSubdirectory("PdfViewer-comments-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private string Copy(string name = "a.pdf")
+    {
+        var path = Path.Combine(_folder, name);
+        File.Copy(SampleScript.Get(SampleScript.Comments), path, overwrite: true);
+        return path;
+    }
+
+    private static DocumentSession Open(string path, string? password = null) => SessionFactory.Create(path, password, TestConsent.NoQuestions()).Session!;
+
+    /// <summary>Reads the annotations of all pages, like showing them does.</summary>
+    private static void Show(DocumentSession session)
+    {
+        foreach (var page in session.Model.Pages)
+        {
+            session.Model.AnnotationSource!.GetImported(AnnotationStore.Key(page));
+        }
+    }
+
+    private async Task<IReadOnlyList<IReadOnlyList<AnnotationDump.Entry>>> SaveAsync(DocumentSession session, string name = "b.pdf")
+    {
+        await session.WhenFormModelsLoadedAsync();
+        var path = Path.Combine(_folder, name);
+        await DocumentSaver.SaveAsync(session, path, false, null, CancellationToken.None);
+        return AnnotationDump.Read(File.ReadAllBytes(path));
+    }
+
+    private static HighlightAnnotation NewComment(string text, RectD? rect = null) =>
+        new(AnnotationIds.Next(), AnnotationPalette.DefaultHighlight, new[] { Quad.FromRect(rect ?? new RectD(72, 600, 200, 14)) }) { Comment = text };
+
+    private static Annotation Find(DocumentSession session, int page, string comment) =>
+        session.Model.GetAnnotations(session.Model[page]).Items.Single(a => a.Comment.StartsWith(comment, StringComparison.Ordinal));
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task A_comment_comes_back_character_by_character()
+    {
+        using var session = Open(Copy());
+        Show(session);
+        session.Model.AddAnnotations(new[] { (session.Model[0], (Annotation)NewComment(Text)), (session.Model[1], NewComment("Nur ASCII")) });
+        var written = await SaveAsync(session);
+        Assert.Equal(Text.Replace('\n', '\r'), written[0][^1].Contents);
+        Assert.NotNull(written[0][^1].Dict["/AP"]); // viewers that make no appearance show the mark as well
+
+        // The session goes on with the saved file; another one opens it afresh.
+        Assert.Equal(Text, Find(session, 0, "Prüfen: § 5 Abs. 2, „").Comment);
+        using var again = Open(Path.Combine(_folder, "b.pdf"));
+        Show(again);
+        var read = Assert.IsType<HighlightAnnotation>(Find(again, 0, "Prüfen: § 5 Abs. 2, „"));
+        Assert.Equal((Text, false), (read.Comment, read.IsReadOnly));
+        Assert.Equal(72, read.Bounds.Left, 2);
+        Assert.Equal(600, read.Bounds.Top, 2);
+    }
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public void Comments_of_other_programs_are_read_with_what_can_be_done_with_them()
+    {
+        using var session = Open(Copy());
+        Show(session);
+        var items = session.Model.GetAnnotations(session.Model[0]).Items;
+        Assert.Equal(
+            new[]
+            {
+                (typeof(ForeignComment), "Antwort auf den ersten Kommentar", true), // at the bottom: a click on both opens the parent
+                (typeof(HighlightAnnotation), "Prüfen: § 5 Absatz 2\nZweite Zeile mit ÄÖÜ", false),
+                (typeof(ForeignComment), "Notiz mit ß", true),
+                (typeof(ForeignComment), "Unterstrichen: bitte belegen", true),
+                (typeof(ForeignComment), "Rechteck um die Abbildung", true),
+                (typeof(HighlightAnnotation), "Gesperrter Kommentar", true),
+                (typeof(InkAnnotation), "Zeichnung mit Kommentar", false),
+            },
+            items.Select(a => (a.GetType(), a.Comment, a.IsReadOnly)));
+        var underline = Assert.IsType<ForeignComment>(items[3]);
+        Assert.Equal((2, false), (underline.Quads.Count, underline.HasIcon));
+        Assert.True(Assert.IsType<ForeignComment>(items[2]).HasIcon);
+
+        // The rotated page: the mark lies on its text, which stands upright beside the CropBox in page coordinates.
+        var mark = Assert.IsType<HighlightAnnotation>(Assert.Single(session.Model.GetAnnotations(session.Model[1]).Items));
+        var text = session.Sources.GetPageText(session.Model[1], CancellationToken.None);
+        Assert.True(mark.Bounds.Inflate(2, 2).Contains(text.Lines[0].Bounds.Center), $"{mark.Bounds} {text.Lines[0].Bounds}");
+    }
+
+    /// <summary>The core of decision 183, for every way pages are written.</summary>
+    [RequiresTheory(TestRequirement.Sandbox)]
+    [InlineData("shown")]
+    [InlineData("own comment")]
+    [InlineData("rotated")]
+    [InlineData("moved")]
+    [InlineData("other file")]
+    [InlineData("twice")]
+    public async Task What_other_programs_wrote_stays_as_it_was(string how)
+    {
+        var original = AnnotationDump.Read(File.ReadAllBytes(Copy()));
+        using var session = Open(Path.Combine(_folder, "a.pdf"));
+        Show(session);
+        var model = session.Model;
+        var pageOf = new[] { 0, 1 };
+        switch (how)
+        {
+            case "own comment":
+                model.AddAnnotations(new[] { (model[0], (Annotation)NewComment(Text)), (model[1], NewComment(Text)) });
+                break;
+            case "rotated":
+                model.Rotate(new[] { 0, 1 }, 90);
+                break;
+            case "moved":
+                model.Move(new[] { 1 }, 0);
+                pageOf = new[] { 1, 0 };
+                break;
+            case "other file":
+                var other = session.Sources.Add(SandboxedDocument.TryOpen(WriteText(), null, TestConsent.NoQuestions()).Document!, "text.pdf", null);
+                model.Insert(session.Sources.PagesOf(other.Id).Take(1).ToList(), 1);
+                pageOf = new[] { 0, 2 };
+                break;
+            case "twice": // saved again from what was saved
+                await SaveAsync(session, "zwischen.pdf");
+                Show(session);
+                model.AddAnnotations(new[] { (model[0], (Annotation)NewComment("zweite Runde")) });
+                break;
+        }
+
+        var written = await SaveAsync(session);
+        for (var i = 0; i < pageOf.Length; i++)
+        {
+            var (before, after) = (original[i], written[pageOf[i]]);
+            if (how == "other file" && i == 0)
+            {
+                // Recombined pages are imported: the pop-up window (a position, no text) goes, because PDFium loses its parent.
+                Assert.DoesNotContain(after, e => e.Subtype == "Popup");
+                Assert.Equal(before.Where(e => e.Subtype != "Popup").Select(e => (e.Subtype, e.Contents, AnnotationDump.Text(e.Dict["/T"]))), after.Select(e => (e.Subtype, e.Contents, AnnotationDump.Text(e.Dict["/T"]))));
+                Assert.Equal("annotation 0", after[1].Text.Split('\n').Single(l => l.StartsWith("/IRT=", StringComparison.Ordinal))[5..]);
+                continue;
+            }
+
+            Assert.True(after.Count - before.Count is 0 or 1, $"{before.Count} -> {after.Count}");
+            for (var k = 0; k < before.Count; k++)
+            {
+                Assert.Equal(before[k].Text, after[k].Text);
+            }
+        }
+    }
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task A_changed_comment_of_another_program_changes_nothing_else()
+    {
+        var original = AnnotationDump.Read(File.ReadAllBytes(Copy()))[0];
+        using var session = Open(Path.Combine(_folder, "a.pdf"));
+        Show(session);
+        var mark = Find(session, 0, "Prüfen");
+        Assert.True(session.Model.ReplaceAnnotation(session.Model[0], mark with { Comment = "Erledigt: § 6\nDanke" }, "Kommentar geändert"));
+        var written = (await SaveAsync(session))[0];
+        Assert.Equal(original.Count, written.Count);
+        Assert.Equal(original.Skip(1).Select(e => e.Text), written.Skip(1).Select(e => e.Text));
+        Assert.Equal("Erledigt: § 6\rDanke", written[0].Contents);
+        var formatted = AnnotationDump.Text(written[0].Dict["/RC"]);
+        Assert.Contains("Erledigt: § 6", formatted, StringComparison.Ordinal);
+        Assert.DoesNotContain("Formatierter", formatted, StringComparison.Ordinal);
+        Assert.NotEqual(AnnotationDump.Text(original[0].Dict["/M"]), AnnotationDump.Text(written[0].Dict["/M"]));
+        Assert.Equal(Without(original[0]), Without(written[0]));
+
+        static IEnumerable<string> Without(AnnotationDump.Entry entry) =>
+            entry.Text.Split('\n').Where(l => l.Contains('=', StringComparison.Ordinal) && l.TrimStart('/').Split('=')[0] is not ("Contents" or "RC" or "M"));
+    }
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Another_color_keeps_the_comment_and_its_author()
+    {
+        using var session = Open(Copy());
+        Show(session);
+        session.Model.SetAnnotationColor(session.Model[0], Find(session, 0, "Prüfen").Id, new AnnotationColor(255, 0, 0));
+        var written = (await SaveAsync(session))[0][0];
+        Assert.Equal(("Prüfen: § 5 Absatz 2\rZweite Zeile mit ÄÖÜ", "Erika Beispiel"), (written.Contents, AnnotationDump.Text(written.Dict["/T"])));
+        Show(session);
+        Assert.Equal(new AnnotationColor(255, 0, 0), Find(session, 0, "Prüfen").Color);
+    }
+
+    /// <summary>A deleted comment takes its pop-up window along. The reply of someone else stays.</summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task A_deleted_comment_goes_with_its_window_and_nothing_else()
+    {
+        var original = AnnotationDump.Read(File.ReadAllBytes(Copy()))[0];
+        using var session = Open(Path.Combine(_folder, "a.pdf"));
+        Show(session);
+        session.Model.RemoveAnnotation(session.Model[0], Find(session, 0, "Prüfen").Id);
+        session.Model.RemoveAnnotation(session.Model[0], Find(session, 0, "Zeichnung").Id);
+        var written = (await SaveAsync(session))[0];
+        Assert.Equal(original.Where((_, i) => i is not (0 or 1 or 7)).Select(e => (e.Subtype, e.Contents)), written.Select(e => (e.Subtype, e.Contents)));
+        Show(session);
+        Assert.IsType<ForeignComment>(Find(session, 0, "Antwort"));
+    }
+
+    /// <summary>Copies of a page can share their annotations in the new file: each still has every one exactly once.</summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Copies_of_a_page_have_the_same_comments_once()
+    {
+        using var session = Open(Copy());
+        Show(session);
+        var model = session.Model;
+        model.AddAnnotations(new[] { (model[0], (Annotation)NewComment(Text)) });
+        model.RemoveAnnotation(model[0], Find(session, 0, "Zeichnung").Id);
+        model.ReplaceAnnotation(model[0], Find(session, 0, "Prüfen: § 5 Absatz") with { Comment = "geändert" }, "x");
+        model.Insert(new[] { model[0], model[0] with { Rotation = 90 } }, 2);
+        var written = await SaveAsync(session);
+        Assert.Equal(4, written.Count);
+        foreach (var page in new[] { 0, 2, 3 })
+        {
+            output.WriteLine($"{page}: {string.Join(", ", written[page].Select(e => e.Subtype))}");
+            Assert.Equal(11, written[page].Count); // 12, without the window and the drawing, with the new one
+            Assert.Single(written[page], e => e.Contents == Text.Replace('\n', '\r'));
+            Assert.Single(written[page], e => e.Contents == "geändert");
+            Assert.DoesNotContain(written[page], e => e.Subtype == "Ink");
+        }
+    }
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Extracted_pages_take_their_comments_along()
+    {
+        using var session = Open(Copy());
+        Show(session);
+        session.Model.AddAnnotations(new[] { (session.Model[1], (Annotation)NewComment(Text)) });
+        session.Model.Delete(First);
+        var page = Assert.Single(await SaveAsync(session));
+        Assert.Equal(new[] { "Kommentar auf der gedrehten Seite", Text.Replace('\n', '\r') }, page.Select(e => e.Contents));
+    }
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Comments_in_a_protected_file()
+    {
+        var path = Path.Combine(_folder, "geschuetzt.pdf");
+        File.WriteAllBytes(path, PasswordOpenTests.Encrypt(File.ReadAllBytes(SampleScript.Get(SampleScript.Comments)), PasswordOpenTests.Method.Aes256, "öffnen", "besitzer"));
+        using (var session = Open(path, "besitzer"))
+        {
+            await session.WhenFormModelsLoadedAsync();
+            Show(session);
+            session.Model.AddAnnotations(new[] { (session.Model[0], (Annotation)NewComment(Text)) });
+            session.Model.ReplaceAnnotation(session.Model[0], Find(session, 0, "Prüfen: § 5 Absatz") with { Comment = "geändert §" }, "x");
+            await DocumentSaver.SaveAsync(session, path, false, null, CancellationToken.None, OutputSecurity.For(ProtectionVerdict.SaveProtected, session.ProtectionPassword));
+        }
+
+        Assert.Equal(PdfOpenError.PasswordRequired, PdfiumDocument.TryOpen(path).Error?.Error);
+        using var again = Open(path, "besitzer");
+        Show(again);
+        Assert.Equal(Text, Find(again, 0, "Prüfen: § 5 Abs. 2, „").Comment);
+        Assert.IsType<HighlightAnnotation>(Find(again, 0, "geändert §"));
+        Assert.Equal(8, again.Model.GetAnnotations(again.Model[0]).Comments.Count);
+    }
+
+    /// <summary>A comment changes nothing on the paper: neither its text nor a sign is part of the page.</summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public void A_comment_is_not_printed()
+    {
+        using var session = Open(Path.Combine(WriteText()));
+        var plain = Print(session, NewComment(string.Empty));
+        session.Model.Undo();
+        Assert.True(plain.AsSpan().SequenceEqual(Print(session, NewComment(Text))), "the comment is visible on the paper");
+        session.Model.Undo();
+        Assert.False(plain.AsSpan().SequenceEqual(Print(session, null)), "the mark is missing on the paper");
+
+        static byte[] Print(DocumentSession session, Annotation? annotation)
+        {
+            if (annotation is not null)
+            {
+                session.Model.AddAnnotations(new[] { (session.Model[0], annotation) });
+            }
+
+            using var print = new PdfiumAssembler(session.Sources).PreparePrint(session.Model.Pages.Take(1).ToList(), session.ExportOptions(flattenForms: true), null, CancellationToken.None);
+            return PrintTestHelpers.Band(print, 0, 595, 842, 0, 0, 842, annotations: true, grayscale: false);
+        }
+    }
+
+    private string WriteText()
+    {
+        var path = Path.Combine(_folder, "text.pdf");
+        File.WriteAllBytes(path, PdfiumSourcesTests.CreateTextPdf("Haupt", pages: 2));
+        return path;
+    }
+}

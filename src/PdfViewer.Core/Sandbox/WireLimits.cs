@@ -9,7 +9,7 @@ namespace PdfViewer.Core.Sandbox;
 public static class WireLimits
 {
     /// <summary>Both sides must have the same version; another one is an incomplete installation.</summary>
-    public const int ProtocolVersion = 3;
+    public const int ProtocolVersion = 4;
 
     public const int MaxPayload = 256 * 1024 * 1024;
 

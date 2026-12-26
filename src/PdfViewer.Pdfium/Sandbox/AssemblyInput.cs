@@ -13,5 +13,5 @@ namespace PdfViewer.Pdfium.Sandbox;
 /// <param name="HandlesForm">Whether the form of a source is written: its fields and values are handed over.</param>
 /// <param name="Values">The edited values.</param>
 internal sealed record AssemblyInput(
-    IReadOnlyList<PdfSource> Sources, IReadOnlyList<PageRef> Pages, IReadOnlyList<PageAnnotations?>? Annotations, int? BaseSource, bool FlattenForms,
+    IReadOnlyList<PdfSource> Sources, IReadOnlyList<PageRef> Pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? Annotations, int? BaseSource, bool FlattenForms,
     Func<int, bool> HandlesForm, FormFieldValueStore Values);

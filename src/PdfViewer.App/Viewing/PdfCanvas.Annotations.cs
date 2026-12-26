@@ -28,7 +28,7 @@ public sealed partial class PdfCanvas
     private StrokeRecorder? _stroke;
     private int _strokePage = -1;
     private bool _erasing;
-    private (PageRef Page, long Id)? _pressAnnotation;
+    private (int DisplayPage, PageRef Page, Annotation Annotation)? _pressAnnotation;
 
     /// <summary>Exclusive tool mode (toolbar, Esc).</summary>
     public ToolModeState Tools { get; } = CreateTools();
@@ -99,6 +99,9 @@ public sealed partial class PdfCanvas
 
         CancelStroke();
         AttachTextBoxes();
+        CancelComment(); // CaptureState has committed it for the document it belongs to
+        CancelArea();
+        _commentSearch?.Cancel();
         SetSelectedAnnotation(null);
     }
 
@@ -116,6 +119,11 @@ public sealed partial class PdfCanvas
             SetSelectedAnnotation(null);
         }
 
+        if (_session is { } current)
+        {
+            RefreshOpenComment(current);
+        }
+
         InvalidateVisual();
         ScheduleUpdate();
     }
@@ -123,6 +131,8 @@ public sealed partial class PdfCanvas
     private void OnToolModeChanged()
     {
         CancelStroke();
+        CancelArea();
+        CommitComment();
         CommitTextBoxEdit();
         CancelTextBoxGestures();
         _erasing = false;
@@ -202,7 +212,7 @@ public sealed partial class PdfCanvas
     // ---------------------------------------------------------------- hit testing
 
     /// <summary>The topmost annotation under a view point (optionally only ink), with its page.</summary>
-    private (PageRef Page, Annotation Annotation)? HitAnnotation(Point viewPoint, bool inkOnly = false)
+    private (int DisplayPage, PageRef Page, Annotation Annotation)? HitAnnotation(Point viewPoint, bool inkOnly = false)
     {
         if (_session is not { } session || PageCount == 0)
         {
@@ -217,9 +227,20 @@ public sealed partial class PdfCanvas
         }
 
         var pageRef = session.PageAt(page);
+        if (!inkOnly && HitCommentSign(session, page, viewPoint) is { } signed)
+        {
+            return (page, AnnotationStore.Key(pageRef), signed);
+        }
+
         var hit = session.Model.GetAnnotations(pageRef).HitTest(_layout.ToPagePoint(page, layoutPoint), AnnotationHitTolerance / _layout.Scale, inkOnly ? a => a is InkAnnotation : a => a is not TextBoxAnnotation);
-        return hit is null ? null : (AnnotationStore.Key(pageRef), hit);
+
+        // A rectangle of another program around a link must not cover it; its comment opens beside the link and by its sign.
+        return hit is null || (hit is ForeignComment && HitLink(viewPoint) is not null) ? null : (page, AnnotationStore.Key(pageRef), hit);
     }
+
+    /// <summary>The pointer is on the sign of a comment (which counts more than the text below).</summary>
+    private bool IsOnCommentSign(Point viewPoint) =>
+        _session is { } session && PageCount > 0 && _layout.HitTestPage(ViewToLayout(viewPoint)) is >= 0 and var page && HitCommentSign(session, page, viewPoint) is not null;
 
     private void SetSelectedAnnotation((PageRef Page, long Id)? selection)
     {
@@ -241,6 +262,13 @@ public sealed partial class PdfCanvas
             return false;
         }
 
+        if (session.Model.GetAnnotations(selected.Page).Find(selected.Id) is { IsReadOnly: true })
+        {
+            StatusMessage?.Invoke(this, "Diese Anmerkung ist schreibgeschützt oder stammt aus einem anderen Programm und bleibt erhalten");
+            return true;
+        }
+
+        CancelComment();
         SetSelectedAnnotation(null);
         return session.Model.RemoveAnnotation(selected.Page, selected.Id);
     }
@@ -254,9 +282,22 @@ public sealed partial class PdfCanvas
     /// </summary>
     public async Task<int> HighlightSelectionAsync(AnnotationColor color)
     {
+        var items = await MarksOfSelectionAsync(color);
+        if (items.Count > 0 && _session is { } session)
+        {
+            session.Model.AddAnnotations(items);
+            Selection.Clear();
+        }
+
+        return items.Count;
+    }
+
+    /// <summary>One highlight per page of the selection, not added yet; empty if there is none or the document changed meanwhile.</summary>
+    private async Task<IReadOnlyList<(PageRef Page, Annotation Annotation)>> MarksOfSelectionAsync(AnnotationColor color)
+    {
         if (AnnotationsLocked || _session is not { } session || Selection.Range is not { } range || Selection.IsEmpty)
         {
-            return 0;
+            return Array.Empty<(PageRef, Annotation)>();
         }
 
         var pages = session.Model.Pages;
@@ -277,14 +318,7 @@ public sealed partial class PdfCanvas
         }
 
         // The document or the page list may have changed while texts were loading.
-        if (_session != session || !ReferenceEquals(session.Model.Pages, pages) || items.Count == 0)
-        {
-            return 0;
-        }
-
-        session.Model.AddAnnotations(items);
-        Selection.Clear();
-        return items.Count;
+        return _session == session && ReferenceEquals(session.Model.Pages, pages) ? items : Array.Empty<(PageRef, Annotation)>();
     }
 
     // ---------------------------------------------------------------- pointer: tools
@@ -302,6 +336,8 @@ public sealed partial class PdfCanvas
         {
             return false;
         }
+
+        CommitComment(); // a click beside the card closes it; one on a comment opens that one below
 
         // While a text box is edited, a press inside it moves the caret; outside it confirms the editing (in the text box
         // mode that is all the click does).
@@ -335,6 +371,9 @@ public sealed partial class PdfCanvas
                 _erasing = true;
                 EraseAt(p);
                 return true;
+            case ToolMode.Comment:
+                BeginArea(p);
+                return true;
             case ToolMode.Select:
                 // Form fields first (decision 45), then text boxes, then highlights and strokes, then text.
                 if (FormPress(p))
@@ -351,13 +390,13 @@ public sealed partial class PdfCanvas
                 if (HitAnnotation(p) is { } hit)
                 {
                     // On text a drag still selects text; the click (no selection) selects the annotation on release.
-                    if (!TryHitText(p, TextHoverTolerance, out _, out _, out _))
+                    if (IsOnCommentSign(p) || !TryHitText(p, TextHoverTolerance, out _, out _, out _))
                     {
-                        SetSelectedAnnotation((hit.Page, hit.Annotation.Id));
+                        SelectAndShow(hit.DisplayPage, hit.Page, hit.Annotation);
                         return true;
                     }
 
-                    _pressAnnotation = (hit.Page, hit.Annotation.Id);
+                    _pressAnnotation = hit;
                 }
                 else
                 {
@@ -394,7 +433,7 @@ public sealed partial class PdfCanvas
             return true;
         }
 
-        return false;
+        return MoveArea(p);
     }
 
     /// <summary>Left button released; true if a tool consumed it.</summary>
@@ -418,13 +457,18 @@ public sealed partial class PdfCanvas
             return true;
         }
 
+        if (FinishArea(p))
+        {
+            return true;
+        }
+
         if (Tools.Mode == ToolMode.Highlighter && !Selection.IsEmpty)
         {
             HighlightSelectionAsync(HighlightColor).Forget("highlight selection");
         }
         else if (_pressAnnotation is { } pressed && Selection.IsEmpty)
         {
-            SetSelectedAnnotation(pressed);
+            SelectAndShow(pressed.DisplayPage, pressed.Page, pressed.Annotation);
         }
         else
         {
@@ -521,9 +565,10 @@ public sealed partial class PdfCanvas
     {
         ToolMode.Pen => Cursors.Pen,
         ToolMode.Eraser => AnnotationVisuals.EraserCursor,
+        ToolMode.Comment => Cursors.Cross,
         ToolMode.Select when FormCursorAt(p) is { } formCursor => formCursor,
         ToolMode.Select or ToolMode.TextBox when TextBoxCursorAt(p) is { } boxCursor => boxCursor,
-        ToolMode.Select when HitAnnotation(p) is not null && !TryHitText(p, TextHoverTolerance, out _, out _, out _) => Cursors.Hand,
+        ToolMode.Select when HitAnnotation(p) is not null && (IsOnCommentSign(p) || !TryHitText(p, TextHoverTolerance, out _, out _, out _)) => Cursors.Hand,
         _ => null,
     };
 
@@ -537,7 +582,7 @@ public sealed partial class PdfCanvas
             case Key.Delete when SelectedAnnotation is not null:
                 return DeleteSelectedAnnotation();
             case Key.Enter:
-                return HandleTextBoxKey(Key.Enter);
+                return HandleTextBoxKey(Key.Enter) || OpenSelectedComment();
             case Key.Escape when _textBoxCreate is not null || _textBoxDrag is not null:
                 CancelTextBoxGestures();
                 InvalidateVisual();
@@ -545,8 +590,14 @@ public sealed partial class PdfCanvas
             case Key.Escape when _stroke is not null:
                 CancelStroke();
                 return true;
+            case Key.Escape when _commentArea is not null:
+                CancelArea();
+                return true;
             case Key.Escape when Tools.Mode != ToolMode.Select:
                 return Tools.Escape();
+            case Key.Escape when OpenComment is not null:
+                CancelComment();
+                return true;
             case Key.Escape when SelectedAnnotation is not null:
                 SetSelectedAnnotation(null);
                 return true;
@@ -560,8 +611,8 @@ public sealed partial class PdfCanvas
     /// <summary>
     /// Builds the context menu for the right-click position. A right click never changes the text selection:
     /// <list type="bullet">
-    /// <item>On an existing text selection: color swatches (highlight immediately), then copy.</item>
-    /// <item>On an annotation (no selection): remove, change color.</item>
+    /// <item>On an existing text selection: color swatches (highlight immediately), comment, then copy.</item>
+    /// <item>On an annotation (no selection): comment, remove, change color; a read-only one only shows its comment.</item>
     /// <item>On a link that may be opened (select mode, J4.3): open (with the confirmation), copy the checked address.</item>
     /// <item>Otherwise the normal menu (copy, select all, character table).</item>
     /// </list>
@@ -574,6 +625,7 @@ public sealed partial class PdfCanvas
             return;
         }
 
+        CommitComment();
         var point = new Point(e.CursorLeft, e.CursorTop);
         menu.Items.Clear();
         if (!Selection.IsEmpty && !AnnotationsLocked)
@@ -586,6 +638,7 @@ public sealed partial class PdfCanvas
                 HighlightColorChosen?.Invoke(this, color);
                 HighlightSelectionAsync(color).Forget("highlight selection");
             }));
+            menu.Items.Add(CommentItem("Kommentar hinzufügen …", () => CommentAsync().Forget("comment")));
             menu.Items.Add(new Separator());
             AddDefaultItems(menu);
             return;
@@ -600,8 +653,25 @@ public sealed partial class PdfCanvas
         {
             HideLinkTip();
             SetSelectedAnnotation((hit.Page, hit.Annotation.Id));
+            var canComment = CommentPolicy.CanEdit(hit.Annotation);
+            if (canComment || hit.Annotation.HasComment)
+            {
+                menu.Items.Add(CommentItem(!hit.Annotation.HasComment ? "Kommentar hinzufügen …" : canComment ? "Kommentar bearbeiten …" : "Kommentar anzeigen", () => OpenSelectedComment()));
+            }
+
+            if (hit.Annotation.IsReadOnly)
+            {
+                menu.Items.Add(new Separator());
+                AddDefaultItems(menu);
+                return;
+            }
+
             var isHighlight = hit.Annotation is HighlightAnnotation;
-            var remove = new MenuItem { Header = isHighlight ? "Markierung entfernen" : "Strich entfernen", InputGestureText = "Entf" };
+            var remove = new MenuItem
+            {
+                Header = (isHighlight ? "Markierung" : "Strich") + (hit.Annotation.HasComment ? " und Kommentar entfernen" : " entfernen"),
+                InputGestureText = "Entf",
+            };
             remove.Click += (_, _) => session.Model.RemoveAnnotation(hit.Page, hit.Annotation.Id);
             menu.Items.Add(remove);
             menu.Items.Add(new MenuItem { Header = "Farbe ändern", IsEnabled = false });
@@ -618,7 +688,20 @@ public sealed partial class PdfCanvas
             return;
         }
 
+        if (!AnnotationsLocked)
+        {
+            menu.Items.Add(CommentItem("Bereich kommentieren …", () => CommentAsync().Forget("comment")));
+            menu.Items.Add(new Separator());
+        }
+
         AddDefaultItems(menu);
+    }
+
+    private static MenuItem CommentItem(string header, Action click)
+    {
+        var item = new MenuItem { Header = header, InputGestureText = "Strg+M" };
+        item.Click += (_, _) => click();
+        return item;
     }
 
     /// <summary>Raised when a highlight color was picked in the context menu (the toolbar remembers it).</summary>

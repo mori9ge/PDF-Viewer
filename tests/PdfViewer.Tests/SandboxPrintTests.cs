@@ -84,7 +84,7 @@ public sealed class SandboxPrintTests
             Assert.Equal(-1, WireLimits.FromWorker(kind));
         }
 
-        Assert.Equal(3, WireLimits.ProtocolVersion);
+        Assert.Equal(4, WireLimits.ProtocolVersion);
     }
 
     [Fact]

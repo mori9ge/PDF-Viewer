@@ -1,0 +1,321 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using PdfViewer.App.Theme;
+using PdfViewer.Core;
+using PdfViewer.Core.Annotations;
+using PdfViewer.Core.Theming;
+
+namespace PdfViewer.App.Diagnostics;
+
+/// <summary>
+/// Comments (decisions 181 to 184) with the real window: make, drop, read, change, delete, undo, save and open again; an area on a page
+/// without text; comments of another program; the card in the view at every zoom and rotation, in every theme.
+/// </summary>
+internal sealed partial class UiTest
+{
+    private static readonly int[] CommentCardPage = { 1 };
+    private const string CommentSample = "Prüfen: § 5 Absatz 2\nZweite Zeile mit ÄÖÜ und ß";
+
+    private async Task CommentScenarioAsync()
+    {
+        var problems = new List<string>();
+        void Check(bool ok, string what)
+        {
+            if (!ok)
+            {
+                problems.Add(what);
+            }
+        }
+
+        var folder = Path.GetDirectoryName(_firstPdf!)!;
+        var dir = Path.Combine(_outDir, "comments");
+        Directory.CreateDirectory(dir);
+        var copy = Path.Combine(dir, "kommentar.pdf");
+        File.Copy(Path.Combine(folder, "toc.pdf"), copy, overwrite: true);
+        var readSystem = ThemeService.ReadSystem;
+        _window.CloseSearchForTest();
+        try
+        {
+            await _window.OpenFileForTestAsync(copy);
+            Canvas.SetZoom(1.0);
+            await WaitIdleAsync();
+            await MakeAndChangeCommentsAsync(Check);
+            await CommentCardPlacesAsync(Check);
+            await SaveCommentsAsync(copy, Check);
+            await CommentAreaAsync(Path.Combine(folder, "notext.pdf"), Check);
+            await ForeignCommentsAsync(Path.Combine(folder, "comments.pdf"), Check);
+        }
+        finally
+        {
+            ThemeService.ReadSystem = readSystem;
+            SetAppearance(AppearanceMode.Light);
+        }
+
+        ReportReadable("comments");
+        Log(problems.Count == 0 ? "comments checks: ok" : "comments checks: FAILED " + string.Join("; ", problems));
+    }
+
+    private IReadOnlyList<Annotation> CommentsOn(int page) => Session.Model.GetAnnotations(Session.Model[page]).Comments;
+
+    private static void Press(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    /// <summary>A key as the card gets it.</summary>
+    private void CardKey(Key key) => _window.CommentInputForTest.RaiseEvent(
+        new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(_window)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+    private async Task CommentSelectionForTestAsync(int page, int line)
+    {
+        var text = await Session.Text.GetAsync(page);
+        await DragAsync(text, text.Lines[line], 0.0, text.Lines[line], 1.0);
+        await Canvas.CommentAsync();
+        await RenderFrameAsync();
+    }
+
+    /// <summary>Where the user would click to read a comment: its sign.</summary>
+    private Point SignOf(int page, Annotation comment)
+    {
+        var view = Canvas.PageViewRectForTest(page);
+        var sign = CommentGeometry.Sign(comment, Canvas.Layout.GetPageTransform(page) with { Origin = new PointD(view.X, view.Y) })!.Value;
+        return new Point(sign.Center.X, sign.Center.Y);
+    }
+
+    private async Task MakeAndChangeCommentsAsync(Action<bool, string> check)
+    {
+        var model = Session.Model;
+
+        // Nothing written, or canceled: nothing in the document.
+        await CommentSelectionForTestAsync(0, 1);
+        check(Canvas.OpenComment is { IsNew: true } && _window.CommentCardForTest is not null, "no card for a new comment");
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "1-neu", 1.0);
+        Press(_window.CommentDoneButtonForTest);
+        await CommentSelectionForTestAsync(0, 1);
+        _window.CommentInputForTest.Text = "verworfen";
+        CardKey(Key.Escape);
+        await CommentSelectionForTestAsync(0, 1);
+        _window.CommentInputForTest.Text = "verworfen";
+        Press(_window.CommentDeleteButtonForTest); // "Abbrechen"
+        await RenderFrameAsync();
+        check(model.GetAnnotations(model[0]).Count == 0 && !model.IsDirty && !model.CanUndo && _window.CommentCardForTest is null, "a canceled or empty comment left something");
+
+        // With text: one step.
+        await CommentSelectionForTestAsync(0, 1);
+        _window.CommentInputForTest.Text = CommentSample.Replace("\n", "\r\n", StringComparison.Ordinal);
+        Press(_window.CommentDoneButtonForTest);
+        await WaitIdleAsync();
+        check(CommentsOn(0).Count == 1 && CommentsOn(0)[0].Comment == CommentSample && model.UndoDescription == "Kommentar hinzugefügt", "the comment was not added");
+
+        // Read by click, changed, kept by a click beside it.
+        ClickForTest(SignOf(0, CommentsOn(0)[0]));
+        await RenderFrameAsync();
+        check(Canvas.OpenComment is { IsNew: false, CanEdit: true } && _window.CommentInputForTest.Text.ReplaceLineEndings("\n") == CommentSample, "a click on the sign does not show the comment");
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "2-lesen", 1.0, 1.5);
+        _window.CommentInputForTest.Text = "Geändert";
+        ClickForTest(new Point(5, 5));
+        await RenderFrameAsync();
+        check(CommentsOn(0)[0].Comment == "Geändert" && _window.CommentCardForTest is null, "a click beside the card does not keep the change");
+        model.Undo();
+        check(CommentsOn(0)[0].Comment == CommentSample, "undo does not bring back the old text");
+
+        // Undo while the card is open: it follows.
+        ClickForTest(SignOf(0, CommentsOn(0)[0]));
+        model.Redo();
+        await RenderFrameAsync();
+        check(_window.CommentInputForTest.Text == "Geändert", "the card does not follow redo");
+        model.Undo();
+        model.Undo();
+        await RenderFrameAsync();
+        check(_window.CommentCardForTest is null && CommentsOn(0).Count == 0 && !model.IsDirty, "the card of an undone comment stays");
+        model.Redo();
+
+        // Deleted with its mark, and back.
+        ClickForTest(SignOf(0, CommentsOn(0)[0]));
+        Press(_window.CommentDeleteButtonForTest);
+        check(model.GetAnnotations(model[0]).Count == 0 && model.UndoDescription == "Kommentar gelöscht", "delete leaves something");
+        model.Undo();
+        check(CommentsOn(0).Count == 1, "undo does not bring back a deleted comment");
+    }
+
+    /// <summary>The card is completely in the view beside its mark at every zoom and rotation, also at the edges of the page.</summary>
+    private async Task CommentCardPlacesAsync(Action<bool, string> check)
+    {
+        var model = Session.Model;
+        var marks = new[] { new RectD(2, 2, 60, 12), new RectD(530, 4, 60, 12), new RectD(4, 826, 60, 12), new RectD(530, 826, 60, 12), new RectD(20, 400, 550, 40) }
+            .Select((r, i) => (Annotation)new HighlightAnnotation(AnnotationIds.Next(), AnnotationPalette.DefaultHighlight, new[] { Quad.FromRect(r) }) { Comment = $"Stelle {i}" }).ToArray();
+        model.AddAnnotations(marks.Select(m => (model[1], m)).ToList());
+        var steps = 1;
+        var slowest = 0.0;
+        for (var turn = 0; turn < 4; turn++)
+        {
+            foreach (var zoom in new[] { 0.25, 1.0, 6.0 })
+            {
+                Canvas.SetZoom(zoom);
+                foreach (var mark in marks)
+                {
+                    Canvas.ScrollIntoViewForTest(1, mark.Bounds);
+                    await RenderFrameAsync();
+                    Session.Perf.ResetMaxFrame();
+                    ClickForTest(SignOf(1, mark));
+                    await RenderFrameAsync();
+                    slowest = Math.Max(slowest, Session.Perf.MaxFrameMilliseconds);
+                    var where = string.Create(CultureInfo.InvariantCulture, $"{turn * 90}°, {zoom:P0}, {mark.Comment}");
+                    check(Canvas.OpenComment?.Annotation.Id == mark.Id, $"not opened: {where}");
+                    check(_window.CommentCardForTest is { Left: >= 0, Top: >= 0, Height: > 100 } card && card.Right <= Canvas.ActualWidth && card.Bottom <= Canvas.ActualHeight, $"card outside: {where} {_window.CommentCardForTest}");
+                }
+
+                if (zoom >= 1)
+                {
+                    CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), string.Create(CultureInfo.InvariantCulture, $"3-karte-{turn * 90}-{zoom * 100:0}"), 1.0);
+                }
+            }
+
+            Canvas.CommitComment();
+            model.Rotate(CommentCardPage, 90);
+            steps++;
+            await RenderFrameAsync();
+        }
+
+        check(slowest < 16, string.Create(CultureInfo.InvariantCulture, $"slowest frame {slowest:F1} ms"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"comments: slowest frame with a card {slowest:F2} ms"));
+
+        // Scrolled away: a card that is only read closes, one being written stays in the view.
+        Canvas.SetZoom(1.0);
+        Canvas.ScrollIntoViewForTest(1, marks[0].Bounds);
+        await RenderFrameAsync();
+        ClickForTest(SignOf(1, marks[0]));
+        Canvas.GoToPage(4);
+        await RenderFrameAsync();
+        check(_window.CommentCardForTest is null, "the card stays after its place was scrolled away");
+        Canvas.ScrollIntoViewForTest(1, marks[0].Bounds);
+        await RenderFrameAsync();
+        ClickForTest(SignOf(1, marks[0]));
+        _window.CommentInputForTest.Text = "unfertig";
+        Canvas.GoToPage(4);
+        await RenderFrameAsync();
+        check(_window.CommentCardForTest is { Top: >= 0 } open && open.Bottom <= Canvas.ActualHeight, "an unfinished comment is out of view");
+        Canvas.CancelComment();
+        for (var i = 0; i < steps; i++)
+        {
+            model.Undo();
+        }
+
+        Canvas.GoToPage(0);
+        await WaitIdleAsync();
+    }
+
+    private async Task SaveCommentsAsync(string path, Action<bool, string> check)
+    {
+        // Saving finishes a comment that is still being written.
+        await CommentSelectionForTestAsync(0, 0);
+        _window.CommentInputForTest.Text = "noch offen §";
+        check(await _window.SaveAsync(saveAs: false), "not saved");
+        check(!Session.Model.IsDirty && _window.CommentCardForTest is null, "dirty after saving");
+        await _window.OpenFileForTestAsync(path);
+        await WaitIdleAsync();
+        check(CommentsOn(0).Select(c => c.Comment).Order(StringComparer.Ordinal).SequenceEqual(new[] { CommentSample, "noch offen §" }.Order(StringComparer.Ordinal)), "the comments did not come back from the file");
+        check(CommentsOn(1).Count == 0, "undone comments were saved");
+
+        // Closing the tab counts a comment still being written as a change.
+        await CommentSelectionForTestAsync(2, 0);
+        _window.CommentInputForTest.Text = "nicht verlieren";
+        var asked = new List<string>();
+        _window.AskUnsaved = name =>
+        {
+            asked.Add(name);
+            return UnsavedChangesChoice.Cancel;
+        };
+        MainWindow.CloseTabCommand.Execute(null, _window);
+        await RenderFrameAsync();
+        _window.AskUnsaved = null;
+        check(asked.Count == 1 && CommentsOn(2).Count == 1, "closing the tab drops an unfinished comment without a question");
+        Session.Model.Undo();
+    }
+
+    private async Task CommentAreaAsync(string path, Action<bool, string> check)
+    {
+        await _window.OpenFileForTestAsync(path);
+        Canvas.SetZoom(1.0);
+        await WaitIdleAsync();
+        var (from, to) = (Canvas.PageToViewPoint(0, new PointD(100, 120)), Canvas.PageToViewPoint(0, new PointD(300, 220)));
+
+        // Too small, then Esc in the middle, then a real one.
+        MainWindow.CommentCommand.Execute(null, _window);
+        check(Canvas.Tools.Mode == ToolMode.Comment, "no area mode without a selection");
+        Canvas.DrawStrokeForTest(new[] { from, new Point(from.X + 1, from.Y + 1) });
+        check(Canvas.OpenComment is null && Canvas.Tools.Mode == ToolMode.Comment, "a click makes a comment");
+        Canvas.DrawStrokeForTest(new[] { from, new Point(from.X + 60, from.Y + 30), to });
+        await RenderFrameAsync();
+        check(Canvas.OpenComment is { IsNew: true } && Canvas.Tools.Mode == ToolMode.Select, "no card for the area");
+        _window.CommentInputForTest.Text = "Abbildung prüfen";
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "4-bereich", 1.0);
+        Canvas.CommitComment();
+        await WaitIdleAsync();
+        var area = CommentsOn(0).SingleOrDefault();
+        check(area is HighlightAnnotation && Math.Abs(area.Bounds.Left - 100) < 1 && Math.Abs(area.Bounds.Bottom - 220) < 1, $"area at {area?.Bounds}");
+        Session.Model.Undo();
+        check(!Session.Model.IsDirty, "the area is more than one step");
+    }
+
+    private async Task ForeignCommentsAsync(string path, Action<bool, string> check)
+    {
+        await _window.OpenFileForTestAsync(path);
+        Canvas.SetZoom(1.0);
+        await WaitIdleAsync();
+
+        // By keyboard through the whole document and back to the first one.
+        var seen = new List<string>();
+        for (var i = 0; i < 9; i++)
+        {
+            check(await Canvas.GoToNextCommentAsync(), "no next comment");
+            await RenderFrameAsync();
+            seen.Add(Canvas.OpenComment?.Annotation.Comment.Split(' ', '\n')[0] ?? "-");
+        }
+
+        check(string.Join(",", seen) == "Notiz,Antwort,Prüfen:,Unterstrichen:,Rechteck,Zeichnung,Gesperrter,Kommentar,Notiz", "order: " + string.Join(",", seen));
+        check(_window.CommentInputForTest.IsReadOnly && !_window.CommentDeleteButtonForTest.IsVisible && !Canvas.OpenComment!.CanEdit, "a sticky note of another program can be changed");
+        Canvas.CommitComment();
+        check(!Canvas.DeleteSelectedAnnotation() || Session.Model.IsDirty == false, "a sticky note of another program was deleted");
+
+        // A link inside a commented rectangle still works; beside it a click opens the comment.
+        await Session.Links.GetAsync(Session.Model[0]);
+        check(Canvas.LinkAtForTest(Canvas.PageToViewPoint(0, new PointD(212, 317)))?.Target == "https://example.com/im-rechteck", "the rectangle covers its link");
+        ClickForTest(Canvas.PageToViewPoint(0, new PointD(160, 260)));
+        check(Canvas.OpenComment?.Annotation.Comment.StartsWith("Rechteck", StringComparison.Ordinal) == true, "a click into the rectangle does not open its comment");
+        Canvas.CommitComment();
+
+        foreach (var (name, prepare) in new (string, Action)[]
+                 {
+                     ("hell", () => SetAppearance(AppearanceMode.Light)),
+                     ("dunkel", () => SetAppearance(AppearanceMode.Dark)),
+                     ("kontrast", () =>
+                     {
+                         ThemeService.ReadSystem = () => (false, true);
+                         SetAppearance(AppearanceMode.System);
+                         ThemeService.Refresh();
+                     }),
+                 })
+        {
+            prepare();
+            foreach (var comment in new[] { "Prüfen:", "Unterstrichen:" })
+            {
+                ClickForTest(SignOf(0, CommentsOn(0).Single(c => c.Comment.StartsWith(comment, StringComparison.Ordinal))));
+                await WaitIdleAsync();
+                var file = $"5-{name}-{(comment[0] == 'P' ? "bearbeitbar" : "fremd")}";
+                if (name == "kontrast")
+                {
+                    CaptureWindow(Path.Combine("comments", file)); // the colors of this Windows without its contrast theme: nothing to measure
+                }
+                else
+                {
+                    CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), file, 1.0);
+                }
+            }
+
+            Canvas.CommitComment();
+        }
+
+        check(!Session.Model.IsDirty, "reading changed the document");
+    }
+}

@@ -10,7 +10,7 @@ using PDFiumCore;
 namespace PdfViewer.Pdfium;
 
 /// <summary>
-/// Reads and writes PDF Highlight and Ink annotations with PDFium's annotation API. All methods expect the caller to
+/// Reads and writes PDF Highlight, Ink and FreeText annotations and the comments on them with PDFium's annotation API. All methods expect the caller to
 /// hold <see cref="PdfiumLibrary.Sync"/> and a loaded page; every FPDF_ANNOTATION handle is closed in a finally block.
 /// <list type="bullet">
 /// <item>Coordinates: annotations of the viewer are in page coordinates (top-left origin, own /Rotate and CropBox
@@ -19,16 +19,32 @@ namespace PdfViewer.Pdfium;
 /// <item>/QuadPoints are written in the order viewers use (upper left, upper right, lower left, lower right per line);
 /// PDFium's appearance generator takes points 2 and 3 as opposite corners, which holds for this order.</item>
 /// <item>Appearance streams: PDFium generates them (Highlight with blend mode Multiply, Ink as round strokes) when it
-/// lists the page's annotations for rendering; <see cref="GenerateAppearances"/> triggers that once, so the saved
-/// file carries them and viewers that do not generate appearances show the annotations as well.</item>
+/// lists the page's annotations for rendering; <see cref="GenerateAppearances"/> triggers that once for those written here, so the
+/// saved file carries them and viewers that do not generate appearances show the annotations as well.</item>
 /// </list>
 /// </summary>
 internal static class PdfiumAnnotations
 {
+    private const int SubtypeText = 1;
     private const int SubtypeFreeText = 3;
+    private const int SubtypeLine = 4;
+    private const int SubtypePolyline = 8;
     private const int SubtypeHighlight = 9;
+    private const int SubtypeUnderline = 10;
+    private const int SubtypeCaret = 14;
     private const int SubtypeInk = 15;
+    private const int SubtypeFileAttachment = 17;
+    private const int SubtypeWidget = 20;
     private const int FlagPrint = 4;
+
+    private const int SubtypePopup = 16;
+    private const int FlagHidden = 2;
+
+    /// <summary>Hidden or NoView: not on the screen, so not in the viewer either. It stays in the file as it is.</summary>
+    private const int FlagsInvisible = 2 | 32;
+
+    /// <summary>ReadOnly, Locked or LockedContents.</summary>
+    private const int FlagsLocked = 64 | 128 | 512;
 
     /// <summary>
     /// Private key of text boxes written here: alignment and text rotation ("q=1 r=90"). PDFium has no function to set
@@ -39,7 +55,8 @@ internal static class PdfiumAnnotations
     /// <summary>
     /// Reads all Highlight, Ink and supported FreeText annotations of the page and removes them from it (the viewer
     /// draws and writes them from now on, so they are neither rendered twice nor saved twice). Other annotations stay
-    /// on the page, also FreeText with rich text or callouts (shown by PDFium, kept unchanged).
+    /// on the page, also FreeText with rich text or callouts (shown by PDFium, kept unchanged); of those with a comment
+    /// (sticky notes, underlined text, shapes, stamps) the text is read (<see cref="ForeignComment"/>, decision 182).
     /// </summary>
     /// <param name="userToPage">PDF user space to page coordinates.</param>
     /// <param name="pageRotation">The page's own /Rotate in degrees (text boxes store their rotation relative to user space).</param>
@@ -47,18 +64,20 @@ internal static class PdfiumAnnotations
     {
         var result = new List<Annotation>();
         var remove = new List<int>();
-        var count = fpdf_annot.FPDFPageGetAnnotCount(page);
-        for (var i = 0; i < count; i++)
+        var positions = Positions(page);
+        for (var k = 0; k < positions.Count; k++)
         {
-            var annot = fpdf_annot.FPDFPageGetAnnot(page, i);
-            if (annot is null || annot.__Instance == IntPtr.Zero)
-            {
-                continue;
-            }
-
+            var annot = fpdf_annot.FPDFPageGetAnnot(page, positions[k]);
             try
             {
-                Annotation? annotation = fpdf_annot.FPDFAnnotGetSubtype(annot) switch
+                var flags = fpdf_annot.FPDFAnnotGetFlags(annot);
+                if ((flags & FlagsInvisible) != 0)
+                {
+                    continue;
+                }
+
+                var subtype = fpdf_annot.FPDFAnnotGetSubtype(annot);
+                Annotation? annotation = subtype switch
                 {
                     SubtypeHighlight => ReadHighlight(annot, userToPage),
                     SubtypeInk => ReadInk(annot, userToPage),
@@ -67,8 +86,23 @@ internal static class PdfiumAnnotations
                 };
                 if (annotation is not null)
                 {
-                    result.Add(annotation);
-                    remove.Add(i);
+                    remove.Add(positions[k]);
+                }
+                else if (!CanCarryComment(subtype))
+                {
+                    continue;
+                }
+                else
+                {
+                    annotation = ReadForeignComment(annot, subtype, userToPage);
+                }
+
+                var (comment, cut) = subtype == SubtypeFreeText ? (string.Empty, false) : CommentText.FromFile(GetString(annot, "Contents"));
+                if (annotation is HighlightAnnotation or InkAnnotation or TextBoxAnnotation || (annotation is not null && !string.IsNullOrWhiteSpace(comment)))
+                {
+                    // Programs often put a reply exactly on its parent: below it, a click there opens the parent.
+                    result.Insert(annotation is ForeignComment && IsReply(page, annot) ? 0 : result.Count,
+                        annotation with { FileIndex = k, Comment = comment, IsReadOnly = cut || annotation is ForeignComment || (flags & FlagsLocked) != 0 });
                 }
             }
             finally
@@ -86,15 +120,15 @@ internal static class PdfiumAnnotations
     }
 
     /// <summary>
-    /// Removes the page's Highlight, Ink and supported FreeText annotations (the same ones <see cref="ReadAndRemove"/>
-    /// takes over) and writes <paramref name="annotations"/> instead.
+    /// Where the page's annotations stand, without form fields and pop-up windows: the position in this list is
+    /// <see cref="Annotation.FileIndex"/>. Those two do not count because they can be gone when the annotations are written (flattened
+    /// form, <see cref="DetachLostPopups"/>); an edit would then hit the wrong annotation.
     /// </summary>
-    /// <param name="pageToUser">Page coordinates to PDF user space.</param>
-    /// <param name="pageRotation">/Rotate of the page whose page coordinates the annotations use (the source page's own one).</param>
-    public static void Replace(FpdfPageT page, PageAnnotations annotations, Affine pageToUser, int pageRotation = 0)
+    private static List<int> Positions(FpdfPageT page)
     {
+        var result = new List<int>();
         var count = fpdf_annot.FPDFPageGetAnnotCount(page);
-        for (var i = count - 1; i >= 0; i--)
+        for (var i = 0; i < count; i++)
         {
             var annot = fpdf_annot.FPDFPageGetAnnot(page, i);
             if (annot is null || annot.__Instance == IntPtr.Zero)
@@ -102,24 +136,55 @@ internal static class PdfiumAnnotations
                 continue;
             }
 
-            bool managed;
-            try
+            if (fpdf_annot.FPDFAnnotGetSubtype(annot) is not (SubtypeWidget or SubtypePopup))
             {
-                var subtype = fpdf_annot.FPDFAnnotGetSubtype(annot);
-                managed = subtype is SubtypeHighlight or SubtypeInk || (subtype == SubtypeFreeText && IsSupportedFreeText(annot));
-            }
-            finally
-            {
-                fpdf_annot.FPDFPageCloseAnnot(annot);
+                result.Add(i);
             }
 
-            if (managed)
+            fpdf_annot.FPDFPageCloseAnnot(annot);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Changes the annotations of a page as the user has (decision 183). Whatever <paramref name="edits"/> do not mention is not touched.
+    /// </summary>
+    /// <param name="pageToUser">Page coordinates to PDF user space.</param>
+    /// <param name="pageRotation">/Rotate of the page whose page coordinates the annotations use (the source page's own one).</param>
+    public static void Apply(FpdfPageT page, IReadOnlyList<AnnotationEdit> edits, Affine pageToUser, int pageRotation = 0)
+    {
+        // All positions are those before the first change.
+        var positions = Positions(page);
+        var add = new List<Annotation>();
+        var remove = new SortedSet<int>();
+        var recolored = new List<int>();
+        foreach (var edit in edits)
+        {
+            var position = edit.FileIndex >= 0 && edit.FileIndex < positions.Count ? positions[edit.FileIndex] : -1;
+            switch (edit.Kind)
             {
-                fpdf_annot.FPDFPageRemoveAnnot(page, i);
+                case AnnotationEditKind.Remove when position >= 0:
+                    MarkForRemoval(page, position, remove);
+                    break;
+                case AnnotationEditKind.Update when position < 0 || !Update(page, position, edit):
+                case AnnotationEditKind.Add:
+                    add.Add(edit.Annotation!);
+                    break;
+                case AnnotationEditKind.Update when edit.NewColor:
+                    recolored.Add(position);
+                    break;
             }
         }
 
-        foreach (var annotation in annotations.Items)
+        foreach (var position in remove.Reverse())
+        {
+            fpdf_annot.FPDFPageRemoveAnnot(page, position);
+        }
+
+        var made = recolored.Select(p => p - remove.Count(r => r < p)).ToHashSet();
+        var before = fpdf_annot.FPDFPageGetAnnotCount(page);
+        foreach (var annotation in add)
         {
             switch (annotation)
             {
@@ -134,6 +199,200 @@ internal static class PdfiumAnnotations
                     break;
             }
         }
+
+        made.UnionWith(Enumerable.Range(before, fpdf_annot.FPDFPageGetAnnotCount(page) - before));
+        if (made.Count > 0)
+        {
+            GenerateAppearances(page, made);
+        }
+    }
+
+    /// <summary>
+    /// PDFium does not follow /Parent when it imports a page: in the new file a pop-up window would belong to whatever object has the
+    /// old number now, and other viewers would show that one's text. Such a window is taken off the page together with the reference to
+    /// it. It holds no text, only a position; viewers open one of their own.
+    /// </summary>
+    public static void DetachLostPopups(FpdfDocumentT document, int pageIndex)
+    {
+        lock (PdfiumLibrary.Sync)
+        {
+            var page = fpdfview.FPDF_LoadPage(document, pageIndex);
+            if (page is null || page.__Instance == IntPtr.Zero)
+            {
+                return;
+            }
+
+            try
+            {
+                var popups = new Dictionary<int, int>(); // position of each window and of what it says it belongs to
+                var count = fpdf_annot.FPDFPageGetAnnotCount(page);
+                for (var i = 0; i < count; i++)
+                {
+                    var annot = fpdf_annot.FPDFPageGetAnnot(page, i);
+                    if (annot is not null && annot.__Instance != IntPtr.Zero)
+                    {
+                        if (fpdf_annot.FPDFAnnotGetSubtype(annot) == SubtypePopup)
+                        {
+                            popups.Add(i, LinkedPosition(page, annot, "Parent"));
+                        }
+
+                        fpdf_annot.FPDFPageCloseAnnot(annot);
+                    }
+                }
+
+                // Copies of a page share the annotations themselves: the reference may be gone already.
+                foreach (var i in popups.Count == 0 ? Array.Empty<int>() : Positions(page).ToArray())
+                {
+                    var annot = fpdf_annot.FPDFPageGetAnnot(page, i);
+                    if (LinkedPosition(page, annot, "Popup") is >= 0 and var popup)
+                    {
+                        if (popups.GetValueOrDefault(popup, -1) == i)
+                        {
+                            popups.Remove(popup); // they belong together
+                        }
+                        else
+                        {
+                            SetString(annot, "Popup", string.Empty); // PDFium cannot remove a key
+                        }
+                    }
+
+                    fpdf_annot.FPDFPageCloseAnnot(annot);
+                }
+
+                foreach (var popup in popups.Keys.OrderDescending())
+                {
+                    fpdf_annot.FPDFPageRemoveAnnot(page, popup);
+                }
+            }
+            finally
+            {
+                fpdfview.FPDF_ClosePage(page);
+            }
+        }
+    }
+
+
+    /// <summary>The annotation and the pop-up window that belongs to it. Only kinds the viewer manages are ever removed.</summary>
+    private static void MarkForRemoval(FpdfPageT page, int position, SortedSet<int> remove)
+    {
+        var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
+        try
+        {
+            if (fpdf_annot.FPDFAnnotGetSubtype(annot) is not (SubtypeHighlight or SubtypeInk or SubtypeFreeText))
+            {
+                return;
+            }
+
+            remove.Add(position);
+            if (LinkedPosition(page, annot, "Popup") is >= 0 and var popup)
+            {
+                remove.Add(popup);
+            }
+        }
+        finally
+        {
+            fpdf_annot.FPDFPageCloseAnnot(annot);
+        }
+    }
+
+    /// <summary>New color or comment for an annotation of the file; false if it is not the one that was read.</summary>
+    private static bool Update(FpdfPageT page, int position, AnnotationEdit edit)
+    {
+        var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
+        try
+        {
+            var expected = edit.Annotation is InkAnnotation ? SubtypeInk : SubtypeHighlight;
+            if (fpdf_annot.FPDFAnnotGetSubtype(annot) != expected)
+            {
+                return false;
+            }
+
+            if (edit.NewColor)
+            {
+                // PDFium sets no color while there is an appearance; GenerateAppearances makes the new one.
+                _ = NativeMethods.FPDFAnnotSetAP(annot.__Instance, 0 /* normal */, IntPtr.Zero);
+                var c = edit.Annotation!.Color;
+                var opacity = edit.Annotation is InkAnnotation ink ? AnnotationPalette.ClampOpacity(ink.Opacity) : 1;
+                fpdf_annot.FPDFAnnotSetColor(annot, FPDFANNOT_COLORTYPE.FPDFANNOT_COLORTYPE_Color, c.R, c.G, c.B, (uint)Math.Round(opacity * 255));
+            }
+
+            if (edit.NewComment)
+            {
+                var comment = edit.Annotation!.Comment;
+                SetString(annot, "Contents", CommentText.ToFile(comment));
+                if (fpdf_annot.FPDFAnnotHasKey(annot, "RC") != 0)
+                {
+                    // The formatted version of the comment: other viewers prefer it, so the old text would stay there.
+                    SetString(annot, "RC", RichText(StyledText.Plain(comment, new TextStyle(TextBoxAnnotation.DefaultFontSize, TextBoxFont.Helvetica, default)), TextBoxAlignment.Left));
+                }
+            }
+
+            if (fpdf_annot.FPDFAnnotHasKey(annot, "M") != 0)
+            {
+                SetString(annot, "M", DateTime.UtcNow.ToString("'D:'yyyyMMddHHmmss'Z'", CultureInfo.InvariantCulture));
+            }
+
+            return true;
+        }
+        finally
+        {
+            fpdf_annot.FPDFPageCloseAnnot(annot);
+        }
+    }
+
+    /// <summary>Two pages of a new document have the same list of annotations: a change to one is a change to the other.</summary>
+    public static bool ShareList(FpdfDocumentT document, int pageA, int pageB)
+    {
+        lock (PdfiumLibrary.Sync)
+        {
+            var (a, b) = (fpdfview.FPDF_LoadPage(document, pageA), fpdfview.FPDF_LoadPage(document, pageB));
+            try
+            {
+                var before = fpdf_annot.FPDFPageGetAnnotCount(b);
+                fpdf_annot.FPDFPageCloseAnnot(Create(a, SubtypeHighlight));
+                var shared = fpdf_annot.FPDFPageGetAnnotCount(b) != before;
+                fpdf_annot.FPDFPageRemoveAnnot(a, fpdf_annot.FPDFPageGetAnnotCount(a) - 1);
+                return shared;
+            }
+            finally
+            {
+                fpdfview.FPDF_ClosePage(b);
+                fpdfview.FPDF_ClosePage(a);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- comments of other programs (decision 182)
+
+    /// <summary>Markup annotations whose /Contents is a comment. FreeText shows its text itself.</summary>
+    private static bool CanCarryComment(int subtype) => subtype is SubtypeText or (>= SubtypeLine and <= SubtypeInk) or SubtypeFileAttachment;
+
+    /// <summary>An answer to another annotation of the page.</summary>
+    private static bool IsReply(FpdfPageT page, FpdfAnnotationT annot) => LinkedPosition(page, annot, "IRT") >= 0;
+
+    /// <summary>Position on the page of the annotation another one refers to, or -1.</summary>
+    private static int LinkedPosition(FpdfPageT page, FpdfAnnotationT annot, string key)
+    {
+        var linked = fpdf_annot.FPDFAnnotGetLinkedAnnot(annot, key);
+        if (linked is null || linked.__Instance == IntPtr.Zero)
+        {
+            return -1;
+        }
+
+        try
+        {
+            return fpdf_annot.FPDFPageGetAnnotIndex(page, linked);
+        }
+        finally
+        {
+            fpdf_annot.FPDFPageCloseAnnot(linked);
+        }
+    }
+
+    private static ForeignComment? ReadForeignComment(FpdfAnnotationT annot, int subtype, Affine userToPage)
+    {
+        var quads = ReadQuads(annot, userToPage);
+        return quads.Count == 0 ? null : new ForeignComment(AnnotationIds.Next(), AnnotationPalette.DefaultHighlight, quads, subtype is SubtypeText or SubtypeCaret);
     }
 
     // ---------------------------------------------------------------- FreeText (text boxes, decision 44)
@@ -145,7 +404,7 @@ internal static class PdfiumAnnotations
     /// </summary>
     private static bool IsSupportedFreeText(FpdfAnnotationT annot)
     {
-        if (fpdf_annot.FPDFAnnotHasKey(annot, "CL") != 0)
+        if (fpdf_annot.FPDFAnnotHasKey(annot, "CL") != 0 || (fpdf_annot.FPDFAnnotGetFlags(annot) & FlagsLocked) != 0)
         {
             return false;
         }
@@ -413,8 +672,11 @@ internal static class PdfiumAnnotations
 
     private static StringBuilder Point(StringBuilder sb, PointD p) => sb.Append(F(p.X)).Append(' ').Append(F(p.Y)).Append(' ');
 
-    /// <summary>Lets PDFium create the missing appearance streams of the page's annotations (rendering into 1 x 1 px).</summary>
-    public static void GenerateAppearances(FpdfPageT page)
+    /// <summary>
+    /// Lets PDFium create the missing appearance streams of the annotations at <paramref name="made"/> (rendering into 1 x 1 px). It
+    /// would do so for all of the page; the others are hidden meanwhile, because a file of another program stays as it is.
+    /// </summary>
+    private static void GenerateAppearances(FpdfPageT page, HashSet<int> made)
     {
         var bitmap = fpdfview.FPDFBitmapCreate(1, 1, 0);
         if (bitmap is null || bitmap.__Instance == IntPtr.Zero)
@@ -422,12 +684,33 @@ internal static class PdfiumAnnotations
             return;
         }
 
+        var hidden = new List<(int Position, int Flags)>();
         try
         {
+            foreach (var position in Positions(page).Where(p => !made.Contains(p)))
+            {
+                var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
+                var flags = fpdf_annot.FPDFAnnotGetFlags(annot);
+                if (fpdf_annot.FPDFAnnotHasKey(annot, "AP") == 0 && (flags & FlagHidden) == 0 && CanCarryComment(fpdf_annot.FPDFAnnotGetSubtype(annot)))
+                {
+                    fpdf_annot.FPDFAnnotSetFlags(annot, flags | FlagHidden);
+                    hidden.Add((position, flags));
+                }
+
+                fpdf_annot.FPDFPageCloseAnnot(annot);
+            }
+
             fpdfview.FPDF_RenderPageBitmap(bitmap, page, 0, 0, 1, 1, 0, 0x01 /* FPDF_ANNOT */);
         }
         finally
         {
+            foreach (var (position, flags) in hidden)
+            {
+                var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
+                fpdf_annot.FPDFAnnotSetFlags(annot, flags);
+                fpdf_annot.FPDFPageCloseAnnot(annot);
+            }
+
             fpdfview.FPDFBitmapDestroy(bitmap);
         }
     }
@@ -480,7 +763,13 @@ internal static class PdfiumAnnotations
 
     private static HighlightAnnotation? ReadHighlight(FpdfAnnotationT annot, Affine userToPage)
     {
-        var color = ReadColor(annot, AnnotationPalette.DefaultHighlight, out _);
+        var quads = ReadQuads(annot, userToPage);
+        return quads.Count == 0 ? null : new HighlightAnnotation(AnnotationIds.Next(), ReadColor(annot, AnnotationPalette.DefaultHighlight, out _), quads);
+    }
+
+    /// <summary>The marked lines (/QuadPoints), else the rectangle of the annotation; empty if it has neither.</summary>
+    private static List<Quad> ReadQuads(FpdfAnnotationT annot, Affine userToPage)
+    {
         var quads = new List<Quad>();
         var count = fpdf_annot.FPDFAnnotCountAttachmentPoints(annot);
         for (ulong k = 0; k < count; k++)
@@ -514,11 +803,16 @@ internal static class PdfiumAnnotations
             }
         }
 
-        return quads.Count == 0 ? null : new HighlightAnnotation(AnnotationIds.Next(), color, quads);
+        return quads;
     }
 
     private static InkAnnotation? ReadInk(FpdfAnnotationT annot, Affine userToPage)
     {
+        if (fpdf_annot.FPDFAnnotGetInkListCount(annot) == 0)
+        {
+            return null; // before ReadColor, which removes the appearance
+        }
+
         var color = ReadColor(annot, AnnotationPalette.DefaultPen, out var opacity);
         float h = 0, v = 0, w = 0;
         var width = fpdf_annot.FPDFAnnotGetBorder(annot, ref h, ref v, ref w) != 0 && w > 0 ? w : 1.0;
@@ -582,6 +876,14 @@ internal static class PdfiumAnnotations
         }
     }
 
+    private static void WriteComment(FpdfAnnotationT annot, Annotation annotation)
+    {
+        if (annotation.HasComment)
+        {
+            SetString(annot, "Contents", CommentText.ToFile(annotation.Comment));
+        }
+    }
+
     private static FpdfAnnotationT Create(FpdfPageT page, int subtype)
     {
         var annot = fpdf_annot.FPDFPageCreateAnnot(page, subtype);
@@ -604,6 +906,7 @@ internal static class PdfiumAnnotations
         var annot = Create(page, SubtypeHighlight);
         try
         {
+            WriteComment(annot, highlight);
             var c = highlight.Color;
             fpdf_annot.FPDFAnnotSetColor(annot, FPDFANNOT_COLORTYPE.FPDFANNOT_COLORTYPE_Color, c.R, c.G, c.B, 255);
             fpdf_annot.FPDFAnnotSetFlags(annot, FlagPrint);
@@ -638,6 +941,7 @@ internal static class PdfiumAnnotations
         var annot = Create(page, SubtypeInk);
         try
         {
+            WriteComment(annot, ink);
             var c = ink.Color;
             fpdf_annot.FPDFAnnotSetColor(annot, FPDFANNOT_COLORTYPE.FPDFANNOT_COLORTYPE_Color, c.R, c.G, c.B, (uint)Math.Round(AnnotationPalette.ClampOpacity(ink.Opacity) * 255));
             fpdf_annot.FPDFAnnotSetFlags(annot, FlagPrint);

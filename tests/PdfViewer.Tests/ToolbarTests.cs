@@ -32,7 +32,7 @@ public class ToolbarTests
                 "SidebarToggle", "RotateButton", "RotateMenuButton", "ZoomOutButton", "ZoomBox", "ZoomInButton", "UndoButton", "RedoButton", "PageBox",
                 "TextBoxSizeUp", "TextBoxSizeDown", "TextBoxColorButton", "TextBoxBoldButton", "TextBoxItalicButton", "TextBoxAlignLeft", "TextBoxAlignCenter", "TextBoxAlignRight",
                 "FormHighlightButton", "FormResetButton",
-                "PenButton", "PenMenuButton", "HighlighterButton", "HighlighterMenuButton", "EraserButton", "TextBoxButton", "SearchButton",
+                "PenButton", "PenMenuButton", "HighlighterButton", "HighlighterMenuButton", "CommentButton", "EraserButton", "TextBoxButton", "SearchButton",
             },
             names);
     }

@@ -321,6 +321,10 @@
                                     <TextBlock Text="&#xE70D;" Style="{StaticResource SplitArrow}" />
                                 </Button>
                             </StackPanel>
+                            <!-- Comment on the selected text, else on an area drawn with the mouse (decision 181). -->
+                            <ToggleButton x:Name="CommentButton" Click="OnCommentButtonClick" Style="{StaticResource IconToggleButton}" Margin="2,0,0,0">
+                                <TextBlock Text="&#xE90A;" Style="{StaticResource Icon}" />
+                            </ToggleButton>
                             <ToggleButton x:Name="EraserButton" Click="OnEraserButtonClick" Style="{StaticResource IconToggleButton}" Margin="2,0,1,0">
                                 <TextBlock Text="&#xE75C;" Style="{StaticResource Icon}" />
                             </ToggleButton>
@@ -360,6 +364,35 @@
                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                     <viewing:PdfCanvas x:Name="Canvas" />
                 </ScrollViewer>
+                <!-- The card of a comment (decision 184): beside its place, always completely in the view (CommentGeometry). The layer
+                     itself takes no mouse input. -->
+                <Canvas x:Name="CommentLayer" ClipToBounds="True">
+                    <Border x:Name="CommentCard" Visibility="Collapsed" Padding="12,8,12,12"
+                            CornerRadius="{DynamicResource Radius.Overlay}" BorderThickness="1"
+                            Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.ControlStroke}"
+                            KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Kommentar">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.16" Color="{DynamicResource Color.Shadow}" />
+                        </Border.Effect>
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                <Button x:Name="CommentCloseButton" DockPanel.Dock="Right" Click="OnCommentDoneClick" Style="{StaticResource ToolButton}" Margin="0,0,-6,0"
+                                        KeyboardNavigation.TabIndex="3" AutomationProperties.Name="Kommentar schließen">
+                                    <TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="{DynamicResource Size.IconSmall}" />
+                                </Button>
+                                <TextBlock x:Name="CommentTitle" Text="Kommentar" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}" />
+                            </DockPanel>
+                            <DockPanel x:Name="CommentButtons" DockPanel.Dock="Bottom" Margin="0,8,0,0" LastChildFill="False">
+                                <Button x:Name="CommentDoneButton" DockPanel.Dock="Right" Click="OnCommentDoneClick" KeyboardNavigation.TabIndex="1" Style="{StaticResource AccentButton}" />
+                                <Button x:Name="CommentDeleteButton" DockPanel.Dock="Left" Click="OnCommentDeleteClick" KeyboardNavigation.TabIndex="2" />
+                            </DockPanel>
+                            <TextBlock x:Name="CommentNote" DockPanel.Dock="Bottom" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="{DynamicResource FontSize.Caption}"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" Text="Schreibgeschützt oder aus einem anderen Programm. Der Kommentar bleibt unverändert in der Datei." />
+                            <TextBox x:Name="CommentInput" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="260" VerticalScrollBarVisibility="Auto"
+                                     VerticalContentAlignment="Top" KeyboardNavigation.TabIndex="0" TextChanged="OnCommentTextChanged" AutomationProperties.Name="Kommentartext" />
+                        </DockPanel>
+                    </Border>
+                </Canvas>
                 <!-- Empty state: no tab open. The button has the neutral standard look, not the accent color (decision 180). -->
                 <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="48" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,16" />

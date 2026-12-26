@@ -103,6 +103,30 @@ internal static class AnnotationVisuals
 
     public static Point ToPoint(PointD p) => new(p.X, p.Y);
 
+    /// <summary>
+    /// Sign of a commented place, <see cref="CommentGeometry.SignSize"/> wide and high: a speech bubble. It lies on the paper, so it
+    /// looks the same in every theme.
+    /// </summary>
+    public static readonly Drawing CommentSign = CreateCommentSign();
+
+    private static DrawingGroup CreateCommentSign()
+    {
+        var bubble = new CombinedGeometry(
+            GeometryCombineMode.Union,
+            new RectangleGeometry(new Rect(1, 1, 14, 10.5), 2.5, 2.5),
+            new PathGeometry(new[] { new PathFigure(new Point(4, 10), new PathSegment[] { new LineSegment(new Point(4, 15), true), new LineSegment(new Point(9, 10), true) }, true) }));
+        var line = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1.2);
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(Theme.DesignTokens.EditChromeBrush, Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1), bubble));
+        group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 4.75), new Point(12, 4.75))));
+        group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 7.75), new Point(9.5, 7.75))));
+        group.Freeze();
+        return group;
+    }
+
+    /// <summary>A mark that is not in the document yet: its color, half transparent (the text below stays readable).</summary>
+    public static Brush PreviewBrush(AnnotationColor color) => Theme.DesignTokens.Frozen(ToColor(color, 0x80));
+
     private static readonly double[] SelectionDashes = { 4.0, 3.0 };
 
     /// <summary>Frame around the selected annotation (view coordinates).</summary>
