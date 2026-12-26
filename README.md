@@ -7107,6 +7107,10 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Nachtrag, vor dem Zusammenführen gefunden:** Eine einzelne gestrichelte Linie direkt nach einer gestrichelten Form (Rechteck, Kreis, Kurve) fehlte auf
        dem Papier, weil `DashingTarget` den gezeichneten Pfad noch für offen hielt. Aufgefallen ist es beim Probedruck einer Seite mit Zeichnungen. Jetzt prüfen es
        `PageRecordingTests` (jede Verwendung eines Pfads, danach eine Linie) und die schwierige Seite im Vergleich mit dem alten Weg.
+     - **Kein Fehler: Knick an Bandnähten von „Als Bild“.** Öffnet man eine so auf „Microsoft Print to PDF“ gedruckte Datei, springt eine Kreiskante an der Naht zweier
+       Bänder um höchstens etwa einen Bildschirmpixel. Das liegt am Ansehen: PDFium rundet jedes Bild auf ganze Pixel, der Sprung wird mit dem Zoom kleiner und ist ab 600 dpi
+       nicht mehr messbar. Die Bänder im Ausdruck schließen lückenlos an, die Kante liegt rund 0,02 pt neben der am Stück gerenderten Seite. Der Druckweg vorher
+       verhielt sich genauso. `SandboxPrintTests.Bands_fit_together_without_a_step` prüft, dass die Bänder zusammen die ganze Seite ergeben.
      - **Offen:** echte Drucker. Automatisch gedruckt wird nur in eine Datei; Druckbild und Linienmuster auf Papier stehen in der manuellen Liste
        im Abschnitt „Drucken“.
 

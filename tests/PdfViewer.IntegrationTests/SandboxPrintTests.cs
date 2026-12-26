@@ -77,6 +77,37 @@ public sealed partial class SandboxPrintTests(ITestOutputHelper report) : IDispo
         }
     }
 
+    /// <summary>
+    /// "Als Bild": the bands put together are the page rendered as a whole, also at the seams. A step in a circle that a viewer shows at such a
+    /// seam comes from the viewer, which rounds every picture to whole pixels of the screen (decision 177).
+    /// </summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public void Bands_fit_together_without_a_step()
+    {
+        const string Content = "q /GS1 gs 1 0 0 rg 340 500 m 340 555 260 555 260 500 c 260 445 340 445 340 500 c f Q "
+            + "q 0 0 1 RG 5 w 240 500 m 240 555 160 555 160 500 c 160 445 240 445 240 500 c S Q "
+            + "q 0 .5 0 rg 100 300 m 500 700 l 520 700 l 120 300 l f Q BT /F1 200 Tf 50 250 Td (Sog) Tj ET";
+        const int Allowed = 8; // of 255; a step of one pixel would be more than 100
+        using var session = SessionOf(PrintTestHelpers.DifficultPages(Content));
+        using var print = Prepare(session);
+        var (w, h) = (2 * Width, 2 * Height);
+        var whole = PrintTestHelpers.Band(print, 0, w, h, 0, 0, h, true, false);
+        foreach (var rows in new[] { 845, 97 }) // 8 MB as in a job, and many seams
+        {
+            for (var top = 0; top < h; top += rows)
+            {
+                var band = PrintTestHelpers.Band(print, 0, w, h, 0, top, Math.Min(rows, h - top), true, false);
+                var worst = 0;
+                for (var i = 0; i < band.Length; i++)
+                {
+                    worst = Math.Max(worst, Math.Abs(band[i] - whole[(top * w * 4) + i]));
+                }
+
+                Assert.True(worst <= Allowed, $"{rows} rows, band at {top}: {worst}");
+            }
+        }
+    }
+
     /// <summary>The recording of every page drawn into a bitmap shows the page: text, fields and clipped parts at their place.</summary>
     [RequiresFact(TestRequirement.Sandbox)]
     public async Task Recordings_of_the_worker_show_the_page()
