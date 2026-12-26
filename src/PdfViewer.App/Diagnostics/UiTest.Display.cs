@@ -21,6 +21,7 @@ internal sealed partial class UiTest
     private static readonly double[] TextBoxZooms = { 0.25, 0.5, 1.0, 2.0 };
     private static readonly double[] DisplayScales = { 1.0, 1.5 };
     private static readonly double[] SidebarWidths = { 80, 81, 95, 110, 130, 160, 190, 240, 320, 520, 80, 240 };
+    private static readonly int[] LandscapePages = { 1, 3 };
     private static readonly double[] FewSidebarWidths = { 80, 130, 240 };
 
     private async Task DisplayScenarioAsync()
@@ -168,9 +169,14 @@ internal sealed partial class UiTest
         var widthBefore = column.Width;
         var stepBefore = Thumbnails.SizeStep;
         Canvas.GoToPage(0);
+        if (Session.PageSizes[1].Width < Session.PageSizes[1].Height)
+        {
+            Session.Model.Rotate(LandscapePages, 90); // the document is discarded afterwards
+        }
+
         if (Session.PageSizes[0].Width > Session.PageSizes[0].Height || Session.PageSizes[1].Width < Session.PageSizes[1].Height)
         {
-            problems.Add("sample without mixed orientation");
+            problems.Add("no mixed orientation");
         }
 
         for (var step = 0; step < Viewing.ThumbnailPanel.SizeSteps.Count; step++)
