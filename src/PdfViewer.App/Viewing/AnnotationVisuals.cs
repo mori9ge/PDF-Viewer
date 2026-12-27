@@ -107,9 +107,12 @@ internal static class AnnotationVisuals
     /// Sign of a commented place, <see cref="CommentGeometry.SignSize"/> wide and high: a speech bubble. It lies on the paper, so it
     /// looks the same in every theme.
     /// </summary>
-    public static readonly Drawing CommentSign = CreateCommentSign();
+    public static readonly Drawing CommentSign = CreateCommentSign(Theme.DesignTokens.CommentSign, resolved: false);
 
-    private static DrawingGroup CreateCommentSign()
+    /// <summary>The sign of a settled comment: gray with a check mark.</summary>
+    public static readonly Drawing ResolvedCommentSign = CreateCommentSign(Theme.DesignTokens.ResolvedCommentSign, resolved: true);
+
+    private static DrawingGroup CreateCommentSign(Color color, bool resolved)
     {
         var bubble = new CombinedGeometry(
             GeometryCombineMode.Union,
@@ -117,9 +120,18 @@ internal static class AnnotationVisuals
             new PathGeometry(new[] { new PathFigure(new Point(4, 10), new PathSegment[] { new LineSegment(new Point(4, 15), true), new LineSegment(new Point(9, 10), true) }, true) }));
         var line = Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1.2);
         var group = new DrawingGroup { Transform = new ScaleTransform(CommentGeometry.SignSize / 16, CommentGeometry.SignSize / 16) }; // drawn on 16 x 16
-        group.Children.Add(new GeometryDrawing(Theme.DesignTokens.Frozen(Theme.DesignTokens.CommentSign), Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1), bubble));
-        group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 4.75), new Point(12, 4.75))));
-        group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 7.75), new Point(9.5, 7.75))));
+        group.Children.Add(new GeometryDrawing(Theme.DesignTokens.Frozen(color), Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1), bubble));
+        if (resolved)
+        {
+            var check = new PathGeometry(new[] { new PathFigure(new Point(4.75, 6.25), new PathSegment[] { new LineSegment(new Point(7, 8.5), true), new LineSegment(new Point(11.25, 4), true) }, false) });
+            group.Children.Add(new GeometryDrawing(null, Theme.DesignTokens.FrozenPen(Theme.DesignTokens.Paper, 1.5), check));
+        }
+        else
+        {
+            group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 4.75), new Point(12, 4.75))));
+            group.Children.Add(new GeometryDrawing(null, line, new LineGeometry(new Point(4, 7.75), new Point(9.5, 7.75))));
+        }
+
         group.Freeze();
         return group;
     }

@@ -56,8 +56,12 @@ public sealed record AddAnnotationsRequest(IReadOnlyList<AnnotationEdit> Items) 
         writer.Number(Items.Count);
         foreach (var edit in Items)
         {
-            writer.Small((byte)edit.Kind).Number(edit.FileIndex).Flag(edit.NewColor).Flag(edit.NewComment);
-            if (edit.Kind != AnnotationEditKind.Remove)
+            writer.Small((byte)edit.Kind).Number(edit.FileIndex).Flag(edit.NewColor).Flag(edit.NewComment).Flag(edit.NewStatus);
+            if (edit.Kind == AnnotationEditKind.UpdateReply)
+            {
+                WorkerResponse.WriteReply(writer, edit.Reply ?? throw new InvalidOperationException("edit without answer"));
+            }
+            else if (edit.Kind != AnnotationEditKind.Remove)
             {
                 WorkerResponse.WriteAnnotation(writer, edit.Annotation ?? throw new InvalidOperationException("edit without annotation"));
             }
@@ -66,13 +70,15 @@ public sealed record AddAnnotationsRequest(IReadOnlyList<AnnotationEdit> Items) 
 
     internal static AddAnnotationsRequest ReadBody(ref WireReader reader)
     {
-        var items = new AnnotationEdit[reader.Count(int.MaxValue, 7, "annotation")];
+        var items = new AnnotationEdit[reader.Count(int.MaxValue, 8, "annotation")];
         for (var i = 0; i < items.Length; i++)
         {
             var kind = (AnnotationEditKind)reader.Choice((int)AnnotationEditKind.Remove, "edit");
             var index = reader.Number(-1, int.MaxValue, "file index");
-            var (color, comment) = (reader.Flag(), reader.Flag());
-            items[i] = new AnnotationEdit(kind, index, kind == AnnotationEditKind.Remove ? null : WorkerResponse.ReadAnnotation(ref reader), color, comment);
+            var (color, comment, status) = (reader.Flag(), reader.Flag(), reader.Flag());
+            items[i] = kind == AnnotationEditKind.UpdateReply
+                ? new AnnotationEdit(kind, index, null, color, comment) { NewStatus = status, Reply = WorkerResponse.ReadReply(ref reader) }
+                : new AnnotationEdit(kind, index, kind == AnnotationEditKind.Remove ? null : WorkerResponse.ReadAnnotation(ref reader), color, comment) { NewStatus = status };
         }
 
         return new AddAnnotationsRequest(items);

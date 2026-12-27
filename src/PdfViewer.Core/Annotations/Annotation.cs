@@ -66,8 +66,11 @@ public abstract record Annotation(long Id, AnnotationColor Color)
     /// <summary>When the comment was written or last changed (PDF /M), in UTC.</summary>
     public DateTimeOffset? Modified { get; init; }
 
-    /// <summary>There is a comment to show.</summary>
-    public bool HasComment => !string.IsNullOrWhiteSpace(Comment);
+    /// <summary>Answers and status of the comment (decision 187).</summary>
+    public CommentThread Thread { get; init; } = CommentThread.Empty;
+
+    /// <summary>There is a comment to show; also an answer without one.</summary>
+    public bool HasComment => !string.IsNullOrWhiteSpace(Comment) || !Thread.Replies.IsEmpty;
 
     /// <summary>
     /// Where the annotation stands on the page of its file, not counting form fields and pop-up windows; -1: made in the viewer. Saving finds the

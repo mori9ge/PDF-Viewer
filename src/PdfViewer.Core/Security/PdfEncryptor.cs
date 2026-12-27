@@ -25,9 +25,6 @@ namespace PdfViewer.Core.Security;
 /// </summary>
 public static class PdfEncryptor
 {
-    /// <summary>Highest object number (ISO 32000-1, Annex C): the table of the result has a line for every number up to it.</summary>
-    private const int MaxObjectNumber = 8_388_607;
-
     private sealed record PdfObject(int Number, int Generation, PdfValue Value, byte[]? Stream)
     {
         /// <summary>A structure object of the original file that the cross-reference table no longer uses.</summary>
@@ -123,84 +120,7 @@ public static class PdfEncryptor
 
     private static (List<PdfObject> Objects, PdfDict Trailer, string Version) Read(byte[] source, CancellationToken cancellationToken)
     {
-        if (source.Length < 16 || Encoding.Latin1.GetString(source, 0, 5) != "%PDF-")
-        {
-            throw new PdfSyntaxException("Die Datei ist kein PDF.");
-        }
-
-        var version = Encoding.Latin1.GetString(source, 5, 3);
-        if (!char.IsAsciiDigit(version[0]) || version[1] != '.' || !char.IsAsciiDigit(version[2]))
-        {
-            throw new PdfSyntaxException("Unbekannte PDF-Version.");
-        }
-
-        var startxref = LastIndexOf(source, "startxref"u8);
-        if (startxref < 0)
-        {
-            throw new PdfSyntaxException("„startxref“ fehlt.");
-        }
-
-        var parser = new PdfParser(source, startxref + 9);
-        var xrefOffset = parser.ReadInt();
-        if (xrefOffset <= 0 || xrefOffset >= source.Length)
-        {
-            throw new PdfSyntaxException("Ungültiger Verweis auf die Querverweistabelle.");
-        }
-
-        parser.Position = xrefOffset;
-        if (parser.ReadWord() != "xref")
-        {
-            throw new PdfSyntaxException("Querverweis-Streams werden nicht unterstützt (nur Dateien, die PDFium geschrieben hat).");
-        }
-
-        var entries = new Dictionary<int, (long Offset, int Generation)>();
-        while (true)
-        {
-            var word = parser.PeekWord();
-            if (word == "trailer")
-            {
-                parser.ReadWord();
-                break;
-            }
-
-            var first = parser.ReadInt();
-            var count = parser.ReadInt();
-            for (var i = 0; i < count; i++)
-            {
-                var isOffset = long.TryParse(parser.ReadWord(), NumberStyles.None, CultureInfo.InvariantCulture, out var offset);
-                var generation = parser.ReadInt();
-                var kind = parser.ReadWord();
-                var number = (long)first + i;
-                if (kind == "n" && number > 0)
-                {
-                    if (!isOffset || offset >= source.Length || number > MaxObjectNumber)
-                    {
-                        throw new PdfSyntaxException("Ungültiger Eintrag in der Querverweistabelle.");
-                    }
-
-                    entries[(int)number] = (offset, generation);
-                }
-                else if (kind is not ("n" or "f"))
-                {
-                    throw new PdfSyntaxException("Ungültiger Eintrag in der Querverweistabelle.");
-                }
-            }
-        }
-
-        if (parser.ReadValue() is not PdfDict trailer)
-        {
-            throw new PdfSyntaxException("Der Trailer ist kein Dictionary.");
-        }
-
-        if (trailer["/Prev"] is not null || trailer["/XRefStm"] is not null)
-        {
-            throw new PdfSyntaxException("Inkrementell gespeicherte Dateien werden nicht unterstützt.");
-        }
-
-        if (trailer["/Encrypt"] is not null)
-        {
-            throw new PdfSyntaxException("Die Datei ist bereits verschlüsselt.");
-        }
+        var (entries, trailer, version) = PdfFileTable.Read(source);
 
         var objects = new List<PdfObject>(entries.Count);
         long used = 0;
@@ -310,8 +230,6 @@ public static class PdfEncryptor
             ? value
             : throw new PdfSyntaxException($"Objekt {number} ist keine Länge.");
     }
-
-    private static int LastIndexOf(byte[] data, ReadOnlySpan<byte> pattern) => data.AsSpan().LastIndexOf(pattern);
 
     private static void Write(Stream stream, string text) => stream.Write(Encoding.Latin1.GetBytes(text));
 

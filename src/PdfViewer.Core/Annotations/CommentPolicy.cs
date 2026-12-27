@@ -37,6 +37,13 @@ public static class CommentPolicy
     /// <summary>The annotation can get a comment, or its comment can be changed.</summary>
     public static bool CanEdit(Annotation annotation) => annotation is HighlightAnnotation or InkAnnotation && !annotation.IsReadOnly;
 
+    /// <summary>Everyone may answer and settle a comment, also a locked one or one of another program: it stays as it is (decision 187).</summary>
+    public static bool CanAnswer(Annotation annotation)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        return annotation.HasComment && annotation is not TextBoxAnnotation;
+    }
+
     /// <summary>"Löschen" also removes the mark. A drawing stays: it means something without its comment.</summary>
     public static bool DeletesMark(Annotation annotation) => annotation is HighlightAnnotation;
 
@@ -52,19 +59,17 @@ public static class CommentPolicy
         {
             CommentContent = content,
             Author = annotation.Author.Length > 0 ? annotation.Author : CommentByline.NormalizeName(author),
-            Modified = InFile(now),
+            Modified = CommentByline.InFile(now),
         };
     }
 
     /// <summary>The annotation without its comment; its author stays.</summary>
-    public static Annotation Clear(Annotation annotation, DateTimeOffset now)
+    /// <param name="withAnswers">Deleting takes the answers along; only emptying the text does not.</param>
+    public static Annotation Clear(Annotation annotation, DateTimeOffset now, bool withAnswers)
     {
         ArgumentNullException.ThrowIfNull(annotation);
-        return annotation with { CommentContent = CommentContent.Empty, Modified = InFile(now) };
+        return annotation with { CommentContent = CommentContent.Empty, Thread = withAnswers || annotation.Thread.Replies.IsEmpty ? CommentThread.Empty : annotation.Thread, Modified = CommentByline.InFile(now) };
     }
-
-    /// <summary>Whole seconds in UTC: what the file can hold, so the time is the same after opening it again.</summary>
-    private static DateTimeOffset InFile(DateTimeOffset time) => new(time.UtcTicks - (time.UtcTicks % TimeSpan.TicksPerSecond), TimeSpan.Zero);
 
     /// <summary>The marks of a new comment with its text: it belongs to the first one, a selection over a page break has several.</summary>
     public static IReadOnlyList<(TPage Page, Annotation Annotation)> Attach<TPage>(IReadOnlyList<(TPage Page, Annotation Annotation)> marks, CommentContent content, string author, DateTimeOffset now)

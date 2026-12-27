@@ -15,6 +15,8 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
   auf die Stelle öffnet ihn daneben mit Name und Zeit, dort lässt er sich ändern und löschen. Ihr Name steht nur dabei, wenn Sie ihn unter Einstellungen → Allgemein eintragen.
   Strg+Umschalt+M springt zum nächsten. Gespeichert wird er so, dass auch Adobe Reader, Edge und andere Programme Markierung und Text zeigen; gedruckt wird
   nur die Markierung.
+- **Antworten und Status:** Kommentare lassen sich in der Karte beantworten und als gelöst markieren, auch die aus anderen Programmen. Beides steht in der PDF, wie es das
+  Format vorsieht; gelöste Kommentare haben ein graues Symbol mit Haken.
 - **Kommentare aus anderen Programmen** werden angezeigt, mit Autor und Datum, auch an Notizen, Unterstrichenem, Formen und Stempeln.
 - **Dunkles Design:** Einstellungen → Anzeige → „Erscheinungsbild“ mit „Wie Windows“ (Standard), „Hell“ und „Dunkel“. Der Wechsel wirkt sofort in
   allen Fenstern und Tabs, auch wenn sich der App-Modus von Windows ändert. PDF-Seiten, Miniaturen, Druck und gespeicherte Dateien

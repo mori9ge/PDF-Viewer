@@ -52,6 +52,9 @@ public static class CommentByline
         static string Count(int n, string one, string many) => string.Create(CultureInfo.InvariantCulture, $"Vor {n} {(n == 1 ? one : many)}");
     }
 
+    /// <summary>Whole seconds in UTC: what the file can hold, so the time is the same after opening it again.</summary>
+    public static DateTimeOffset InFile(DateTimeOffset time) => new(time.UtcTicks - (time.UtcTicks % TimeSpan.TicksPerSecond), TimeSpan.Zero);
+
     /// <summary>A date for the file (PDF 32000-1 7.9.4), always in UTC.</summary>
     public static string ToFile(DateTimeOffset time) => time.UtcDateTime.ToString(FileFormat, CultureInfo.InvariantCulture);
 

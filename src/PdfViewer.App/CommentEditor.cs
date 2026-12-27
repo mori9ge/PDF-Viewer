@@ -113,7 +113,7 @@ internal sealed class CommentEditor : RichTextBox
     /// <summary>How many characters still fit when the selection is replaced.</summary>
     private int Room => CommentText.MaxLength - Comment.Text.Length + (Selection.IsEmpty ? 0 : Selection.Text.Length);
 
-    private static Run Format(Run run, CommentStyle style)
+    internal static Run Format(Run run, CommentStyle style)
     {
         if (style.HasFlag(CommentStyle.Bold))
         {

@@ -34,6 +34,7 @@ public sealed class SandboxAssemblyTests
     {
         new AnnotationEdit(AnnotationEditKind.Update, 4, new HighlightAnnotation(1, new AnnotationColor(1, 2, 3), new[] { Quad.FromRect(new RectD(10, 20, 30, 5)) }) { Comment = "Prüfen: § 5\nzweite Zeile", FileIndex = 4 }, NewComment: true),
         new AnnotationEdit(AnnotationEditKind.Remove, 0, null),
+        new AnnotationEdit(AnnotationEditKind.UpdateReply, 3, null) { Reply = new CommentReply(5, CommentContent.Plain("Prüfen, Antwort"), "Max", null) { FileIndex = 3 }, NewStatus = true },
         new AnnotationEdit(AnnotationEditKind.Add, -1, new TextBoxAnnotation(2, new AnnotationColor(7, 8, 9), new RectD(1, 1, 100, 40), "Notiz", 12)),
     });
 
@@ -61,10 +62,10 @@ public sealed class SandboxAssemblyTests
         Assert.Equal((Assembly.BaseSource, Assembly.FlattenForms), (read.BaseSource, read.FlattenForms));
         Assert.Equal(Assembly.Pages, read.Pages);
         var items = Assert.IsType<AddAnnotationsRequest>(WorkerRequest.Read(WorkerMessage.AddAnnotations, Body(Annotations))).Items;
-        Assert.Equal(Annotations.Items.Select(e => e with { Annotation = null }), items.Select(e => e with { Annotation = null }));
+        Assert.Equal(Annotations.Items.Select(e => e with { Annotation = null, Reply = e.Reply is { } r ? r with { Id = 0 } : null }), items.Select(e => e with { Annotation = null, Reply = e.Reply is { } r ? r with { Id = 0 } : null }));
         Assert.Equal(((HighlightAnnotation)Annotations.Items[0].Annotation!).Quads, ((HighlightAnnotation)items[0].Annotation!).Quads);
         Assert.Equal("Prüfen: § 5\nzweite Zeile", items[0].Annotation!.Comment);
-        Assert.Equal(Annotations.Items[2].Annotation! with { Id = 0 }, items[2].Annotation! with { Id = 0 });
+        Assert.Equal(Annotations.Items[3].Annotation! with { Id = 0 }, items[3].Annotation! with { Id = 0 });
         Assert.DoesNotContain("Prüfen", $"{Annotations} {Annotations.Items[0]}", StringComparison.Ordinal);
     }
 

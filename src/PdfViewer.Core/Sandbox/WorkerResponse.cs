@@ -429,15 +429,40 @@ public static class WorkerResponse
 
     private static void WriteComment(WireWriter writer, Annotation annotation)
     {
-        var content = annotation.CommentContent;
+        WriteComment(writer, annotation.CommentContent, annotation.Author, annotation.Modified);
+        var (thread, status) = (annotation.Thread, annotation.Thread.Status);
+        WriteByline(writer.Flag(status.IsResolved), status.Author, status.Modified).Number(thread.StatusEntries.Length);
+        foreach (var entry in thread.StatusEntries)
+        {
+            writer.Number(entry);
+        }
+
+        writer.Number(thread.Replies.Length);
+        var written = new Dictionary<long, int>();
+        foreach (var reply in thread.Replies)
+        {
+            writer.Number(reply.InReplyTo is { } parent ? written.GetValueOrDefault(parent, -1) : -1);
+            WriteReply(writer, reply);
+            written[reply.Id] = written.Count;
+        }
+    }
+
+    private static void WriteComment(WireWriter writer, CommentContent content, string author, DateTimeOffset? modified)
+    {
         writer.Text(content.Text).Number(content.Runs.Count);
         foreach (var run in content.Runs)
         {
             writer.Number(run.Length).Small((byte)run.Style);
         }
 
-        writer.Text(CommentByline.NormalizeName(annotation.Author)).LongNumber(annotation.Modified?.UtcTicks ?? -1);
+        WriteByline(writer, author, modified);
     }
+
+    private static WireWriter WriteByline(WireWriter writer, string author, DateTimeOffset? modified) =>
+        writer.Text(CommentByline.NormalizeName(author)).LongNumber(modified?.UtcTicks ?? -1);
+
+    internal static void WriteReply(WireWriter writer, CommentReply reply) =>
+        WriteComment(writer.Number(reply.FileIndex).Flag(reply.IsReadOnly), reply.Content, reply.Author, reply.Modified);
 
     private static void WriteQuads(WireWriter writer, IReadOnlyList<Quad> quads)
     {
@@ -456,7 +481,7 @@ public static class WorkerResponse
     {
         var reader = new WireReader(payload);
         var page = reader.Number(0, pageCount - 1, "annotation page");
-        var count = reader.Count(WireLimits.MaxAnnotationsPerPage, 33, "annotation");
+        var count = reader.Count(WireLimits.MaxAnnotationsPerPage, 54, "annotation");
         var result = new List<Annotation>(count);
         for (var i = 0; i < count; i++)
         {
@@ -474,6 +499,7 @@ public static class WorkerResponse
         var index = reader.Number(-1, int.MaxValue, "file index");
         var isReadOnly = reader.Flag();
         var (comment, author, modified) = ReadComment(ref reader);
+        var thread = ReadThread(ref reader);
         Annotation annotation = kind switch
         {
             KindHighlight => new HighlightAnnotation(AnnotationIds.Next(), color, ReadQuads(ref reader)),
@@ -482,7 +508,7 @@ public static class WorkerResponse
             KindForeignComment => ReadForeignComment(ref reader, color),
             _ => throw new WireFormatException("unknown annotation"),
         };
-        return annotation with { FileIndex = index, IsReadOnly = isReadOnly || annotation is ForeignComment, CommentContent = comment, Author = author, Modified = modified };
+        return annotation with { FileIndex = index, IsReadOnly = isReadOnly || annotation is ForeignComment, CommentContent = comment, Author = author, Modified = modified, Thread = annotation is TextBoxAnnotation ? CommentThread.Empty : thread };
     }
 
     private static (CommentContent Content, string Author, DateTimeOffset? Modified) ReadComment(ref WireReader reader)
@@ -501,11 +527,46 @@ public static class WorkerResponse
             throw new WireFormatException("comment formats do not fit the text");
         }
 
+        var (author, modified) = ReadByline(ref reader);
+        return (CommentContent.Create(text, runs), author, modified);
+    }
+
+    private static (string Author, DateTimeOffset? Modified) ReadByline(ref WireReader reader)
+    {
         var author = CommentByline.NormalizeName(reader.Text(CommentByline.MaxNameLength, "author"));
         var ticks = reader.LongNumber();
         return ticks < -1 || ticks > DateTime.MaxValue.Ticks
             ? throw new WireFormatException("invalid comment date")
-            : (CommentContent.Create(text, runs), author, ticks < 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero));
+            : (author, ticks < 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero));
+    }
+
+    /// <summary>An answer can only hang on one that stands before it, so there are no circles.</summary>
+    private static CommentThread ReadThread(ref WireReader reader)
+    {
+        var isResolved = reader.Flag();
+        var (author, modified) = ReadByline(ref reader);
+        var entries = new int[reader.Count(WireLimits.MaxAnnotationsPerPage, 4, "status entry")];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            entries[i] = reader.Number(0, int.MaxValue, "status entry");
+        }
+
+        var replies = new CommentReply[reader.Count(WireLimits.MaxAnnotationsPerPage, 29, "answer")];
+        for (var i = 0; i < replies.Length; i++)
+        {
+            var parent = reader.Number(-1, i - 1, "answered comment");
+            replies[i] = ReadReply(ref reader) with { InReplyTo = parent < 0 ? null : replies[parent].Id };
+        }
+
+        return CommentThread.Create(replies, new CommentStatus(isResolved, author, modified), entries);
+    }
+
+    internal static CommentReply ReadReply(ref WireReader reader)
+    {
+        var index = reader.Number(-1, int.MaxValue, "file index");
+        var isReadOnly = reader.Flag();
+        var (content, author, modified) = ReadComment(ref reader);
+        return new CommentReply(AnnotationIds.Next(), content, author, modified) { FileIndex = index, IsReadOnly = isReadOnly };
     }
 
     private static ForeignComment ReadForeignComment(ref WireReader reader, AnnotationColor color)

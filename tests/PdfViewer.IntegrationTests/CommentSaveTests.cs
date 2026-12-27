@@ -113,7 +113,6 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(
             new[]
             {
-                (typeof(ForeignComment), "Antwort auf den ersten Kommentar", true), // at the bottom: a click on both opens the parent
                 (typeof(HighlightAnnotation), "Prüfen: § 5 Absatz 2\nZweite Zeile mit ÄÖÜ", false),
                 (typeof(ForeignComment), "Notiz mit ß", true),
                 (typeof(ForeignComment), "Unterstrichen: bitte belegen", true),
@@ -122,12 +121,14 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
                 (typeof(InkAnnotation), "Zeichnung mit Kommentar", false),
             },
             items.Select(a => (a.GetType(), a.Comment, a.IsReadOnly)));
-        var underline = Assert.IsType<ForeignComment>(items[3]);
+        var underline = Assert.IsType<ForeignComment>(items[2]);
         Assert.Equal((2, false), (underline.Quads.Count, underline.HasIcon));
-        Assert.True(Assert.IsType<ForeignComment>(items[2]).HasIcon);
-        Assert.Equal(("Erika Beispiel", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), (items[1].Author, items[1].Modified));
-        Assert.Equal(("Max Beispiel", null), (items[0].Author, items[0].Modified));
-        Assert.False(items[1].CommentContent.IsFormatted); // its formatted version says something else
+        Assert.True(Assert.IsType<ForeignComment>(items[1]).HasIcon);
+        Assert.Equal(("Erika Beispiel", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), (items[0].Author, items[0].Modified));
+        var reply = Assert.Single(items[0].Thread.Replies);
+        Assert.Equal(("Antwort auf den ersten Kommentar", "Max Beispiel", null, false), (reply.Content.Text, reply.Author, reply.Modified, items[0].Thread.Status.IsResolved));
+        Assert.All(items.Skip(1), i => Assert.Equal(CommentThread.Empty, i.Thread));
+        Assert.False(items[0].CommentContent.IsFormatted); // its formatted version says something else
 
         // The rotated page: the mark lies on its text, which stands upright beside the CropBox in page coordinates.
         var mark = Assert.IsType<HighlightAnnotation>(Assert.Single(session.Model.GetAnnotations(session.Model[1]).Items));
@@ -229,7 +230,7 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(new AnnotationColor(255, 0, 0), Find(session, 0, "Prüfen").Color);
     }
 
-    /// <summary>A deleted comment takes its pop-up window along. The reply of someone else stays.</summary>
+    /// <summary>A deleted comment takes its pop-up window and its answers along: they would hang on nothing.</summary>
     [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_deleted_comment_goes_with_its_window_and_nothing_else()
     {
@@ -239,9 +240,7 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         session.Model.RemoveAnnotation(session.Model[0], Find(session, 0, "Prüfen").Id);
         session.Model.RemoveAnnotation(session.Model[0], Find(session, 0, "Zeichnung").Id);
         var written = (await SaveAsync(session))[0];
-        Assert.Equal(original.Where((_, i) => i is not (0 or 1 or 7)).Select(e => (e.Subtype, e.Contents)), written.Select(e => (e.Subtype, e.Contents)));
-        Show(session);
-        Assert.IsType<ForeignComment>(Find(session, 0, "Antwort"));
+        Assert.Equal(original.Where((_, i) => i is not (0 or 1 or 2 or 7)).Select(e => (e.Subtype, e.Contents)), written.Select(e => (e.Subtype, e.Contents)));
     }
 
     /// <summary>Copies of a page can share their annotations in the new file: each still has every one exactly once.</summary>
@@ -297,7 +296,137 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Show(again);
         Assert.Equal(Text, Find(again, 0, "Prüfen: § 5 Abs. 2, „").Comment);
         Assert.IsType<HighlightAnnotation>(Find(again, 0, "geändert §"));
-        Assert.Equal(8, again.Model.GetAnnotations(again.Model[0]).Comments.Count);
+        Assert.Equal(7, again.Model.GetAnnotations(again.Model[0]).Comments.Count);
+    }
+
+    // ---------------------------------------------------------------- answers and status (decision 187)
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 27, 14, 5, 9, TimeSpan.Zero);
+
+    private static string LineOf(AnnotationDump.Entry entry, string key) =>
+        entry.Text.Split('\n').SingleOrDefault(l => l.StartsWith(key + "=", StringComparison.Ordinal))?[(key.Length + 1)..] ?? string.Empty;
+
+    private static void SetThread(DocumentSession session, int page, string comment, Func<CommentThread, CommentThread> change)
+    {
+        var annotation = Find(session, page, comment);
+        Assert.True(session.Model.ReplaceAnnotation(session.Model[page], annotation with { Thread = change(annotation.Thread) }, "x"));
+    }
+
+    /// <summary>On a new comment, one of another program, a sticky note that is read-only, a locked one: written as references, the rest untouched.</summary>
+    [RequiresTheory(TestRequirement.Sandbox)]
+    [InlineData(false)]
+    [InlineData(true)] // recombined pages are written by importing them
+    public async Task Answers_and_status_come_back_and_change_nothing_else(bool recombined)
+    {
+        var original = AnnotationDump.Read(File.ReadAllBytes(Copy()))[0];
+        using var session = Open(Path.Combine(_folder, "a.pdf"));
+        Show(session);
+        session.Model.AddAnnotations(new[] { (session.Model[0], (Annotation)NewComment("Eigener")) });
+        var bold = CommentContent.Create("Fett § 5\nZeile 2", new[] { new CommentRun(4, CommentStyle.Bold) });
+        foreach (var comment in new[] { "Eigener", "Prüfen", "Notiz", "Gesperrter" })
+        {
+            SetThread(session, 0, comment, t => t.Add(bold, "Max Beispiel", Now).Add(CommentContent.Plain("zweite"), string.Empty, Now.AddMinutes(1)).WithStatus(true, "Max Beispiel", Now.AddMinutes(2)));
+        }
+
+        SetThread(session, 1, "Kommentar auf der gedrehten", t => t.Add(CommentContent.Plain("Seite 2"), "Max Beispiel", Now));
+        if (recombined)
+        {
+            session.Model.Insert(new[] { session.Model[1] }, 2);
+        }
+
+        var written = await SaveAsync(session);
+        var before = original.Where(e => !recombined || e.Subtype != "Popup").ToList();
+        for (var k = 0; k < before.Count; k++)
+        {
+            Assert.True(recombined ? before[k].Contents == written[0][k].Contents : before[k].Text == written[0][k].Text, $"annotation {k} changed: {written[0][k].Text}");
+        }
+
+        // The own comment, then three annotations for each of the four comments.
+        Assert.Equal(before.Count + 1 + 12, written[0].Count);
+        foreach (var comment in new[] { "Eigener", "Prüfen: § 5", "Notiz", "Gesperrter" })
+        {
+            var parent = written[0].ToList().FindIndex(e => e.Contents.StartsWith(comment, StringComparison.Ordinal));
+            var answers = written[0].Where(e => LineOf(e, "/IRT") == $"annotation {parent}" && LineOf(e, "/F") == "30").ToList();
+            Assert.Equal(new[] { "Fett § 5\rZeile 2", "zweite", "Gelöst" }, answers.Select(a => a.Contents));
+            Assert.Equal(("(Completed)", "(Review)", "(Max Beispiel)"), (LineOf(answers[2], "/State"), LineOf(answers[2], "/StateModel"), LineOf(answers[2], "/T")));
+        }
+
+        using var again = Open(Path.Combine(_folder, "b.pdf"));
+        Show(again);
+        foreach (var comment in new[] { "Eigener", "Prüfen", "Notiz", "Gesperrter" })
+        {
+            var thread = Find(again, 0, comment).Thread;
+            Assert.Equal((bold, "Max Beispiel", Now), (thread.Replies[^2].Content, thread.Replies[^2].Author, thread.Replies[^2].Modified));
+            Assert.Equal(("zweite", string.Empty), (thread.Replies[^1].Content.Text, thread.Replies[^1].Author));
+            Assert.Equal(comment == "Prüfen" ? 3 : 2, thread.Replies.Length);
+            Assert.Equal(new CommentStatus(true, "Max Beispiel", Now.AddMinutes(2)), thread.Status);
+        }
+
+        Assert.Equal(7, again.Model.GetAnnotations(again.Model[0]).Comments.Count);
+        Assert.All(Enumerable.Range(1, recombined ? 2 : 1), p => Assert.Equal("Seite 2", Assert.Single(Find(again, p, "Kommentar auf").Thread.Replies).Content.Text));
+
+        // Settled the other way, one answer changed, one removed.
+        SetThread(again, 0, "Notiz", t => t.WithStatus(false, "Max Beispiel", Now.AddMinutes(3)).Change(t.Replies[0].Id, CommentContent.Plain("geändert"), "Anderer", Now.AddMinutes(4)).Remove(t.Replies[1].Id));
+        SetThread(again, 0, "Eigener", t => t.Change(t.Replies[0].Id, CommentContent.Plain("später geändert"), string.Empty, Now.AddDays(1)));
+        var last = await SaveAsync(again, "c.pdf");
+        Assert.Equal(written[0].Count, last[0].Count); // one less, one status more
+        Show(again);
+        var end = Find(again, 0, "Notiz").Thread;
+        Assert.Equal(("geändert", "Max Beispiel", false), (Assert.Single(end.Replies).Content.Text, end.Replies[0].Author, end.Status.IsResolved));
+        Assert.Equal(2, end.StatusEntries.Length);
+        Assert.Equal(new[] { "später geändert", "zweite" }, Find(again, 0, "Eigener").Thread.Replies.Select(r => r.Content.Text)); // the order stays
+
+        // The comment goes with everything that hangs on it.
+        again.Model.RemoveAnnotation(again.Model[0], Find(again, 0, "Eigener").Id);
+        var without = await SaveAsync(again, "d.pdf");
+        Assert.Equal(last[0].Count - 4, without[0].Count);
+        Assert.DoesNotContain(without[0], e => LineOf(e, "/IRT") == "missing");
+    }
+
+    /// <summary>A file may hold its annotations directly in the page: a reference needs an object to name.</summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task An_annotation_that_is_no_object_of_its_own_can_be_answered()
+    {
+        var page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [ << /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents (Direkt) /T (Erika Beispiel) >> ] >>";
+        var objects = new[] { "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", page };
+        var pdf = new System.Text.StringBuilder("%PDF-1.7\n");
+        var offsets = objects.Select((o, i) =>
+        {
+            var at = pdf.Length;
+            pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{o}\nendobj\n");
+            return at;
+        }).ToList();
+        var xref = pdf.Length;
+        pdf.Append("xref\n0 4\n0000000000 65535 f \n").Append(string.Concat(offsets.Select(o => $"{o:D10} 00000 n \n"))).Append(System.Globalization.CultureInfo.InvariantCulture, $"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        var path = Path.Combine(_folder, "direkt.pdf");
+        File.WriteAllText(path, pdf.ToString());
+        using var session = Open(path);
+        Show(session);
+        SetThread(session, 0, "Direkt", t => t.Add(CommentContent.Plain("Antwort"), "Max Beispiel", Now));
+        var written = Assert.Single(await SaveAsync(session));
+        Assert.Equal("annotation 0", LineOf(written[1], "/IRT"));
+        Show(session);
+        Assert.Equal("Antwort", Assert.Single(Find(session, 0, "Direkt").Thread.Replies).Content.Text);
+    }
+
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Answers_in_a_protected_file()
+    {
+        var path = Path.Combine(_folder, "geschuetzt.pdf");
+        File.WriteAllBytes(path, PasswordOpenTests.Encrypt(File.ReadAllBytes(SampleScript.Get(SampleScript.Comments)), PasswordOpenTests.Method.Aes256, "öffnen", "besitzer"));
+        using (var session = Open(path, "besitzer"))
+        {
+            await session.WhenFormModelsLoadedAsync();
+            Show(session);
+            SetThread(session, 0, "Prüfen", t => t.Add(CommentContent.Plain("Geheime Antwort"), "Max Beispiel", Now).WithStatus(true, string.Empty, Now));
+            await DocumentSaver.SaveAsync(session, path, false, null, CancellationToken.None, OutputSecurity.For(ProtectionVerdict.SaveProtected, session.ProtectionPassword));
+        }
+
+        Assert.Equal(PdfOpenError.PasswordRequired, PdfiumDocument.TryOpen(path).Error?.Error);
+        using var again = Open(path, "besitzer");
+        Show(again);
+        var thread = Find(again, 0, "Prüfen").Thread;
+        Assert.Equal(("Geheime Antwort", true), (thread.Replies[^1].Content.Text, thread.Status.IsResolved));
     }
 
     /// <summary>A comment changes nothing on the paper: neither its text nor a sign is part of the page.</summary>

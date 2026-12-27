@@ -3,6 +3,7 @@ using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Documents;
 using PdfViewer.Core.Forms;
 using PdfViewer.Core.Sandbox;
+using PdfViewer.Core.Security;
 using PDFiumCore;
 using PdfViewer.Core.Diagnostics;
 
@@ -297,17 +298,29 @@ internal sealed class PageAssembly
         progress?.Report(0.75);
 
         // 3b. Annotations (same pass, before writing).
-        if (annotations is not null)
-        {
-            WriteAnnotations(destination, pages, annotations, cancellationToken);
-        }
+        var links = annotations is null ? new Dictionary<int, IReadOnlyList<AnnotationLink>>() : WriteAnnotations(destination, pages, annotations, cancellationToken);
 
         progress?.Report(0.8);
 
-        // 4. Write.
+        // 4. Write. New answers to comments need references PDFium cannot write: they are put into the finished file (decision 187).
+        using var finished = links.Count > 0 ? new MemoryStream() : null;
         lock (PdfiumLibrary.Sync)
         {
-            PdfiumStreamWriter.Save(destination, target, removeSecurity, cancellationToken);
+            PdfiumStreamWriter.Save(destination, finished ?? target, removeSecurity, cancellationToken);
+        }
+
+        if (finished is not null)
+        {
+            try
+            {
+                AnnotationLink.Resolve(finished.GetBuffer(), links);
+            }
+            catch (PdfSyntaxException ex)
+            {
+                throw new PdfAssemblyException(WorkerError.NotWritten, "Eine Antwort konnte nicht mit ihrem Kommentar verbunden werden: " + ex.Message);
+            }
+
+            finished.WriteTo(target);
         }
 
         progress?.Report(1);
@@ -372,8 +385,10 @@ internal sealed class PageAssembly
     /// the source page at rotation 0 (own /Rotate only); the assembled page has /Rotate = own + user rotation, so the
     /// page matrix is taken with the user rotation turned back (FPDF_PageToDevice adds its rotation to /Rotate).
     /// </summary>
-    private static void WriteAnnotations(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?> annotations, CancellationToken cancellationToken)
+    /// <returns>The links of new answers by page.</returns>
+    private static Dictionary<int, IReadOnlyList<AnnotationLink>> WriteAnnotations(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?> annotations, CancellationToken cancellationToken)
     {
+        var links = new Dictionary<int, IReadOnlyList<AnnotationLink>>();
         var written = 0;
         var first = new Dictionary<(int Source, int Page), int>();
         for (var i = 0; i < pages.Count; i++)
@@ -410,7 +425,11 @@ internal sealed class PageAssembly
                     var displaySize = userTurns % 2 == 1 ? new Core.SizeD(height, width) : new Core.SizeD(width, height);
                     var pageToUser = PdfiumDocument.GetPageToDisplayMatrix(page, displaySize, turnBack).Invert();
                     var ownRotation = PageRef.NormalizeRotation((fpdf_edit.FPDFPageGetRotation(page) - userTurns) * 90);
-                    PdfiumAnnotations.Apply(page, edits, pageToUser, ownRotation);
+                    if (PdfiumAnnotations.Apply(page, edits, pageToUser, ownRotation) is { Count: > 0 } ofPage)
+                    {
+                        links.Add(i, ofPage);
+                    }
+
                     written += edits.Count;
                 }
                 finally
@@ -424,6 +443,8 @@ internal sealed class PageAssembly
         {
             AppLog.Info(LogCategory.General, $"assemble: {written} annotation change(s) written");
         }
+
+        return links;
     }
 
     private static void Rotate(FpdfDocumentT destination, int pageIndex, int quarterTurns)

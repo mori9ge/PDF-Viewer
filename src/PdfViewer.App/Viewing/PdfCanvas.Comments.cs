@@ -44,7 +44,34 @@ public sealed partial class PdfCanvas
         /// <summary>What the card holds.</summary>
         public CommentContent Content { get; set; } = annotation.CommentContent;
 
-        public bool IsChanged => CommentPolicy.OnClose(IsNew, Annotation.CommentContent, Content) != CommentAction.None;
+        /// <summary>The answer that is being written instead of the comment; null: the comment (decision 187).</summary>
+        public long? ReplyId { get; private set; }
+
+        /// <summary>What stands in the field for a new answer.</summary>
+        public CommentContent Draft { get; set; } = CommentContent.Empty;
+
+        /// <summary>What the text was before it was edited.</summary>
+        public CommentContent Original => ReplyId is not { } id ? Annotation.CommentContent : Annotation.Thread.Find(id)?.Content ?? CommentContent.Empty;
+
+        public CommentAction OnClose => IsNew || IsEditing ? CommentPolicy.OnClose(IsNew, Original, Content) : CommentAction.None;
+
+        public bool HasDraft => !string.IsNullOrWhiteSpace(Draft.Text);
+
+        public bool IsChanged => HasDraft || OnClose != CommentAction.None;
+
+        /// <summary>From reading to writing: the comment, or one of its answers.</summary>
+        public void Edit(long? replyId)
+        {
+            (IsEditing, ReplyId) = (true, replyId);
+            Content = Original;
+        }
+
+        /// <summary>Back to reading; what was typed must have been taken over.</summary>
+        public void Read()
+        {
+            (IsEditing, ReplyId) = (false, null);
+            Content = Original;
+        }
     }
 
     /// <summary>The comment in the card, or null.</summary>
@@ -202,13 +229,80 @@ public sealed partial class PdfCanvas
         return true;
     }
 
-    /// <summary>"Bearbeiten" in the card: from reading to writing.</summary>
+    /// <summary>"Bearbeiten" in the card: from reading to writing the comment.</summary>
     internal void EditOpenComment()
     {
         if (OpenComment is { CanEdit: true, IsEditing: false } edit && !AnnotationsLocked)
         {
-            edit.IsEditing = true;
+            edit.Edit(null);
             OpenCommentChanged?.Invoke(this, true);
+        }
+    }
+
+    // ---------------------------------------------------------------- answers and status (decision 187)
+
+    /// <summary>The open comment can be answered and settled, also one that is read-only itself.</summary>
+    internal bool CanAnswerComment => OpenComment is { IsNew: false } edit && CommentPolicy.CanAnswer(edit.Annotation) && !AnnotationsLocked;
+
+    /// <summary>"Bearbeiten" at an answer.</summary>
+    internal void EditReply(long id)
+    {
+        if (CanAnswerComment && OpenComment is { IsEditing: false } edit && edit.Annotation.Thread.Find(id) is { IsReadOnly: false })
+        {
+            edit.Edit(id);
+            OpenCommentChanged?.Invoke(this, true);
+        }
+    }
+
+    internal void DeleteReply(long id) => ChangeThread("Antwort gelöscht", (thread, _, _) => thread.Remove(id));
+
+    /// <summary>Adds what stands in the field for answers; the card stays open. False if there is nothing to add.</summary>
+    internal bool SendReply()
+    {
+        if (!CanAnswerComment || OpenComment is not { HasDraft: true } edit)
+        {
+            return false;
+        }
+
+        var draft = edit.Draft;
+        edit.Draft = CommentContent.Empty; // first: the change below shows the card anew
+        ChangeThread("Antwort hinzugefügt", (thread, author, now) => thread.Add(draft, author, now));
+        return true;
+    }
+
+    /// <summary>"Als gelöst markieren" and "Wieder öffnen".</summary>
+    internal void ToggleResolved()
+    {
+        if (OpenComment is { } edit)
+        {
+            var resolve = !edit.Annotation.Thread.Status.IsResolved;
+            ChangeThread(resolve ? "Kommentar als gelöst markiert" : "Kommentar wieder geöffnet", (thread, author, now) => thread.WithStatus(resolve, author, now));
+        }
+    }
+
+    /// <summary>The button of the card while something is written: an answer brings the card back to reading, a comment closes it.</summary>
+    internal void FinishEditing()
+    {
+        if (OpenComment is { ReplyId: not null } edit)
+        {
+            var draft = edit.Draft; // a new answer that is still being written stays in its field
+            edit.Draft = CommentContent.Empty;
+            TakeOver(edit);
+            edit.Read();
+            edit.Draft = draft;
+            OpenCommentChanged?.Invoke(this, true);
+        }
+        else
+        {
+            CommitComment();
+        }
+    }
+
+    private void ChangeThread(string description, Func<CommentThread, string, DateTimeOffset, CommentThread> change)
+    {
+        if (CanAnswerComment && OpenComment is { } edit && _session is { } session)
+        {
+            Replace(session, edit, a => a with { Thread = change(a.Thread, Settings.SettingsService.Current.CommentAuthor, DateTimeOffset.UtcNow) }, description);
         }
     }
 
@@ -235,22 +329,51 @@ public sealed partial class PdfCanvas
         OpenComment = null; // first: the change below raises AnnotationsChanged
         OpenCommentChanged?.Invoke(this, false);
         InvalidateVisual();
-        if (!commit || !edit.CanEdit || AnnotationsLocked || _session is not { } session)
+        if (commit)
+        {
+            TakeOver(edit);
+        }
+    }
+
+    /// <summary>Puts what was written into the document: the comment or an answer that was edited, then a new answer.</summary>
+    private void TakeOver(CommentEdit edit)
+    {
+        if (AnnotationsLocked || _session is not { } session)
         {
             return;
         }
 
-        var author = Settings.SettingsService.Current.CommentAuthor;
-        switch (CommentPolicy.OnClose(edit.IsNew, edit.Annotation.CommentContent, edit.Content))
+        var (author, now) = (Settings.SettingsService.Current.CommentAuthor, DateTimeOffset.UtcNow);
+        if (edit.ReplyId is { } reply)
+        {
+            if (edit.OnClose == CommentAction.Change) // without text it stays: "Löschen" removes an answer
+            {
+                Replace(session, edit, a => a with { Thread = a.Thread.Change(reply, edit.Content, author, now) }, "Antwort geändert");
+            }
+        }
+        else if (edit.CanEdit)
+        {
+            TakeOverComment(session, edit, author, now);
+        }
+
+        if (edit.HasDraft && !edit.IsNew && CommentPolicy.CanAnswer(edit.Annotation))
+        {
+            Replace(session, edit, a => a with { Thread = a.Thread.Add(edit.Draft, author, now) }, "Antwort hinzugefügt");
+        }
+    }
+
+    private static void TakeOverComment(DocumentSession session, CommentEdit edit, string author, DateTimeOffset now)
+    {
+        switch (edit.OnClose)
         {
             case CommentAction.Add:
-                session.Model.AddAnnotations(CommentPolicy.Attach(edit.Marks!, edit.Content, author, DateTimeOffset.UtcNow), "Kommentar hinzugefügt");
+                session.Model.AddAnnotations(CommentPolicy.Attach(edit.Marks!, edit.Content, author, now), "Kommentar hinzugefügt");
                 break;
             case CommentAction.Change:
-                Replace(session, edit, a => CommentPolicy.Write(a, edit.Content, author, DateTimeOffset.UtcNow), "Kommentar geändert");
+                Replace(session, edit, a => CommentPolicy.Write(a, edit.Content, author, now), "Kommentar geändert");
                 break;
             case CommentAction.ClearText:
-                Replace(session, edit, a => CommentPolicy.Clear(a, DateTimeOffset.UtcNow), "Kommentar entfernt");
+                Replace(session, edit, a => CommentPolicy.Clear(a, now, withAnswers: false), "Kommentar entfernt");
                 break;
         }
     }
@@ -270,11 +393,11 @@ public sealed partial class PdfCanvas
         }
         else
         {
-            Replace(session, edit, a => CommentPolicy.Clear(a, DateTimeOffset.UtcNow), "Kommentar gelöscht");
+            Replace(session, edit, a => CommentPolicy.Clear(a, DateTimeOffset.UtcNow, withAnswers: true), "Kommentar gelöscht");
         }
     }
 
-    /// <summary>The annotation as it is now (its color may have changed) with another comment.</summary>
+    /// <summary>The annotation as it is now (its color may have changed) with another comment or thread.</summary>
     private static void Replace(DocumentSession session, CommentEdit edit, Func<Annotation, Annotation> change, string description)
     {
         if (session.Model.GetAnnotations(edit.Key).Find(edit.Annotation.Id) is { } current)
@@ -298,12 +421,17 @@ public sealed partial class PdfCanvas
             return;
         }
 
-        var changed = edit.IsChanged;
-        var other = !current.CommentContent.Equals(edit.Annotation.CommentContent);
-        edit.Annotation = current;
-        if (other && !changed)
+        if (edit.ReplyId is { } reply && current.Thread.Find(reply) is null)
         {
-            edit.Content = current.CommentContent;
+            edit.Read(); // the answer being written is gone
+        }
+
+        var typed = edit.OnClose != CommentAction.None;
+        var other = !current.CommentContent.Equals(edit.Annotation.CommentContent) || !current.Thread.Equals(edit.Annotation.Thread);
+        edit.Annotation = current;
+        if (other && !typed)
+        {
+            edit.Content = edit.Original;
             OpenCommentChanged?.Invoke(this, false);
         }
     }
@@ -424,12 +552,12 @@ public sealed partial class PdfCanvas
         }
 
         var transform = PageTextTransform(page, pageViewRect);
-        foreach (var (_, sign) in CommentGeometry.Signs(comments, transform, _viewport.Width))
+        foreach (var (comment, sign) in CommentGeometry.Signs(comments, transform, _viewport.Width))
         {
             if (sign.Bottom > 0 && sign.Top < _viewport.Height)
             {
                 signs.PushTransform(new TranslateTransform(sign.X, sign.Y));
-                signs.DrawDrawing(AnnotationVisuals.CommentSign);
+                signs.DrawDrawing(comment.Thread.Status.IsResolved ? AnnotationVisuals.ResolvedCommentSign : AnnotationVisuals.CommentSign);
                 signs.Pop();
             }
         }

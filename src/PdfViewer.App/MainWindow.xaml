@@ -396,6 +396,10 @@
                                         <TextBlock x:Name="CommentNoInitials" Text="&#xE77B;" Style="{StaticResource Icon}" HorizontalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}" />
                                     </Grid>
                                 </Border>
+                                <Border x:Name="CommentStatus" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,0,0,0" Padding="8,2" CornerRadius="{DynamicResource Radius.Control}"
+                                        Background="{DynamicResource Brush.Layer}" BorderThickness="1" BorderBrush="{DynamicResource Brush.Divider}">
+                                    <TextBlock x:Name="CommentStatusText" FontSize="{DynamicResource FontSize.Caption}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </Border>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="CommentAuthorName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextPrimary}" />
                                     <TextBlock x:Name="CommentTime" FontSize="{DynamicResource FontSize.Caption}" Foreground="{DynamicResource Brush.TextSecondary}" />
@@ -406,40 +410,77 @@
                                 <Button x:Name="CommentDoneButton" Content="Kommentar speichern" Click="OnCommentDoneClick" KeyboardNavigation.TabIndex="5" ToolTip="Strg+Enter"
                                         Margin="8,0,0,0" Style="{StaticResource AccentButton}" />
                             </StackPanel>
-                            <TextBlock x:Name="CommentNote" DockPanel.Dock="Bottom" Margin="16,0,16,16" TextWrapping="Wrap" FontSize="{DynamicResource FontSize.Caption}"
-                                       Foreground="{DynamicResource Brush.TextSecondary}" Text="Schreibgeschützt oder aus einem anderen Programm. Der Kommentar bleibt unverändert in der Datei." />
-                            <Border x:Name="CommentField" Margin="16,0,16,12" CornerRadius="{DynamicResource Radius.Control}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.ControlStrongStroke}" />
-                                        <Style.Triggers>
-                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <DockPanel>
-                                    <!-- Bold, italic, underlined: the keyboard stays in the text. -->
-                                    <StackPanel x:Name="CommentFormatBar" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="4,0,4,4">
-                                        <ToggleButton x:Name="CommentBoldButton" Click="OnCommentFormatClick" Style="{StaticResource SubtleToggleButton}" KeyboardNavigation.TabIndex="1"
-                                                      ToolTip="Fett (Strg+B)" AutomationProperties.Name="Fett">
-                                            <TextBlock Text="&#xE8DD;" Style="{StaticResource Icon}" />
-                                        </ToggleButton>
-                                        <ToggleButton x:Name="CommentItalicButton" Click="OnCommentFormatClick" Style="{StaticResource SubtleToggleButton}" KeyboardNavigation.TabIndex="2"
-                                                      ToolTip="Kursiv (Strg+I)" AutomationProperties.Name="Kursiv">
-                                            <TextBlock Text="&#xE8DB;" Style="{StaticResource Icon}" />
-                                        </ToggleButton>
-                                        <ToggleButton x:Name="CommentUnderlineButton" Click="OnCommentFormatClick" Style="{StaticResource SubtleToggleButton}" KeyboardNavigation.TabIndex="3"
-                                                      ToolTip="Unterstrichen (Strg+U)" AutomationProperties.Name="Unterstrichen">
-                                            <TextBlock Text="&#xE8DC;" Style="{StaticResource Icon}" />
-                                        </ToggleButton>
-                                    </StackPanel>
-                                    <local:CommentEditor x:Name="CommentInput" Style="{StaticResource CommentText}" MaxHeight="220" KeyboardNavigation.TabIndex="0"
-                                                         TextChanged="OnCommentTextChanged" SelectionChanged="OnCommentSelectionChanged"
-                                                         MouseDoubleClick="OnCommentDoubleClick" AutomationProperties.Name="Kommentartext" />
-                                </DockPanel>
+                            <!-- A new answer: always visible, below what scrolls (decision 187). -->
+                            <Border x:Name="CommentReplyBar" DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Brush.Divider}" Padding="16,12">
+                                <Border BorderThickness="1" CornerRadius="{DynamicResource Radius.Control}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush.ControlStrongStroke}" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <DockPanel>
+                                        <Button x:Name="CommentSendButton" DockPanel.Dock="Right" VerticalAlignment="Bottom" Click="OnCommentSendClick" Style="{StaticResource ToolButton}"
+                                                KeyboardNavigation.TabIndex="9" ToolTip="Antwort senden (Strg+Enter)" AutomationProperties.Name="Antwort senden">
+                                            <TextBlock Text="&#xE724;" Style="{StaticResource Icon}" />
+                                        </Button>
+                                        <Grid>
+                                            <TextBlock x:Name="CommentReplyHint" Text="Antworten …" Margin="12,7,8,0" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                            <local:CommentEditor x:Name="CommentReplyInput" Style="{StaticResource CommentText}" Padding="6,7,4,7" MaxHeight="110" KeyboardNavigation.TabIndex="8"
+                                                                 TextChanged="OnCommentReplyChanged" AutomationProperties.Name="Antwort" />
+                                        </Grid>
+                                    </DockPanel>
+                                </Border>
                             </Border>
+                            <TextBlock x:Name="CommentNote" DockPanel.Dock="Bottom" Margin="16,0,16,12" TextWrapping="Wrap" FontSize="{DynamicResource FontSize.Caption}"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" Text="Schreibgeschützt oder aus einem anderen Programm. Der Kommentar bleibt unverändert in der Datei." />
+                            <ScrollViewer x:Name="CommentBody" VerticalScrollBarVisibility="Auto" Focusable="False" PreviewMouseWheel="OnCommentBodyWheel">
+                                <StackPanel>
+                                    <Border x:Name="CommentField" Margin="16,0,16,12" CornerRadius="{DynamicResource Radius.Control}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.ControlStrongStroke}" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <DockPanel>
+                                            <!-- Bold, italic, underlined: the keyboard stays in the text. -->
+                                            <StackPanel x:Name="CommentFormatBar" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="4,0,4,4">
+                                                <ToggleButton x:Name="CommentBoldButton" Click="OnCommentFormatClick" Style="{StaticResource SubtleToggleButton}" KeyboardNavigation.TabIndex="1"
+                                                              ToolTip="Fett (Strg+B)" AutomationProperties.Name="Fett">
+                                                    <TextBlock Text="&#xE8DD;" Style="{StaticResource Icon}" />
+                                                </ToggleButton>
+                                                <ToggleButton x:Name="CommentItalicButton" Click="OnCommentFormatClick" Style="{StaticResource SubtleToggleButton}" KeyboardNavigation.TabIndex="2"
+                                                              ToolTip="Kursiv (Strg+I)" AutomationProperties.Name="Kursiv">
+                                                    <TextBlock Text="&#xE8DB;" Style="{StaticResource Icon}" />
+                                                </ToggleButton>
+                                                <ToggleButton x:Name="CommentUnderlineButton" Click="OnCommentFormatClick" Style="{StaticResource SubtleToggleButton}" KeyboardNavigation.TabIndex="3"
+                                                              ToolTip="Unterstrichen (Strg+U)" AutomationProperties.Name="Unterstrichen">
+                                                    <TextBlock Text="&#xE8DC;" Style="{StaticResource Icon}" />
+                                                </ToggleButton>
+                                            </StackPanel>
+                                            <local:CommentEditor x:Name="CommentInput" Style="{StaticResource CommentText}" MaxHeight="220" KeyboardNavigation.TabIndex="0"
+                                                                 TextChanged="OnCommentTextChanged" SelectionChanged="OnCommentSelectionChanged"
+                                                                 MouseDoubleClick="OnCommentDoubleClick" AutomationProperties.Name="Kommentartext" />
+                                        </DockPanel>
+                                    </Border>
+                                    <StackPanel x:Name="CommentReplies" />
+                                    <Button x:Name="CommentResolveButton" Click="OnCommentResolveClick" HorizontalAlignment="Right" Margin="16,0,16,12" KeyboardNavigation.TabIndex="7">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="CommentResolveIcon" Style="{StaticResource Icon}" FontSize="{DynamicResource Size.IconSmall}" Margin="0,0,8,0" />
+                                            <TextBlock x:Name="CommentResolveText" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </ScrollViewer>
                         </DockPanel>
                     </Border>
                 </Canvas>

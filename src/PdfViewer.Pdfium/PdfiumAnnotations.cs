@@ -4,6 +4,7 @@ using System.Text;
 using PdfViewer.Core;
 using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Documents;
+using PdfViewer.Core.Security;
 using PdfViewer.Core.Text;
 using PDFiumCore;
 
@@ -46,6 +47,14 @@ internal static class PdfiumAnnotations
     /// <summary>ReadOnly, Locked or LockedContents.</summary>
     private const int FlagsLocked = 64 | 128 | 512;
 
+    /// <summary>Hidden, Print, NoZoom, NoRotate: what other programs give answers.</summary>
+    private const int FlagsOfAnswer = 2 | 4 | 8 | 16;
+
+    /// <summary>Status of a comment as in PDF 32000-1, 12.5.6.3.</summary>
+    private const string ReviewModel = "Review";
+    private const string ResolvedState = "Completed";
+    private const string OpenState = "None";
+
     /// <summary>
     /// Private key of text boxes written here: alignment and text rotation ("q=1 r=90"). PDFium has no function to set
     /// number values of annotations, so /Q and /Rotate cannot be written; the appearance stream carries both anyway.
@@ -63,15 +72,22 @@ internal static class PdfiumAnnotations
     public static List<Annotation> ReadAndRemove(FpdfPageT page, Affine userToPage, int pageRotation = 0)
     {
         var result = new List<Annotation>();
-        var remove = new List<int>();
+        var remove = new SortedSet<int>();
         var positions = Positions(page);
+        var answers = ReadAnswers(page, positions);
+        var ofComments = answers.Values.SelectMany(a => a).Select(a => a.Index).ToHashSet();
         for (var k = 0; k < positions.Count; k++)
         {
+            if (ofComments.Contains(k))
+            {
+                continue;
+            }
+
             var annot = fpdf_annot.FPDFPageGetAnnot(page, positions[k]);
             try
             {
                 var flags = fpdf_annot.FPDFAnnotGetFlags(annot);
-                if ((flags & FlagsInvisible) != 0)
+                if ((flags & FlagsInvisible) != 0 || fpdf_annot.FPDFAnnotHasKey(annot, "State") != 0)
                 {
                     continue;
                 }
@@ -98,11 +114,12 @@ internal static class PdfiumAnnotations
                 }
 
                 var (comment, cut) = subtype == SubtypeFreeText ? (string.Empty, false) : CommentText.FromFile(GetString(annot, "Contents"));
-                if (annotation is HighlightAnnotation or InkAnnotation or TextBoxAnnotation || (annotation is not null && !string.IsNullOrWhiteSpace(comment)))
+                if (annotation is HighlightAnnotation or InkAnnotation or TextBoxAnnotation || (annotation is not null && (!string.IsNullOrWhiteSpace(comment) || answers.ContainsKey(k))))
                 {
-                    // Programs often put a reply exactly on its parent: below it, a click there opens the parent.
+                    // An answer whose comment is not shown stands for itself. Programs often put it exactly on its parent: below it, a click there opens the parent.
                     result.Insert(annotation is ForeignComment && IsReply(page, annot) ? 0 : result.Count,
-                        (subtype == SubtypeFreeText ? annotation : WithComment(annot, annotation, comment, cut)) with { FileIndex = k, IsReadOnly = cut || annotation is ForeignComment || (flags & FlagsLocked) != 0 });
+                        (subtype == SubtypeFreeText ? annotation : WithComment(annot, annotation, comment, cut)) with { FileIndex = k, IsReadOnly = cut || annotation is ForeignComment || (flags & FlagsLocked) != 0, Thread = ThreadOf(answers.GetValueOrDefault(k)) });
+                    remove.UnionWith((answers.GetValueOrDefault(k) ?? new List<Answer>()).Where(a => a.State is null).Select(a => positions[a.Index])); // the card shows them
                 }
             }
             finally
@@ -111,12 +128,182 @@ internal static class PdfiumAnnotations
             }
         }
 
-        for (var k = remove.Count - 1; k >= 0; k--)
+        foreach (var position in remove.Reverse())
         {
-            fpdf_annot.FPDFPageRemoveAnnot(page, remove[k]);
+            fpdf_annot.FPDFPageRemoveAnnot(page, position);
         }
 
         return result;
+    }
+
+    // ---------------------------------------------------------------- answers and status (decision 187)
+
+    /// <summary>A Text annotation that refers to another one: an answer, or an entry about the status of a comment.</summary>
+    /// <param name="Index">Where it stands (<see cref="Annotation.FileIndex"/>).</param>
+    /// <param name="Parent">What it refers to directly.</param>
+    /// <param name="State">/State of a status entry; null for an answer.</param>
+    private sealed record Answer(int Index, int Parent, CommentReply Reply, string? State, string Model);
+
+    /// <summary>The answers of a page by the comment they belong to in the end; those to comments that are not shown are left out.</summary>
+    private static Dictionary<int, List<Answer>> ReadAnswers(FpdfPageT page, List<int> positions)
+    {
+        var found = new Dictionary<int, Answer>();
+        var indexOf = new Dictionary<int, int>();
+        for (var k = 0; k < positions.Count; k++)
+        {
+            indexOf[positions[k]] = k;
+        }
+
+        for (var k = 0; k < positions.Count; k++)
+        {
+            var annot = fpdf_annot.FPDFPageGetAnnot(page, positions[k]);
+            try
+            {
+                if (fpdf_annot.FPDFAnnotGetSubtype(annot) == SubtypeText && fpdf_annot.FPDFAnnotHasKey(annot, "IRT") != 0
+                    && indexOf.TryGetValue(LinkedPosition(page, annot, "IRT"), out var parent))
+                {
+                    found.Add(k, ReadAnswer(annot, k, parent));
+                }
+            }
+            finally
+            {
+                fpdf_annot.FPDFPageCloseAnnot(annot);
+            }
+        }
+
+        var result = new Dictionary<int, List<Answer>>();
+        foreach (var answer in found.Values)
+        {
+            var root = answer.Parent;
+            for (var steps = 0; steps < found.Count && found.TryGetValue(root, out var next); steps++)
+            {
+                root = next.Parent;
+            }
+
+            if (!found.ContainsKey(root) && ShowsComment(page, positions[root]))
+            {
+                if (!result.TryGetValue(root, out var list))
+                {
+                    result.Add(root, list = new List<Answer>());
+                }
+
+                list.Add(answer);
+            }
+        }
+
+        return result;
+    }
+
+    private static bool ShowsComment(FpdfPageT page, int position)
+    {
+        var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
+        try
+        {
+            return CanCarryComment(fpdf_annot.FPDFAnnotGetSubtype(annot)) && (fpdf_annot.FPDFAnnotGetFlags(annot) & FlagsInvisible) == 0;
+        }
+        finally
+        {
+            fpdf_annot.FPDFPageCloseAnnot(annot);
+        }
+    }
+
+    private static Answer ReadAnswer(FpdfAnnotationT annot, int index, int parent)
+    {
+        var (text, cut) = CommentText.FromFile(GetString(annot, "Contents"));
+        var content = cut || text.Length == 0 ? CommentContent.Plain(text) : CommentRichText.FromFile(GetString(annot, "RC"), text);
+        var reply = new CommentReply(AnnotationIds.Next(), content, CommentByline.NormalizeName(GetString(annot, "T")), ReadDate(annot))
+        {
+            FileIndex = index,
+            IsReadOnly = cut || (fpdf_annot.FPDFAnnotGetFlags(annot) & FlagsLocked) != 0,
+        };
+        return new Answer(index, parent, reply, fpdf_annot.FPDFAnnotHasKey(annot, "State") != 0 ? GetString(annot, "State") : null, GetString(annot, "StateModel"));
+    }
+
+    private static DateTimeOffset? ReadDate(FpdfAnnotationT annot) =>
+        CommentByline.FromFile(GetString(annot, "M")) ?? CommentByline.FromFile(GetString(annot, "CreationDate"));
+
+    /// <summary>
+    /// In the order of the file, which is the one they were written in: the date of an answer changes when it is edited. The status is what
+    /// the latest entry about the comment itself says.
+    /// </summary>
+    private static CommentThread ThreadOf(List<Answer>? answers)
+    {
+        if (answers is null)
+        {
+            return CommentThread.Empty;
+        }
+
+        var ordered = answers.OrderBy(a => a.Reply.Modified ?? DateTimeOffset.MinValue).ThenBy(a => a.Index).ToList();
+        var replies = new List<CommentReply>();
+        var idOf = new Dictionary<int, long>();
+        foreach (var answer in answers.Where(a => a.State is null).OrderBy(a => a.Index))
+        {
+            replies.Add(answer.Reply with { InReplyTo = idOf.TryGetValue(answer.Parent, out var id) ? id : null });
+            idOf.Add(answer.Index, answer.Reply.Id);
+        }
+
+        var all = answers.Select(a => a.Index).ToHashSet();
+        var last = ordered.LastOrDefault(a => a.State is not null && a.Model == ReviewModel && !all.Contains(a.Parent));
+        var status = last is null ? CommentStatus.Open : new CommentStatus(last.State == ResolvedState, last.Reply.Author, last.Reply.Modified);
+        return CommentThread.Create(replies, status, ordered.Where(a => a.State is not null).Select(a => a.Index));
+    }
+
+    /// <summary>
+    /// Writes the new answers of a comment and its status. Like other programs do it they are hidden on the page (nothing covers the
+    /// text, nothing is printed); viewers show them with the comment.
+    /// </summary>
+    private static void WriteAnswers(FpdfPageT page, Annotation annotation, bool newStatus, int parent, List<AnnotationLink> links)
+    {
+        void Write(CommentContent content, string author, DateTimeOffset? modified, string? state)
+        {
+            var annot = Create(page, SubtypeText);
+            try
+            {
+                using var rect = new FS_RECTF_();
+                var comment = fpdf_annot.FPDFPageGetAnnot(page, parent);
+                fpdf_annot.FPDFAnnotGetRect(comment, rect);
+                fpdf_annot.FPDFPageCloseAnnot(comment);
+                fpdf_annot.FPDFAnnotSetRect(annot, rect);
+                fpdf_annot.FPDFAnnotSetFlags(annot, FlagsOfAnswer);
+                WriteComment(annot, content, author, modified, isNew: true);
+                if (state is not null)
+                {
+                    SetString(annot, "StateModel", ReviewModel);
+                    SetString(annot, "State", state);
+                }
+
+                var link = AnnotationLink.Create(parent, fpdf_annot.FPDFPageGetAnnotCount(page) - 1);
+                SetString(annot, "IRT", link.Placeholder);
+                links.Add(link);
+            }
+            finally
+            {
+                fpdf_annot.FPDFPageCloseAnnot(annot);
+            }
+        }
+
+        foreach (var reply in annotation.Thread.Replies.Where(r => r.FileIndex < 0))
+        {
+            Write(reply.Content, reply.Author, reply.Modified, null);
+        }
+
+        if (newStatus)
+        {
+            var status = annotation.Thread.Status;
+            Write(CommentContent.Plain(status.IsResolved ? "Gelöst" : "Wieder geöffnet"), status.Author, status.Modified, status.IsResolved ? ResolvedState : OpenState);
+        }
+    }
+
+    /// <summary>Another text for an answer of the file.</summary>
+    private static void UpdateAnswer(FpdfPageT page, int position, CommentReply reply)
+    {
+        var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
+        if (fpdf_annot.FPDFAnnotGetSubtype(annot) == SubtypeText)
+        {
+            WriteComment(annot, reply.Content, reply.Author, reply.Modified, isNew: false);
+        }
+
+        fpdf_annot.FPDFPageCloseAnnot(annot);
     }
 
     /// <summary>
@@ -152,11 +339,13 @@ internal static class PdfiumAnnotations
     /// </summary>
     /// <param name="pageToUser">Page coordinates to PDF user space.</param>
     /// <param name="pageRotation">/Rotate of the page whose page coordinates the annotations use (the source page's own one).</param>
-    public static void Apply(FpdfPageT page, IReadOnlyList<AnnotationEdit> edits, Affine pageToUser, int pageRotation = 0)
+    /// <returns>What new answers refer to: PDFium cannot write references (<see cref="AnnotationLink"/>).</returns>
+    public static IReadOnlyList<AnnotationLink> Apply(FpdfPageT page, IReadOnlyList<AnnotationEdit> edits, Affine pageToUser, int pageRotation = 0)
     {
         // All positions are those before the first change.
         var positions = Positions(page);
-        var add = new List<Annotation>();
+        var add = new List<AnnotationEdit>();
+        var updated = new List<(int Position, AnnotationEdit Edit)>();
         var remove = new SortedSet<int>();
         var recolored = new List<int>();
         foreach (var edit in edits)
@@ -167,12 +356,20 @@ internal static class PdfiumAnnotations
                 case AnnotationEditKind.Remove when position >= 0:
                     MarkForRemoval(page, position, remove);
                     break;
+                case AnnotationEditKind.UpdateReply when position >= 0:
+                    UpdateAnswer(page, position, edit.Reply!);
+                    break;
                 case AnnotationEditKind.Update when position < 0 || !Update(page, position, edit):
                 case AnnotationEditKind.Add:
-                    add.Add(edit.Annotation!);
+                    add.Add(edit);
                     break;
-                case AnnotationEditKind.Update when edit.NewColor:
-                    recolored.Add(position);
+                case AnnotationEditKind.Update:
+                    updated.Add((position, edit));
+                    if (edit.NewColor)
+                    {
+                        recolored.Add(position);
+                    }
+
                     break;
             }
         }
@@ -182,11 +379,14 @@ internal static class PdfiumAnnotations
             fpdf_annot.FPDFPageRemoveAnnot(page, position);
         }
 
-        var made = recolored.Select(p => p - remove.Count(r => r < p)).ToHashSet();
+        int Now(int position) => position - remove.Count(r => r < position);
+        var made = recolored.Select(Now).ToHashSet();
+        var answered = updated.Select(u => (Position: Now(u.Position), u.Edit)).ToList();
         var before = fpdf_annot.FPDFPageGetAnnotCount(page);
-        foreach (var annotation in add)
+        foreach (var edit in add)
         {
-            switch (annotation)
+            answered.Add((fpdf_annot.FPDFPageGetAnnotCount(page), edit));
+            switch (edit.Annotation)
             {
                 case HighlightAnnotation h:
                     WriteHighlight(page, h, pageToUser);
@@ -201,10 +401,18 @@ internal static class PdfiumAnnotations
         }
 
         made.UnionWith(Enumerable.Range(before, fpdf_annot.FPDFPageGetAnnotCount(page) - before));
-        if (made.Count > 0)
+        var links = new List<AnnotationLink>();
+        foreach (var (position, edit) in answered)
         {
-            GenerateAppearances(page, made);
+            WriteAnswers(page, edit.Annotation!, edit.NewStatus, position, links);
         }
+
+        if (made.Count > 0 || links.Count > 0)
+        {
+            GenerateAppearances(page, made); // also makes every annotation an object of its own that a reference can name
+        }
+
+        return links;
     }
 
     /// <summary>
@@ -272,13 +480,13 @@ internal static class PdfiumAnnotations
     }
 
 
-    /// <summary>The annotation and the pop-up window that belongs to it. Only kinds the viewer manages are ever removed.</summary>
+    /// <summary>The annotation and the pop-up window that belongs to it. Only kinds the viewer manages and answers are ever removed.</summary>
     private static void MarkForRemoval(FpdfPageT page, int position, SortedSet<int> remove)
     {
         var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
         try
         {
-            if (fpdf_annot.FPDFAnnotGetSubtype(annot) is not (SubtypeHighlight or SubtypeInk or SubtypeFreeText))
+            if (fpdf_annot.FPDFAnnotGetSubtype(annot) is not (SubtypeHighlight or SubtypeInk or SubtypeFreeText) && fpdf_annot.FPDFAnnotHasKey(annot, "IRT") == 0)
             {
                 return;
             }
@@ -301,8 +509,13 @@ internal static class PdfiumAnnotations
         var annot = fpdf_annot.FPDFPageGetAnnot(page, position);
         try
         {
-            var expected = edit.Annotation is InkAnnotation ? SubtypeInk : SubtypeHighlight;
-            if (fpdf_annot.FPDFAnnotGetSubtype(annot) != expected)
+            var subtype = fpdf_annot.FPDFAnnotGetSubtype(annot);
+            if (edit.Annotation is ForeignComment)
+            {
+                return CanCarryComment(subtype); // only answered: it stays as it is
+            }
+
+            if (subtype != (edit.Annotation is InkAnnotation ? SubtypeInk : SubtypeHighlight))
             {
                 return false;
             }
@@ -318,9 +531,9 @@ internal static class PdfiumAnnotations
 
             if (edit.NewComment)
             {
-                WriteComment(annot, edit.Annotation!);
+                WriteComment(annot, edit.Annotation!, isNew: false);
             }
-            else if (fpdf_annot.FPDFAnnotHasKey(annot, "M") != 0)
+            else if (edit.NewColor && fpdf_annot.FPDFAnnotHasKey(annot, "M") != 0)
             {
                 SetString(annot, "M", CommentByline.ToFile(DateTimeOffset.UtcNow));
             }
@@ -874,33 +1087,36 @@ internal static class PdfiumAnnotations
     {
         CommentContent = cut || comment.Length == 0 ? CommentContent.Plain(comment) : CommentRichText.FromFile(GetString(annot, "RC"), comment),
         Author = CommentByline.NormalizeName(GetString(annot, "T")),
-        Modified = CommentByline.FromFile(GetString(annot, "M")) ?? CommentByline.FromFile(GetString(annot, "CreationDate")),
+        Modified = ReadDate(annot),
     };
 
     /// <summary>
     /// The comment of a new or changed annotation: plain text, the formatted version, author and date. A formatted version that is already
     /// there is replaced in any case: other viewers prefer it, so the old text would stay there.
     /// </summary>
-    private static void WriteComment(FpdfAnnotationT annot, Annotation annotation)
+    private static void WriteComment(FpdfAnnotationT annot, CommentContent content, string author, DateTimeOffset? modified, bool isNew)
     {
-        SetString(annot, "Contents", CommentText.ToFile(annotation.Comment));
-        if (annotation.CommentContent.IsFormatted || fpdf_annot.FPDFAnnotHasKey(annot, "RC") != 0)
+        SetString(annot, "Contents", CommentText.ToFile(content.Text));
+        if (content.IsFormatted || fpdf_annot.FPDFAnnotHasKey(annot, "RC") != 0)
         {
-            SetString(annot, "RC", CommentRichText.ToFile(annotation.CommentContent));
+            SetString(annot, "RC", CommentRichText.ToFile(content));
         }
 
-        if (annotation.Author.Length > 0)
+        if (author.Length > 0)
         {
-            SetString(annot, "T", annotation.Author);
+            SetString(annot, "T", author);
         }
 
-        var date = CommentByline.ToFile(annotation.Modified ?? DateTimeOffset.UtcNow);
+        var date = CommentByline.ToFile(modified ?? DateTimeOffset.UtcNow);
         SetString(annot, "M", date);
-        if (annotation.FileIndex < 0)
+        if (isNew)
         {
             SetString(annot, "CreationDate", date);
         }
     }
+
+    private static void WriteComment(FpdfAnnotationT annot, Annotation annotation, bool isNew) =>
+        WriteComment(annot, annotation.CommentContent, annotation.Author, annotation.Modified, isNew);
 
     private static FpdfAnnotationT Create(FpdfPageT page, int subtype)
     {
@@ -924,9 +1140,9 @@ internal static class PdfiumAnnotations
         var annot = Create(page, SubtypeHighlight);
         try
         {
-            if (highlight.HasComment)
+            if (!string.IsNullOrWhiteSpace(highlight.Comment))
             {
-                WriteComment(annot, highlight);
+                WriteComment(annot, highlight, isNew: true);
             }
 
             var c = highlight.Color;
@@ -963,9 +1179,9 @@ internal static class PdfiumAnnotations
         var annot = Create(page, SubtypeInk);
         try
         {
-            if (ink.HasComment)
+            if (!string.IsNullOrWhiteSpace(ink.Comment))
             {
-                WriteComment(annot, ink);
+                WriteComment(annot, ink, isNew: true);
             }
 
             var c = ink.Color;

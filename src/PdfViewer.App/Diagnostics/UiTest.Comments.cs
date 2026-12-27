@@ -19,6 +19,7 @@ namespace PdfViewer.App.Diagnostics;
 internal sealed partial class UiTest
 {
     private static readonly int[] CommentCardPage = { 1 };
+    private static readonly string[] SavedAnswers = { "Geänderte Antwort", "Zweite Antwort\nmit Zeile" };
     private const string CommentSample = "Prüfen: § 5 Absatz 2\nZweite Zeile mit ÄÖÜ und ß";
 
     private async Task CommentScenarioAsync()
@@ -47,6 +48,7 @@ internal sealed partial class UiTest
             Canvas.SetZoom(1.0);
             await WaitIdleAsync();
             await MakeAndChangeCommentsAsync(Check);
+            await AnswerCommentsAsync(Check);
             await CommentCardPlacesAsync(Check);
             await SaveCommentsAsync(copy, Check);
             await CommentAreaAsync(Path.Combine(folder, "notext.pdf"), Check);
@@ -74,7 +76,11 @@ internal sealed partial class UiTest
     /// <summary>"…" of the card: 0 edit, 1 delete.</summary>
     private void PickFromCommentMenu(int index)
     {
-        var menu = _window.OpenCommentMenuForTest()!;
+        PickFrom(_window.OpenCommentMenuForTest()!, index);
+    }
+
+    private static void PickFrom(ContextMenu menu, int index)
+    {
         ((MenuItem)menu.Items[index]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         menu.IsOpen = false;
     }
@@ -175,6 +181,84 @@ internal sealed partial class UiTest
         check(CommentsOn(0).Count == 1, "undo does not bring back a deleted comment");
     }
 
+    /// <summary>Answers and status (decision 187): send, change, delete, settle, open again, undo; a draft is not lost and Esc drops it.</summary>
+    private async Task AnswerCommentsAsync(Action<bool, string> check)
+    {
+        var model = Session.Model;
+        var reply = _window.CommentReplyInputForTest;
+        async Task OpenAsync()
+        {
+            ClickForTest(SignOf(0, CommentsOn(0)[0]));
+            await RenderFrameAsync();
+        }
+
+        await OpenAsync();
+        check(_window.CommentThreadForTest == ("Offen", "Als gelöst markieren", 0) && !_window.CommentSendButtonForTest.IsEnabled, "a comment without answers");
+        reply.Text = "Gute Idee! Ich habe die Studie ergänzt.";
+        check(_window.CommentSendButtonForTest.IsEnabled, "an answer cannot be sent");
+        Press(_window.CommentSendButtonForTest);
+        await RenderFrameAsync();
+        var thread = CommentsOn(0)[0].Thread;
+        check(thread.Replies.Length == 1 && thread.Replies[0].Author == "Max Beispiel" && reply.Text.Length == 0 && _window.CommentThreadForTest.Replies == 1 && _window.CommentCardForTest is not null, "the answer was not added");
+
+        // A draft survives an undo and a click beside the card, not Esc.
+        reply.Text = "Zweite Antwort\nmit Zeile";
+        model.Undo();
+        await RenderFrameAsync();
+        check(_window.CommentThreadForTest.Replies == 0 && reply.Text == "Zweite Antwort\nmit Zeile", "undo drops the draft or keeps the answer");
+        model.Redo();
+        ClickForTest(new Point(5, 5));
+        await RenderFrameAsync();
+        check(CommentsOn(0)[0].Thread.Replies.Length == 2 && _window.CommentCardForTest is null, "a draft was lost");
+        await OpenAsync();
+        reply.Text = "verworfen";
+        CardKey(Key.Escape);
+        await OpenAsync();
+        check(CommentsOn(0)[0].Thread.Replies.Length == 2 && reply.Text.Length == 0, "Esc keeps the draft");
+
+        // Settled: shown in the card and by the sign.
+        Press(_window.CommentResolveButtonForTest);
+        await RenderFrameAsync();
+        check(CommentsOn(0)[0].Thread.Status.IsResolved && _window.CommentThreadForTest == ("Gelöst", "Wieder öffnen", 2), $"not settled: {_window.CommentThreadForTest}");
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "6-antworten", 1.0, 1.5);
+
+        // An answer is changed in the same editor; the card comes back to reading.
+        var first = CommentsOn(0)[0].Thread.Replies[0].Id;
+        PickFrom(_window.OpenReplyMenuForTest(first)!, 0);
+        await RenderFrameAsync();
+        check(_window.CommentBylineForTest.Title == "Antwort bearbeiten" && _window.CommentInputForTest.Text.StartsWith("Gute Idee", StringComparison.Ordinal), "the answer is not in the editor");
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "6-antwort-bearbeiten", 1.0);
+        _window.CommentInputForTest.Text = "Geänderte Antwort";
+        Press(_window.CommentDoneButtonForTest);
+        await RenderFrameAsync();
+        check(CommentsOn(0)[0].Thread.Replies[0].Content.Text == "Geänderte Antwort" && Canvas.OpenComment is { IsEditing: false } && _window.CommentInputForTest.Comment.Equals(CommentsOn(0)[0].CommentContent), "the answer was not changed");
+        PickFrom(_window.OpenReplyMenuForTest(first)!, 1);
+        await RenderFrameAsync();
+        check(CommentsOn(0)[0].Thread.Replies.Length == 1, "the answer was not deleted");
+        model.Undo();
+        await RenderFrameAsync();
+        check(_window.CommentThreadForTest.Replies == 2, "the card does not follow undo");
+
+        // Many answers: the card scrolls, the field stays in view.
+        var steps = 0;
+        for (; steps < 12; steps++)
+        {
+            reply.Text = $"Antwort {steps} mit etwas mehr Text, damit sie über zwei Zeilen geht";
+            Press(_window.CommentSendButtonForTest);
+        }
+
+        await RenderFrameAsync();
+        check(_window.CommentCardForTest is { Top: >= 0 } card && card.Bottom <= Canvas.ActualHeight && _window.CommentSendButtonForTest.TranslatePoint(default, Canvas).Y < card.Bottom, "the field for answers is out of view");
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "6-viele-antworten", 1.0);
+        for (; steps > 0; steps--)
+        {
+            model.Undo();
+        }
+
+        Canvas.CancelComment();
+        await RenderFrameAsync();
+    }
+
     /// <summary>The card is completely in the view beside its mark at every zoom and rotation, also at the edges of the page.</summary>
     private async Task CommentCardPlacesAsync(Action<bool, string> check)
     {
@@ -254,6 +338,8 @@ internal sealed partial class UiTest
         await WaitIdleAsync();
         check(CommentsOn(0).Select(c => c.Comment).Order(StringComparer.Ordinal).SequenceEqual(new[] { CommentSample, "noch offen §" }.Order(StringComparer.Ordinal)), "the comments did not come back from the file");
         check(CommentsOn(0).Any(c => c.CommentContent.IsFormatted && c.CommentContent.Runs[0] == new CommentRun(7, CommentStyle.Bold | CommentStyle.Underline) && c.Author == "Max Beispiel"), "formats or name did not come back from the file");
+        var saved = CommentsOn(0).Single(c => c.Comment == CommentSample).Thread;
+        check(saved.Status is { IsResolved: true, Author: "Max Beispiel" } && saved.Replies.Select(r => r.Content.Text).SequenceEqual(SavedAnswers), "answers or status did not come back from the file");
         check(CommentsOn(1).Count == 0, "undone comments were saved");
 
         // Closing the tab counts a comment still being written as a change.
@@ -305,15 +391,22 @@ internal sealed partial class UiTest
 
         // By keyboard through the whole document and back to the first one.
         var seen = new List<string>();
-        for (var i = 0; i < 9; i++)
+        for (var i = 0; i < 8; i++)
         {
             check(await Canvas.GoToNextCommentAsync(), "no next comment");
             await RenderFrameAsync();
             seen.Add(Canvas.OpenComment?.Annotation.Comment.Split(' ', '\n')[0] ?? "-");
         }
 
-        check(string.Join(",", seen) == "Notiz,Antwort,Prüfen:,Unterstrichen:,Rechteck,Zeichnung,Gesperrter,Kommentar,Notiz", "order: " + string.Join(",", seen));
+        check(string.Join(",", seen) == "Notiz,Prüfen:,Unterstrichen:,Rechteck,Zeichnung,Gesperrter,Kommentar,Notiz", "order: " + string.Join(",", seen));
         check(_window.CommentInputForTest.IsReadOnly && _window.OpenCommentMenuForTest() is null && !_window.CommentDoneButtonForTest.IsVisible && !Canvas.OpenComment!.CanEdit, "a sticky note of another program can be changed");
+        _window.CommentReplyInputForTest.Text = "Antwort auf die Notiz";
+        Press(_window.CommentSendButtonForTest);
+        await RenderFrameAsync();
+        check(Session.Model.UndoDescription == "Antwort hinzugefügt" && _window.CommentThreadForTest == ("Offen", "Als gelöst markieren", 1), $"a sticky note of another program cannot be answered: {_window.CommentThreadForTest}");
+        Session.Model.Undo();
+        await RenderFrameAsync();
+        check(_window.CommentThreadForTest.Replies == 0 && !Session.Model.IsDirty, "undo does not take back an answer");
         Canvas.CommitComment();
         check(!Canvas.DeleteSelectedAnnotation() || Session.Model.IsDirty == false, "a sticky note of another program was deleted");
 

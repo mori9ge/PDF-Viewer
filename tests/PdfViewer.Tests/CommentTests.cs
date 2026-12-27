@@ -486,6 +486,90 @@ public sealed class CommentTests
         Assert.Equal(ToolMode.Select, tools.Mode);
     }
 
+    // ---------------------------------------------------------------- answers and status (decision 187)
+
+    private static CommentThread Answered(params (int FileIndex, int Parent, bool Locked)[] replies)
+    {
+        var list = new List<CommentReply>();
+        foreach (var (index, parent, locked) in replies)
+        {
+            list.Add(new CommentReply(AnnotationIds.Next(), CommentContent.Plain($"Antwort {index}"), "Erika", Now) { FileIndex = index, IsReadOnly = locked, InReplyTo = parent < 0 ? null : list[parent].Id });
+        }
+
+        return CommentThread.Create(list, CommentStatus.Open, new[] { 90, 91 });
+    }
+
+    [Fact]
+    public void An_answer_takes_the_answers_to_it_along_unless_one_is_locked()
+    {
+        var thread = Answered((1, -1, false), (2, 0, false), (3, -1, false), (4, 1, false));
+        Assert.Equal(new[] { 3 }, thread.Remove(thread.Replies[0].Id).Replies.Select(r => r.FileIndex));
+        Assert.Equal(new[] { 1, 2, 4 }, thread.Remove(thread.Replies[2].Id).Replies.Select(r => r.FileIndex));
+        Assert.Same(thread, thread.Remove(999_999));
+        var locked = Answered((1, -1, false), (2, 0, true));
+        Assert.Same(locked, locked.Remove(locked.Replies[0].Id));
+        Assert.Same(locked, locked.Change(locked.Replies[1].Id, CommentContent.Plain("neu"), "Max", Now));
+        Assert.Equal(("neu", "Erika"), (locked.Change(locked.Replies[0].Id, CommentContent.Plain("neu"), "Max", Now).Replies[0].Content.Text, locked.Replies[0].Author));
+    }
+
+    [Fact]
+    public void Everyone_may_answer_and_settle_but_not_change_a_read_only_comment()
+    {
+        var (locked, foreign) = (Highlight(comment: "x", fileIndex: 0, locked: true), Foreign(1));
+        var model = Model(out var page, locked, foreign);
+        foreach (var a in new Annotation[] { locked, foreign })
+        {
+            Assert.True(CommentPolicy.CanAnswer(a));
+            var answered = a with { Thread = a.Thread.Add(CommentContent.Plain("Antwort"), " Max ", Now).WithStatus(true, "Max", Now) };
+            Assert.False(model.ReplaceAnnotation(page, answered with { Comment = "neu" }, "x"));
+            Assert.True(model.ReplaceAnnotation(page, answered, "Antwort hinzugefügt"));
+            Assert.Equal(("Max", true), (model.GetAnnotations(page).Find(a.Id)!.Thread.Replies.Single().Author, model.GetAnnotations(page).Find(a.Id)!.Thread.Status.IsResolved));
+        }
+
+        var edits = AnnotationEdit.ForSaving(model.GetAnnotations(page));
+        Assert.Equal(new[] { (AnnotationEditKind.Update, 0, false, false, true), (AnnotationEditKind.Update, 1, false, false, true) }, edits.Select(e => (e.Kind, e.FileIndex, e.NewColor, e.NewComment, e.NewStatus)));
+        model.Undo();
+        model.Undo();
+        Assert.Empty(AnnotationEdit.ForSaving(model.GetAnnotations(page)));
+        Assert.False(CommentPolicy.CanAnswer(Highlight()));
+    }
+
+    [Fact]
+    public void Saving_names_exactly_what_changed_about_answers()
+    {
+        var comment = Highlight(comment: "x", fileIndex: 0) with { Thread = Answered((1, -1, false), (2, -1, false), (3, -1, false)) };
+        IReadOnlyList<(AnnotationEditKind, int, bool)> Edits(Func<CommentThread, CommentThread> change)
+        {
+            var model = Model(out var page, comment);
+            model.ReplaceAnnotation(page, comment with { Thread = change(comment.Thread) }, "x");
+            return AnnotationEdit.ForSaving(model.GetAnnotations(page)).Select(e => (e.Kind, e.FileIndex, e.NewStatus)).ToArray();
+        }
+
+        Assert.Equal(new[] { (AnnotationEditKind.UpdateReply, 1, false), (AnnotationEditKind.Remove, 2, false) }, Edits(t => t.Change(t.Replies[0].Id, CommentContent.Plain("neu"), "", Now).Remove(t.Replies[1].Id)));
+        Assert.Equal(new[] { (AnnotationEditKind.Update, 0, false) }, Edits(t => t.Add(CommentContent.Plain("neu"), "", Now)));
+        Assert.Equal(new[] { (AnnotationEditKind.Update, 0, true) }, Edits(t => t.WithStatus(true, "", Now)));
+        Assert.Empty(Edits(t => t.WithStatus(true, "", Now).WithStatus(false, "", Now))); // as the file has it
+
+        // Deleting the comment, or printing it, takes everything along that hangs on it.
+        var all = Model(out var first, comment);
+        all.RemoveAnnotation(first, comment.Id);
+        Assert.Equal(new[] { 0, 1, 2, 3, 90, 91 }, AnnotationEdit.ForSaving(all.GetAnnotations(first)).Select(e => e.FileIndex));
+        var printed = AnnotationEdit.ForPrinting(PageAnnotations.Create(new[] { comment }));
+        Assert.Equal(new[] { 0, 1, 2, 3, 90, 91, -1 }, printed.Select(e => e.FileIndex));
+        Assert.Equal(CommentThread.Empty, printed[^1].Annotation!.Thread);
+    }
+
+    [Fact]
+    public void Emptying_the_text_keeps_the_answers_deleting_does_not()
+    {
+        var comment = Highlight(comment: "x") with { Thread = Answered((1, -1, false)) };
+        var emptied = CommentPolicy.Clear(comment, Now, withAnswers: false);
+        Assert.True(emptied.HasComment && emptied.Comment.Length == 0 && emptied.Thread.Equals(comment.Thread));
+        Assert.False(CommentPolicy.Clear(comment, Now, withAnswers: true).HasComment);
+        Assert.Equal(CommentThread.Empty, CommentPolicy.Clear(Highlight(comment: "x") with { Thread = CommentThread.Empty.WithStatus(true, "", Now) }, Now, withAnswers: false).Thread);
+        Assert.DoesNotContain("Erika", $"{comment.Thread} {comment.Thread.Replies[0]} {comment.Thread.Status}", StringComparison.Ordinal);
+    }
+
     private static void AssertRect(RectD expected, RectD actual)
     {
         Assert.Equal(expected.Left, actual.Left, 6);

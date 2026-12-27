@@ -278,7 +278,7 @@ der Kachel. Beides ist bei jedem Zoom und jeder Drehung scharf. Begründung und 
 ## Kommentare
 
 Ein Kommentar ist der Text einer Markierung (PDF: `/Contents` der Highlight-Annotation), keine eigene Annotationsart. Das ist die übliche
-Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–186).
+Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–187).
 
 | Aktion | Eingabe |
 |---|---|
@@ -288,21 +288,25 @@ Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–186)
 | Lesen | Klick auf die Stelle oder auf ihr Symbol am rechten Seitenrand; Enter bei ausgewählter Markierung öffnet gleich zum Bearbeiten |
 | Nächster Kommentar | Strg+Umschalt+M, von der ausgewählten Stelle oder der aktuellen Seite an, am Ende wieder von vorn |
 | Ändern | „…“ → „Bearbeiten“, Doppelklick auf den Text oder Enter in der Karte; ein Klick daneben übernimmt das Geschriebene |
-| Löschen | „…“ → „Kommentar und Markierung löschen“ (bei einer Zeichnung nur der Kommentar), Entf bei ausgewählter Markierung |
+| Antworten | in „Antworten …“ schreiben, Senden-Symbol oder Strg+Enter; Strg+B/I/U formatieren; „…“ an einer Antwort bearbeitet oder löscht sie |
+| Als gelöst markieren | Schaltfläche in der Karte; „Wieder öffnen“ nimmt es zurück. Das Symbol am Seitenrand wird grau mit Haken |
+| Löschen | „…“ → „Kommentar und Markierung löschen“ (bei einer Zeichnung nur der Kommentar), jeweils mit allen Antworten, Entf bei ausgewählter Markierung |
 | Eigener Name | Einstellungen → Allgemein → „Name in Kommentaren“ (Standard: leer) |
 
 - **Nichts bleibt zurück:** Ein neuer Kommentar steht erst mit „Kommentar speichern“ im Dokument. Abgebrochen oder leer hinterlässt er weder Markierung noch
   Undo-Schritt. Wird der Text eines vorhandenen Kommentars geleert, verschwindet nur der Kommentar, die Markierung bleibt.
-- **Angefangenes geht nicht verloren:** Speichern, Tabwechsel, Schließen, Drehen und Umsortieren übernehmen vorher, was in der Karte steht.
+- **Angefangenes geht nicht verloren:** Speichern, Tabwechsel, Schließen, Drehen und Umsortieren übernehmen vorher, was in der Karte steht, auch eine noch nicht gesendete Antwort.
 - **Fremde Kommentare:** Kommentare an Markierungen und Zeichnungen lassen sich ändern; Autor, Datum der Anlage und alles Übrige bleiben. Notizen,
-  Unterstrichenes, Formen, Stempel und Antworten sind lesbar, aber schreibgeschützt, ebenso alles, was die Datei sperrt.
+  Unterstrichenes, Formen und Stempel sind lesbar, aber schreibgeschützt, ebenso alles, was die Datei sperrt. Antworten und als gelöst markieren geht bei allen.
 - **Drucken:** Die Markierung wird wie jede andere gedruckt, das Symbol und der Text nie.
 
 **Bekannte Einschränkungen der Kommentare**
 
 - Über eine Seitengrenze hinweg entsteht je Seite eine Markierung; der Kommentar gehört zur ersten.
 - Ein Bereich lässt sich nur mit Maus, Stift oder Finger aufziehen, nicht mit der Tastatur.
-- Antworten erscheinen als einzelne Kommentare, ohne Bezug. Antworten schreiben, Status („gelöst“), Reaktionen, Erwähnungen und Anhänge gibt es nicht.
+- Reaktionen, Erwähnungen und Anhänge gibt es nicht. Antworten auf Antworten stehen in einer Liste, ohne weitere Einrückung; gezeigt werden die neuesten 100.
+- Als „Gelöst“ gilt nur der Status „Abgeschlossen“ (Completed) anderer Programme; „Akzeptiert“, „Abgelehnt“ und „Abgebrochen“ erscheinen als „Offen“ und bleiben in der Datei.
+- Antworten auf ein Textfeld oder auf einen versteckten Kommentar erscheinen als einzelne Kommentare.
 - Reicht eine markierte Zeile fast bis an den rechten Rand der Ansicht, steht die Karte unter ihr statt daneben; mit kleinerem Zoom oder breiterem Fenster rückt sie daneben.
 - Eine fremde Formatierung zeigt die Karte nur, soweit es Fett, Kursiv oder Unterstrichen ist. Erst wenn der Kommentar geändert wird, gehen andere Formate (Farbe, Schriftgröße) verloren.
 - Kommentare über 32.000 Zeichen werden gekürzt angezeigt und sind schreibgeschützt; in der Datei bleiben sie vollständig.
@@ -2256,6 +2260,8 @@ Unter Windows zu prüfen (Phase AA, ab Entscheidung 181). `samples/comments.pdf`
 5. Gedrehte Seite, starker Zoom, Dunkel und hoher Kontrast.
 6. Drucken: Markierung wie erwartet, kein Kommentarfenster.
 7. Formatierten Text aus Word oder dem Browser einfügen: Nur der Text kommt an.
+8. Antworten, eine Antwort über „…“ ändern und löschen, als gelöst markieren, speichern: Adobe Reader zeigt Antworten und Status am Kommentar.
+9. Umgekehrt: in Adobe Reader antworten und einen Status setzen, hier öffnen.
 
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
@@ -7229,7 +7235,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        `PageListModel` ab, auch Farbe und Löschen.
      - **Versteckte Markierungen** (Hidden, NoView) wurden bisher übernommen und damit sichtbar. Sie bleiben jetzt, wo sie sind, und unsichtbar.
      - **Links** in einer fremden, kommentierten Form bleiben anklickbar; ihr Kommentar öffnet sich neben dem Link und über das Zeichen.
-     - **Antworten** (`/IRT`) sind einzelne Kommentare und liegen unter ihrem Bezug: Viele Programme legen sie genau darauf, ein Klick soll den ersten Kommentar öffnen.
+     - **Antworten** (`/IRT`) stehen in der Karte ihres Kommentars (Entscheidung 187). Wird der nicht angezeigt, sind sie einzelne Kommentare und liegen unter ihrem Bezug: Viele Programme legen sie
+       genau darauf, ein Klick soll den ersten Kommentar öffnen.
      - **Worker:** Protokollversion 4. Das Programm nimmt höchstens 32.000 Zeichen je Kommentar an, entfernt Steuerzeichen selbst und setzt „schreibgeschützt“ bei
        fremden Arten selbst. `Annotation.ToString` nennt nie einen Text, damit keiner über eine Meldung ins Log gelangt.
 
@@ -7269,7 +7276,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Name** (`/T`): nur aus der Einstellung „Name in Kommentaren“, Standard leer. Der Name des Windows-Kontos wird nie von selbst genommen: Er stünde sonst unbemerkt in jeder
        weitergegebenen Datei. Ein fremder Kommentar behält seinen Autor auch nach einer Änderung. **Datum** (`/M`, bei neuen auch `/CreationDate`) in UTC, angezeigt in Ortszeit.
      - **Lesen und Schreiben sind getrennt:** Ein Klick zeigt nur, damit niemand beim Lesen versehentlich ändert.
-     - **Nicht übernommen** aus den Bildern: Antworten, „Als gelöst markieren“, Reaktionen, Erwähnungen, Anhänge und Schlagwörter. Sie sind keine Formatierung, und Schaltflächen ohne Funktion
+     - **Nicht übernommen** aus den Bildern: Reaktionen, Erwähnungen, Anhänge und Schlagwörter (Antworten und Status: Entscheidung 187). Sie sind keine Formatierung, und Schaltflächen ohne Funktion
        gibt es nicht.
 
 186. **Das Symbol steht am rechten Seitenrand, die Karte daneben.** Vorher saß es klein an der Ecke der Markierung und verdeckte Text.
@@ -7278,6 +7285,20 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Karte** (`PlaceCard`): rechts neben dem Symbol, sonst zwischen Markierung und Symbol, sonst über dem Symbol, sonst unter, über oder links der Markierung. Die Markierung bleibt
        lesbar, außer wenn sie die Ansicht füllt.
      - **Linie** (`Connector`) vom Symbol oder von der Markierung zur Karte, wenn die Karte rechts davon steht.
+
+187. **Antworten und „Als gelöst markieren“.** Vom Besitzer verlangt, ohne Reaktionen, Erwähnungen und Anhänge.
+     - **Modell:** `Annotation.Thread` (`CommentThread`, Core) hält Antworten und Status. Sie gehören zum Kommentar; Undo, Duplizieren von Seiten und Löschen brauchen deshalb keinen Sonderfall.
+       Gelöscht wird ein Kommentar immer mit seinen Antworten, eine Antwort mit den Antworten darauf: Sie hingen in der Datei sonst an nichts.
+     - **Datei:** wie in PDF 32000-1, 12.5.6.2 und 12.5.6.3: je Antwort eine Text-Annotation mit `/IRT`, je Statuswechsel eine mit `/StateModel /Review` und `/State` „Completed“ oder „None“. Sie
+       sind auf der Seite versteckt (`/F 30`), damit kein Notizsymbol den Text verdeckt oder gedruckt wird. Geschrieben wird ein Status nur, wenn er anders ist als in der Datei.
+     - **Verweise:** PDFium kann `/IRT` lesen, aber keinen Verweis schreiben. Es schreibt deshalb einen Platzhalter, und `AnnotationLink` (Core) ersetzt ihn in der fertigen Datei durch den
+       Verweis, mit genau gleich vielen Bytes: Alle anderen Bytes und Positionen bleiben, wie PDFium sie geschrieben hat. Das geschieht im Worker, nur wenn es neue Antworten gibt; die Datei
+       liegt dann dort einmal zusätzlich im Speicher. Ist etwas nicht wie erwartet, scheitert das Speichern, und die alte Datei bleibt. Verworfen: ein zweiter Schreiber für ganze Dateien.
+     - **Direkte Annotationen:** Steht der Kommentar einer Datei nicht als eigenes Objekt darin, macht PDFium beim Zeichnen eines daraus; vorher könnte kein Verweis ihn nennen.
+     - **Fremdes bleibt:** Auch gesperrte Kommentare und Notizen anderer Programme lassen sich beantworten und abschließen. `PageListModel` lässt an ihnen nur `Thread` ändern, und
+       `CommentSaveTests` vergleicht sie danach Schlüssel für Schlüssel.
+     - **Reihenfolge** der Antworten ist die der Datei, nicht die des Datums: Eine geänderte Antwort rutschte sonst ans Ende (im UI-Test aufgefallen).
+     - **Entwurf:** Eine nicht gesendete Antwort wird wie ein Kommentar übernommen, wenn die Karte zugeht; Esc verwirft sie. Protokollversion 6.
 
 ## Bekannte Einschränkungen
 
