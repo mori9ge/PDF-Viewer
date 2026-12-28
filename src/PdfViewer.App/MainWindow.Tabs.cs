@@ -99,6 +99,8 @@ public partial class MainWindow
         Thumbnails.SetSession(e.Current);
         RefreshSidebarView();
         AttachModel(previous, e.Current);
+        ShowCommentPaneContent(); // the pane stays, with the comments of the new document
+        AdjustZoomToPane(previous);
         AttachAvailability(previous, e.Current);
         AttachFormSession();
         RefreshSaveProgress();

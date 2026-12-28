@@ -278,14 +278,15 @@ der Kachel. Beides ist bei jedem Zoom und jeder Drehung scharf. Begründung und 
 ## Kommentare
 
 Ein Kommentar ist der Text einer Markierung (PDF: `/Contents` der Highlight-Annotation), keine eigene Annotationsart. Das ist die übliche
-Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–187).
+Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–188).
 
 | Aktion | Eingabe |
 |---|---|
 | Text kommentieren | Text markieren, Strg+M, Rechtsklick → „Kommentar hinzufügen …“ oder das Sprechblasen-Symbol der Werkzeugleiste |
 | Bereich kommentieren | ohne Auswahl Strg+M, Rechtsklick → „Bereich kommentieren …“ oder das Symbol, dann ein Rechteck aufziehen (Esc bricht ab) |
 | Schreiben | Name und „Entwurf“, Text mit Fett (Strg+B), Kursiv (Strg+I) und Unterstrichen (Strg+U); „Kommentar speichern“ oder Strg+Enter übernimmt, „Abbrechen“ oder Esc verwirft |
-| Lesen | Klick auf die Stelle oder auf ihr Symbol am rechten Seitenrand; Enter bei ausgewählter Markierung öffnet gleich zum Bearbeiten |
+| Alle Kommentare | F8, das Symbol ganz rechts in der Werkzeugleiste oder Menü → Anzeige: Liste rechts neben der Seite; Klick oder Enter springt hin und öffnet, „← Alle Kommentare“ führt zurück |
+| Lesen | Klick auf die Stelle oder auf ihr Symbol am rechten Seitenrand, der Kommentar öffnet sich rechts neben der Seite; Enter bei ausgewählter Markierung öffnet gleich zum Bearbeiten |
 | Nächster Kommentar | Strg+Umschalt+M, von der ausgewählten Stelle oder der aktuellen Seite an, am Ende wieder von vorn |
 | Ändern | „…“ → „Bearbeiten“, Doppelklick auf den Text oder Enter in der Karte; ein Klick daneben übernimmt das Geschriebene |
 | Antworten | in „Antworten …“ schreiben, Senden-Symbol oder Strg+Enter; Strg+B/I/U formatieren; „…“ an einer Antwort bearbeitet oder löscht sie |
@@ -307,7 +308,9 @@ Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–187)
 - Reaktionen, Erwähnungen und Anhänge gibt es nicht. Antworten auf Antworten stehen in einer Liste, ohne weitere Einrückung; gezeigt werden die neuesten 100.
 - Als „Gelöst“ gilt nur der Status „Abgeschlossen“ (Completed) anderer Programme; „Akzeptiert“, „Abgelehnt“ und „Abgebrochen“ erscheinen als „Offen“ und bleiben in der Datei.
 - Antworten auf ein Textfeld oder auf einen versteckten Kommentar erscheinen als einzelne Kommentare.
-- Reicht eine markierte Zeile fast bis an den rechten Rand der Ansicht, steht die Karte unter ihr statt daneben; mit kleinerem Zoom oder breiterem Fenster rückt sie daneben.
+- Die Kommentarleiste nimmt der Seite Platz weg. Damit die Seite ganz zu sehen bleibt, wird sie kleiner (nicht unter 50 %) und bekommt beim Schließen ihren Zoom zurück. In einem schmalen
+  Fenster hilft es, die Seitenleiste mit F9 auszublenden.
+- Die Liste zeigt den Text ohne Formatierung und lässt sich weder filtern noch durchsuchen.
 - Eine fremde Formatierung zeigt die Karte nur, soweit es Fett, Kursiv oder Unterstrichen ist. Erst wenn der Kommentar geändert wird, gehen andere Formate (Farbe, Schriftgröße) verloren.
 - Kommentare über 32.000 Zeichen werden gekürzt angezeigt und sind schreibgeschützt; in der Datei bleiben sie vollständig.
 - Werden Seiten neu zusammengestellt (gelöscht, dupliziert, extrahiert, aus mehreren Dateien), fallen die Popup-Fenster fremder Kommentare
@@ -1087,7 +1090,7 @@ Aufbau des Fensters (Phase O, Entscheidungen 100 und 101):
   7. „…“ (nur wenn Gruppen nicht passen)
   8. rechtsbündig: Stift (mit Farbbalken, Pfeil: Farbe/Stärke/Deckkraft), Textmarker (mit Farbbalken, Pfeil: Farbe),
      Kommentar, Radieren, Textfeld
-  9. ganz rechts: Suchen
+  9. ganz rechts: Suchen, Alle Kommentare (Kommentarleiste)
 
   Zwischen den Gruppen steht eine feine Linie. Ein Zahnrad gibt es nicht mehr: Einstellungen über Menü → „Einstellungen“.
   Die Reihenfolge steht als Daten in `ToolbarConfiguration` (Core) und wird getestet.
@@ -1101,7 +1104,7 @@ Aufbau des Fensters (Phase O, Entscheidungen 100 und 101):
   | Pfeil eines Split-Buttons | U+E70D | | Radieren | U+E75C |
   | Verkleinern / Vergrößern | U+E71F / U+E8A3 | | Textfeld | U+E8D2 |
   | Rückgängig / Wiederherstellen | U+E7A7 / U+E7A6 | | Suchen | U+E721 |
-  | Kommentar | U+E90A | | | |
+  | Kommentar | U+E90A | | Alle Kommentare | U+E8F2 |
   | Formularfelder hervorheben | U+E73A | | Formular zurücksetzen | U+E72C |
   | Ausrichtung links/Mitte/rechts | U+E8E4 / U+E8E3 / U+E8E2 | | „…“ (weitere Werkzeuge) | U+E712 |
   | Miniaturen / Inhaltsverzeichnis | U+E8A9 / U+E8FD | | Menü | U+E700 |
@@ -2262,6 +2265,7 @@ Unter Windows zu prüfen (Phase AA, ab Entscheidung 181). `samples/comments.pdf`
 7. Formatierten Text aus Word oder dem Browser einfügen: Nur der Text kommt an.
 8. Antworten, eine Antwort über „…“ ändern und löschen, als gelöst markieren, speichern: Adobe Reader zeigt Antworten und Status am Kommentar.
 9. Umgekehrt: in Adobe Reader antworten und einen Status setzen, hier öffnen.
+10. Kommentarleiste mit F8 öffnen: Liste vollständig, auch bei vielen Seiten; mit Pfeiltasten und Enter bedienen; schließen, Zoom wie vorher.
 
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
@@ -7257,8 +7261,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        Kommentar daneben, gedreht, umsortiert, zweimal gespeichert; dazu zusammengestellte Seiten, Kopien, Extrahieren und eine geschützte Datei.
 
 184. **Die Karte (Phasen AA2 und AA4).** Ein Element über der Ansicht, kein Fenster: Scrollen und Zoomen gehen weiter, die Karte folgt der Stelle im selben Frame.
-     - **Ort:** `CommentGeometry.PlaceCard` (Core, Reihenfolge in Entscheidung 186), immer ganz in der Ansicht und unter dem Such-Popup. Sie wächst
-       nicht mit dem Zoom. Füllt die Stelle die Ansicht, liegt die Karte unten rechts darauf. Wird die Stelle weggescrollt, schließt eine nur gelesene Karte; eine angefangene bleibt sichtbar.
+     - **Ort:** seit Entscheidung 188 in einer Leiste neben der Seite, nicht mehr darüber. Sie wächst nicht mit dem Zoom. Wird die Stelle weggescrollt, schließt eine nur gelesene Karte; eine angefangene bleibt sichtbar.
      - **Zeichen:** eine Sprechblase am rechten Seitenrand (Entscheidung 186). Sie gehört zur Ansicht, nicht zur Datei, und wird nicht gedruckt. Notizen haben ihr eigenes Symbol und
        bekommen kein zweites.
      - **Farben und Stile** der Karte kommen aus den Design-Tokens. Das UI-Szenario „comments“ prüft Lage bei 25, 100 und 600 % in allen vier Drehungen an allen Seitenrändern, den
@@ -7282,8 +7285,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
 186. **Das Symbol steht am rechten Seitenrand, die Karte daneben.** Vorher saß es klein an der Ecke der Markierung und verdeckte Text.
      - **Symbol** (`CommentGeometry.Signs`, 20 DIP): am rechten Rand der Seite, wie sie auf dem Bildschirm steht, auf Höhe der Markierung; ist die Seite breiter als die Ansicht, am Rand
        der Ansicht. Symbole überdecken sich nicht, sie rücken nach unten, am Seitenende nach oben.
-     - **Karte** (`PlaceCard`): rechts neben dem Symbol, sonst zwischen Markierung und Symbol, sonst über dem Symbol, sonst unter, über oder links der Markierung. Die Markierung bleibt
-       lesbar, außer wenn sie die Ansicht füllt.
+     - **Karte:** Bis Entscheidung 188 lag sie über der Seite, möglichst rechts neben dem Symbol.
      - **Linie** (`Connector`) vom Symbol oder von der Markierung zur Karte, wenn die Karte rechts davon steht.
 
 187. **Antworten und „Als gelöst markieren“.** Vom Besitzer verlangt, ohne Reaktionen, Erwähnungen und Anhänge.
@@ -7299,6 +7301,18 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
        `CommentSaveTests` vergleicht sie danach Schlüssel für Schlüssel.
      - **Reihenfolge** der Antworten ist die der Datei, nicht die des Datums: Eine geänderte Antwort rutschte sonst ans Ende (im UI-Test aufgefallen).
      - **Entwurf:** Eine nicht gesendete Antwort wird wie ein Kommentar übernommen, wenn die Karte zugeht; Esc verwirft sie. Protokollversion 6.
+
+188. **Kommentare stehen in einer Leiste rechts neben der Seite, mit einer Liste aller Kommentare.** Vom Besitzer verlangt: Die Karte lag über der PDF und verdeckte Text, im normalen Fenster auch
+     unter statt neben der Stelle.
+     - **Eine Leiste, zwei Inhalte:** Ist ein Kommentar offen, steht seine Karte auf Höhe der Stelle (`CommentGeometry.PlaceCard`), sonst die Liste. Beides gleichzeitig hätte die Karte von
+       ihrer Stelle getrennt.
+     - **Sie bleibt offen,** bis der Benutzer sie schließt. Ginge sie mit jedem Kommentar auf und zu, spränge die Seite jedes Mal zur Seite.
+     - **Zoom** (`ZoomBeside`): War die Seite ganz oder fast ganz zu sehen, passt sie auch neben der Leiste; beim Schließen kommt der alte Zoom zurück, wenn er nicht geändert wurde. Wer
+       hineingezoomt hat, behält seinen Zoom. Maßgeblich ist die angezeigte Seite, nicht die breiteste des Dokuments.
+     - **Liste** (`CommentList`, Core): Seite für Seite von oben nach unten, wie mit Strg+Umschalt+M. Nie angezeigte Seiten liest der Worker im Hintergrund (`ReadAnnotations`), solange die
+       Leiste offen ist: nachrangig, erst wenn das Rendern Zeit lässt, und ohne die offenen Seiten der Ansicht zu verdrängen. Die Liste füllt sich dabei und nennt den Fortschritt.
+     - **Datei:** Lesen ändert nichts. `CommentSaveTests` vergleicht eine so gelesene und dann gespeicherte Datei mit dem Original.
+     - **F8** passt zu F9 für die linke Leiste; Strg+Umschalt+K gehört schon den Textfeldern. Bis Entscheidung 187 gab es keine Übersicht aller Kommentare.
 
 ## Bekannte Einschränkungen
 

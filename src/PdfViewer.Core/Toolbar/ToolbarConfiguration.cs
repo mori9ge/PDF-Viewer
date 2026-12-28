@@ -116,6 +116,7 @@ public static class ToolbarConfiguration
         new ToolbarGroupSpec(ToolbarGroup.Search, "SearchGroup", ToolbarSide.Right, Pinned, false, new[]
         {
             new ToolbarItem("SearchButton", "Suchen", "Strg+F"),
+            new ToolbarItem("CommentPaneButton", "Alle Kommentare", "F8", "Kommentarleiste rechts neben der Seite ein-/ausblenden"),
         }),
     };
 

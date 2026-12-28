@@ -263,51 +263,55 @@ public sealed class CommentTests
         Assert.Equal(with.Select(a => a.Id).Order(), CommentGeometry.Signs(without.Concat(with).ToArray(), transform, 1000).Select(s => s.Annotation.Id).Order());
     }
 
-    /// <summary>Marks everywhere, also outside and larger than the view (zoom): the card is always completely visible.</summary>
-    [Theory]
-    [InlineData(1000, 800)]
-    [InlineData(420, 300)]
-    [InlineData(200, 120)]
-    public void The_card_is_always_completely_in_the_view(double width, double height)
+    /// <summary>In the pane beside the page: at the height of the sign, always completely visible (decision 188).</summary>
+    [Fact]
+    public void The_card_stands_at_the_height_of_its_sign_and_never_leaves_the_pane()
     {
-        var area = new RectD(0, 60, width, height);
-        var card = CommentGeometry.Fit(new SizeD(300, 220), area);
-        for (var x = -400.0; x < width + 400; x += 37)
+        Assert.Equal(240, CommentGeometry.PlaceCard(300, 200, 800));
+        for (var y = -500.0; y < 1500; y += 13)
         {
-            for (var y = -400.0; y < height + 400; y += 41)
+            foreach (var height in new[] { 100.0, 400, 784 })
             {
-                foreach (var (w, h) in new[] { (20.0, 12.0), (500.0, 14.0), (3000.0, 3000.0) })
-                {
-                    var at = CommentGeometry.PlaceCard(new RectD(x, y, w, h), new RectD(Math.Min(x + w + 30, width - 24), y, 20, 20), card, area);
-                    Assert.True(at.X >= area.Left && at.Y >= area.Top && at.X + card.Width <= area.Right && at.Y + card.Height <= area.Bottom, $"mark {x},{y} {w}x{h}: {at}");
-                }
+                var top = CommentGeometry.PlaceCard(y, height, 800);
+                Assert.InRange(top, CommentGeometry.Gap, 800 - CommentGeometry.Gap - height);
             }
         }
+
+        Assert.Equal(CommentGeometry.Gap, CommentGeometry.PlaceCard(50, 200, 100)); // a pane that is too low: the upper part
+    }
+
+    [Theory]
+    [InlineData(1.0, 800, 1200, 860, null)] // still fits
+    [InlineData(1.0, 800, 900, 560, 0.67)]
+    [InlineData(1.0, 800, 750, 450, 0.53)] // the margins were cut off before
+    [InlineData(1.0, 800, 700, 300, 0.5)] // not smaller
+    [InlineData(6.0, 4800, 900, 560, null)] // zoomed in
+    [InlineData(0.4, 320, 330, 200, 0.4)] // never larger
+    public void Pages_seen_as_a_whole_stay_so_beside_the_pane(double zoom, double page, double before, double after, double? expected) =>
+        Assert.Equal(expected, CommentGeometry.ZoomBeside(zoom, page, 12, before, after));
+
+    [Fact]
+    public void The_line_leads_from_the_sign_or_the_mark_to_the_card()
+    {
+        var (mark, sign, card) = (new RectD(100, 100, 200, 14), new RectD(600, 97, 20, 20), new RectD(644, 47, 300, 200));
+        Assert.Equal((new PointD(620, 107), new PointD(644, 107)), CommentGeometry.Connector(mark, sign, 628, card));
+        Assert.Equal((new PointD(300, 107), new PointD(644, 107)), CommentGeometry.Connector(mark, null, 628, card)); // a new comment has no sign
+        Assert.Equal((new PointD(628, 107), new PointD(644, 107)), CommentGeometry.Connector(mark with { Width = 900 }, null, 628, card)); // goes on behind the view
+        Assert.Equal(new PointD(644, 158), CommentGeometry.Connector(mark, sign, 628, card with { Y = 150 }).To); // ends at the card
     }
 
     [Fact]
-    public void The_card_stands_at_the_right_beside_sign_and_mark_and_covers_the_mark_only_if_there_is_no_room()
+    public void All_comments_are_listed_page_by_page_from_top_to_bottom()
     {
-        var area = new RectD(0, 0, 1000, 800);
-        var card = new SizeD(300, 200);
-        PointD Place(RectD mark, double signLeft) => CommentGeometry.PlaceCard(mark, new RectD(signLeft, mark.Center.Y - 10, 20, 20), card, area);
-        Assert.Equal(new PointD(620 + CommentGeometry.LineLength, 47), Place(new RectD(100, 100, 200, 14), 600)); // room beside the page
-        Assert.Equal(new PointD(970 - 8 - 300, 47), Place(new RectD(100, 100, 200, 14), 970)); // the page fills the view: before the sign
-        Assert.Equal(new PointD(692, 47), Place(new RectD(100, 100, 575, 14), 970)); // little room: over all of the sign
-        Assert.Equal(new PointD(692, 125), Place(new RectD(150, 100, 700, 14), 970)); // a full line: below it, the sign stays visible
-        Assert.Equal(new PointD(692, 489), Place(new RectD(150, 700, 700, 14), 970)); // at the lower edge above it
-        Assert.Equal(new PointD(692, 592), Place(new RectD(-50, -50, 2000, 2000), 970)); // fills the view
-    }
-
-    [Fact]
-    public void The_line_leads_from_the_sign_or_the_mark_to_a_card_at_the_right()
-    {
-        var (mark, sign) = (new RectD(100, 100, 200, 14), new RectD(600, 97, 20, 20));
-        Assert.Equal((new PointD(620, 107), new PointD(644, 107)), CommentGeometry.Connector(mark, sign, new RectD(644, 47, 300, 200)));
-        Assert.Equal((new PointD(300, 107), new PointD(644, 107)), CommentGeometry.Connector(mark, null, new RectD(644, 47, 300, 200))); // a new comment has no sign
-        Assert.Equal((new PointD(300, 107), new PointD(310, 107)), CommentGeometry.Connector(mark, sign, new RectD(310, 47, 280, 200))); // card between mark and sign
-        Assert.Equal((new PointD(620, 107), new PointD(644, 158)), CommentGeometry.Connector(mark, sign, new RectD(644, 150, 300, 200))); // ends at the card
-        Assert.Null(CommentGeometry.Connector(mark, sign, new RectD(200, 130, 300, 200)));
+        var (low, high) = (Highlight(new RectD(72, 500, 100, 14), "b"), Highlight(new RectD(72, 100, 100, 14), "a"));
+        var second = Highlight(comment: "c");
+        var (one, two, three) = (new PageRef(1, 0), new PageRef(1, 1), new PageRef(2, 0));
+        var read = new Dictionary<PageRef, PageAnnotations> { [one] = PageAnnotations.Create(new Annotation[] { low, Highlight(), high }), [two] = PageAnnotations.Create(new[] { second }) };
+        var list = CommentList.Build(new[] { two with { Rotation = 90 }, one, three, two, three with { Rotation = 180 } }, read.GetValueOrDefault);
+        Assert.Equal(new[] { (0, two, second.Id), (1, one, high.Id), (1, one, low.Id), (3, two, second.Id) }, list.Entries.Select(e => (e.Page, e.Key, e.Comment.Id)));
+        Assert.Equal(new[] { three }, list.Unread); // each once
+        Assert.Empty(CommentList.Build(Array.Empty<PageRef>(), _ => null).Entries);
+        Assert.DoesNotContain("\"a\"", list.Entries[1].ToString(), StringComparison.Ordinal);
     }
 
     // ---------------------------------------------------------------- formats, author, date (decision 185)

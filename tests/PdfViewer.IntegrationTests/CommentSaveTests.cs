@@ -136,6 +136,38 @@ public sealed class CommentSaveTests(ITestOutputHelper output) : IDisposable
         Assert.True(mark.Bounds.Inflate(2, 2).Contains(text.Lines[0].Bounds.Center), $"{mark.Bounds} {text.Lines[0].Bounds}");
     }
 
+    /// <summary>The list of all comments reads pages that were never shown (decision 188): the same as showing them, and nothing changes in the file.</summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task Reading_all_pages_in_the_background_is_like_showing_them()
+    {
+        var original = AnnotationDump.Read(File.ReadAllBytes(Copy()));
+        using var shown = Open(Path.Combine(_folder, "a.pdf"));
+        Show(shown);
+        using var session = Open(Path.Combine(_folder, "a.pdf"));
+        Assert.Equal(2, CommentList.Build(session.Model.Pages, session.Sources.TryGetImported).Unread.Count);
+        foreach (var page in session.Model.Pages)
+        {
+            await session.ReadAnnotationsAsync(AnnotationStore.Key(page), CancellationToken.None);
+        }
+
+        var list = CommentList.Build(session.Model.Pages, session.Sources.TryGetImported);
+        Assert.Empty(list.Unread);
+        Assert.Equal(
+            CommentList.Build(shown.Model.Pages, shown.Sources.TryGetImported).Entries.Select(e => (e.Page, e.Comment.Comment, e.Comment.Author, e.Comment.FileIndex, e.Comment.Thread.Replies.Length)),
+            list.Entries.Select(e => (e.Page, e.Comment.Comment, e.Comment.Author, e.Comment.FileIndex, e.Comment.Thread.Replies.Length)));
+        Assert.Equal(7, list.Entries.Count);
+        for (var page = 0; page < 2; page++)
+        {
+            SandboxedDocumentTests.AssertTile(shown.Sources.Get(shown.Model[page].SourceId).Document, session.Sources.Get(session.Model[page].SourceId).Document, page, 0, null); // nothing is drawn twice
+        }
+
+        var written = await SaveAsync(session);
+        Assert.Equal(original.SelectMany(p => p).Select(e => e.Text), written.SelectMany(p => p).Select(e => e.Text));
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.ReadAnnotationsAsync(AnnotationStore.Key(session.Model[0]), stop.Token));
+    }
+
     /// <summary>The core of decision 183, for every way pages are written.</summary>
     [RequiresTheory(TestRequirement.Sandbox)]
     [InlineData("shown")]

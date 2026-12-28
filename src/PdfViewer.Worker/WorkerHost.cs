@@ -195,7 +195,7 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
                 WorkerResponse.WriteWidgets(answer, Document.ReadFormWidgets(form.Page));
                 break;
             case AnnotationsRequest annotations:
-                Document.GetImportedAnnotations(annotations.Page);
+                Document.GetImportedAnnotations(annotations.Page, keepPageOpen: annotations.Priority != WorkPriority.Background);
                 break;
             case ReleasePagesRequest:
                 Document.ReleaseOpenPages();

@@ -306,6 +306,32 @@ public sealed partial class PdfCanvas
         }
     }
 
+    /// <summary>Opens a comment of the list of all comments: jumps to its place and shows it for reading.</summary>
+    internal void OpenListedComment(CommentListEntry entry)
+    {
+        CommitComment();
+        if (_session is { } session && entry.Page < PageCount && AnnotationStore.Key(session.PageAt(entry.Page)) == entry.Key
+            && session.Model.GetAnnotations(entry.Key).Find(entry.Comment.Id) is { HasComment: true } comment)
+        {
+            EnsureVisible(entry.Page, comment.Bounds);
+            SetSelectedAnnotation((entry.Key, comment.Id));
+            Show(new CommentEdit(entry.Page, entry.Key, comment, null, CommentPolicy.CanEdit(comment) && !AnnotationsLocked, isEditing: false), focus: true);
+        }
+    }
+
+    /// <summary>The view has become narrower: the mark of the open comment stays in it.</summary>
+    internal void KeepOpenCommentVisible()
+    {
+        if (OpenComment is { } open && open.Page < PageCount)
+        {
+            EnsureVisible(open.Page, open.Annotation.Bounds);
+        }
+    }
+
+    /// <summary>The zoom at which the current page fits beside a pane that has taken <paramref name="paneWidth"/> of the view, or null to keep the current one.</summary>
+    internal double? ZoomBesidePane(double paneWidth) =>
+        CurrentPage is >= 0 and var page ? CommentGeometry.ZoomBeside(_zoom, PageViewRect(page).Width, _layout.Margin, _viewport.Width + paneWidth, _viewport.Width) : null;
+
     private void Show(CommentEdit edit, bool focus)
     {
         OpenComment = edit;

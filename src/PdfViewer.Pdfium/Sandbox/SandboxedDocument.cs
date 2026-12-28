@@ -251,6 +251,16 @@ public sealed partial class SandboxedDocument : ISourceDocument
         return TryGetImportedAnnotations(pageIndex) ?? PageAnnotations.Empty;
     }
 
+    public PageAnnotations ReadAnnotations(int pageIndex, CancellationToken cancellationToken)
+    {
+        if (TryGetImportedAnnotations(pageIndex) is null)
+        {
+            Ask(new AnnotationsRequest(WorkPriority.Background, pageIndex), Nothing, cancellationToken);
+        }
+
+        return TryGetImportedAnnotations(pageIndex) ?? PageAnnotations.Empty;
+    }
+
     /// <summary>Reader thread of the connection. A page counts once: a new worker reads the same annotations again.</summary>
     private bool TakeAnnotations(ReadOnlySpan<byte> payload)
     {

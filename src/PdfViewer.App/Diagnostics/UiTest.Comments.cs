@@ -49,6 +49,7 @@ internal sealed partial class UiTest
             await WaitIdleAsync();
             await MakeAndChangeCommentsAsync(Check);
             await AnswerCommentsAsync(Check);
+            await ListCommentsAsync(Check);
             await CommentCardPlacesAsync(Check);
             await SaveCommentsAsync(copy, Check);
             await CommentAreaAsync(Path.Combine(folder, "notext.pdf"), Check);
@@ -85,6 +86,13 @@ internal sealed partial class UiTest
         menu.IsOpen = false;
     }
 
+    /// <summary>Completely in the pane at the right, nothing of it over the page (decision 188).</summary>
+    private bool CardIsBesideThePages()
+    {
+        var pane = new Rect(_window.CommentPaneForTest.TranslatePoint(default, Canvas), _window.CommentPaneForTest.RenderSize);
+        return pane.Left >= Canvas.ActualWidth && _window.CommentCardForTest is { Height: > 100 } card && pane.Contains(card);
+    }
+
     private async Task CommentSelectionForTestAsync(int page, int line)
     {
         var text = await Session.Text.GetAsync(page);
@@ -105,8 +113,14 @@ internal sealed partial class UiTest
     {
         var model = Session.Model;
 
+        // The pane opens with the first comment; the page stays completely visible beside it.
+        var before = Canvas.Zoom;
         // Nothing written, or canceled: nothing in the document.
         await CommentSelectionForTestAsync(0, 1);
+        var pageBeside = Canvas.PageViewRectForTest(0);
+        check(_window.CommentPaneOpenForTest && CardIsBesideThePages(), $"the card is not beside the page: {_window.CommentCardForTest}");
+        check(pageBeside.Left >= 0 && pageBeside.Right <= Canvas.ActualWidth && Canvas.Zoom < before, $"the page does not fit beside the pane: {pageBeside}, zoom {Canvas.Zoom}");
+        check(((ScrollViewer)Canvas.ScrollOwner!).ComputedHorizontalScrollBarVisibility != Visibility.Visible, "the page can still be scrolled sideways");
         check(Canvas.OpenComment is { IsNew: true } && _window.CommentCardForTest is not null, "no card for a new comment");
         CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "1-neu", 1.0);
         Press(_window.CommentDoneButtonForTest);
@@ -248,7 +262,7 @@ internal sealed partial class UiTest
         }
 
         await RenderFrameAsync();
-        check(_window.CommentCardForTest is { Top: >= 0 } card && card.Bottom <= Canvas.ActualHeight && _window.CommentSendButtonForTest.TranslatePoint(default, Canvas).Y < card.Bottom, "the field for answers is out of view");
+        check(CardIsBesideThePages() && _window.CommentCardForTest is { } card && _window.CommentSendButtonForTest.TranslatePoint(default, Canvas).Y < card.Bottom, "the field for answers is out of view");
         CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "6-viele-antworten", 1.0);
         for (; steps > 0; steps--)
         {
@@ -257,6 +271,53 @@ internal sealed partial class UiTest
 
         Canvas.CancelComment();
         await RenderFrameAsync();
+    }
+
+    /// <summary>All comments of the document (decision 188): also of pages never shown, by click and back, following every change; the zoom comes back.</summary>
+    private async Task ListCommentsAsync(Action<bool, string> check)
+    {
+        var model = Session.Model;
+        async Task ListedAsync()
+        {
+            for (var i = 0; i < 200 && _window.ReadingCommentsForTest; i++)
+            {
+                await Task.Delay(25);
+            }
+
+            await RenderFrameAsync();
+        }
+
+        check(_window.CommentListVisibleForTest, "the list is not shown without an open comment");
+        var added = new HighlightAnnotation(AnnotationIds.Next(), AnnotationPalette.DefaultHighlight, new[] { Quad.FromRect(new RectD(72, 700, 100, 14)) }) { Comment = "Auf der letzten Seite", Author = "Erika Beispiel" };
+        model.AddAnnotations(new[] { (model[5], (Annotation)added) });
+        await ListedAsync();
+        var list = _window.CommentListForTest;
+        check(list.Count == 2 && list[0].Place == "Seite 1" && list[0].Info.StartsWith("Gelöst · ", StringComparison.Ordinal) && list[0].Info.EndsWith("2 Antworten", StringComparison.Ordinal) && list[1].AccessibleName.StartsWith("Seite 6, Erika Beispiel: Auf der letzten Seite. Offen", StringComparison.Ordinal),
+            "the list says " + string.Join(" / ", list.Select(i => i.AccessibleName)));
+        check(_window.CommentListInfoForTest.Length == 0, "still reading: " + _window.CommentListInfoForTest);
+        CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), "7-liste", 1.0, 1.5);
+
+        _window.OpenListedCommentForTest(1);
+        await RenderFrameAsync();
+        check(Canvas.CurrentPage == 5 && Canvas.OpenComment is { IsEditing: false } && Canvas.OpenComment.Annotation.Id == added.Id && CardIsBesideThePages() && !_window.CommentListVisibleForTest,
+            $"a click in the list does not open the comment: page {Canvas.CurrentPage}, card {_window.CommentCardForTest}, view {Canvas.ActualHeight}, list {_window.CommentListVisibleForTest}");
+        Press(_window.CommentPaneBackForTest);
+        await RenderFrameAsync();
+        check(Canvas.OpenComment is null && _window.CommentListVisibleForTest, "no way back to the list");
+        model.Undo();
+        await ListedAsync();
+        check(_window.CommentListForTest.Count == 1, "the list does not follow undo");
+
+        // Closed: the pages get their width and zoom back; F8 opens it again.
+        var (zoom, width) = (Canvas.Zoom, Canvas.ActualWidth);
+        _window.SetCommentPane(false);
+        await RenderFrameAsync();
+        check(Canvas.Zoom == 1.0 && zoom < 1.0 && Canvas.ActualWidth > width + 200, $"closing the pane: zoom {zoom} -> {Canvas.Zoom}, width {width} -> {Canvas.ActualWidth}");
+        MainWindow.CommentPaneCommand.Execute(null, _window);
+        await ListedAsync();
+        check(_window.CommentPaneOpenForTest && Canvas.Zoom == zoom && _window.CommentListForTest.Count == 1, "the pane does not open again");
+        Canvas.GoToPage(0);
+        await WaitIdleAsync();
     }
 
     /// <summary>The card is completely in the view beside its mark at every zoom and rotation, also at the edges of the page.</summary>
@@ -283,7 +344,7 @@ internal sealed partial class UiTest
                     slowest = Math.Max(slowest, Session.Perf.MaxFrameMilliseconds);
                     var where = string.Create(CultureInfo.InvariantCulture, $"{turn * 90}°, {zoom:P0}, {mark.Comment}");
                     check(Canvas.OpenComment?.Annotation.Id == mark.Id, $"not opened: {where}");
-                    check(_window.CommentCardForTest is { Left: >= 0, Top: >= 0, Height: > 100 } card && card.Right <= Canvas.ActualWidth && card.Bottom <= Canvas.ActualHeight, $"card outside: {where} {_window.CommentCardForTest}");
+                    check(CardIsBesideThePages(), $"card outside: {where} {_window.CommentCardForTest}");
                 }
 
                 if (zoom >= 1)
@@ -316,7 +377,7 @@ internal sealed partial class UiTest
         _window.CommentInputForTest.Text = "unfertig";
         Canvas.GoToPage(4);
         await RenderFrameAsync();
-        check(_window.CommentCardForTest is { Top: >= 0 } open && open.Bottom <= Canvas.ActualHeight, "an unfinished comment is out of view");
+        check(CardIsBesideThePages(), "an unfinished comment is out of view");
         Canvas.CancelComment();
         for (var i = 0; i < steps; i++)
         {
@@ -386,8 +447,19 @@ internal sealed partial class UiTest
     private async Task ForeignCommentsAsync(string path, Action<bool, string> check)
     {
         await _window.OpenFileForTestAsync(path);
-        Canvas.SetZoom(1.0);
         await WaitIdleAsync();
+
+        // Opened beside the pane: this document fits as well.
+        var fitting = Canvas.PageViewRectForTest(0);
+        check(_window.CommentPaneOpenForTest && fitting.Left >= 0 && fitting.Right <= Canvas.ActualWidth, $"a document opened beside the pane does not fit: {fitting} of {Canvas.ActualWidth}");
+
+        // The list has the comments of both pages without having shown the second one.
+        for (var i = 0; i < 200 && (_window.ReadingCommentsForTest || _window.CommentListForTest.Count < 7); i++)
+        {
+            await Task.Delay(25);
+        }
+
+        check(string.Join(",", _window.CommentListForTest.Select(c => c.Text.Split(' ', '\n')[0])) == "Notiz,Prüfen:,Unterstrichen:,Rechteck,Zeichnung,Gesperrter,Kommentar", "list: " + string.Join(",", _window.CommentListForTest.Select(c => c.Text.Split(' ', '\n')[0])));
 
         // By keyboard through the whole document and back to the first one.
         var seen = new List<string>();
@@ -446,8 +518,14 @@ internal sealed partial class UiTest
             }
 
             Canvas.CommitComment();
+            await RenderFrameAsync();
+            if (name != "kontrast")
+            {
+                CaptureScaled(Root(_window), Path.Combine(_outDir, "comments"), $"7-liste-{name}", 1.0);
+            }
         }
 
+        _window.SetCommentPane(false);
         check(!Session.Model.IsDirty, "reading changed the document");
     }
 }

@@ -76,6 +76,12 @@ public interface ISourceDocument : IDisposable
     /// <summary>Like <see cref="TryGetImportedAnnotations"/>, but loads the page if necessary.</summary>
     PageAnnotations GetImportedAnnotations(int pageIndex);
 
+    /// <summary>
+    /// Like <see cref="GetImportedAnnotations"/> for walking through all pages in the background (list of comments): gives way to
+    /// everything the user looks at, and leaves the pages kept open for rendering alone.
+    /// </summary>
+    PageAnnotations ReadAnnotations(int pageIndex, CancellationToken cancellationToken);
+
     /// <summary>Closes the pages kept open for rendering (the tab was left).</summary>
     void ReleaseOpenPages();
 

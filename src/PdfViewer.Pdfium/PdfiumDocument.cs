@@ -1370,7 +1370,16 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
     public PageAnnotations? TryGetImportedAnnotations(int pageIndex) => Volatile.Read(ref _annotations[pageIndex]);
 
     /// <summary>Like <see cref="TryGetImportedAnnotations"/>, but loads the page if necessary (PDFium lock).</summary>
-    public PageAnnotations GetImportedAnnotations(int pageIndex)
+    public PageAnnotations GetImportedAnnotations(int pageIndex) => GetImportedAnnotations(pageIndex, keepPageOpen: true);
+
+    public PageAnnotations ReadAnnotations(int pageIndex, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return GetImportedAnnotations(pageIndex, keepPageOpen: false);
+    }
+
+    /// <param name="keepPageOpen">False: a page that is not open is closed again, so the pages of the view stay in the small page cache.</param>
+    internal PageAnnotations GetImportedAnnotations(int pageIndex, bool keepPageOpen)
     {
         if (TryGetImportedAnnotations(pageIndex) is { } imported)
         {
@@ -1380,7 +1389,22 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
         lock (PdfiumLibrary.Sync)
         {
             ThrowIfDisposed();
-            GetPage(pageIndex);
+            if (keepPageOpen || IsPageOpen(pageIndex))
+            {
+                GetPage(pageIndex);
+            }
+            else
+            {
+                var page = LoadTemporaryPage(pageIndex);
+                try
+                {
+                    ImportAnnotations(pageIndex, page);
+                }
+                finally
+                {
+                    fpdfview.FPDF_ClosePage(page);
+                }
+            }
         }
 
         return TryGetImportedAnnotations(pageIndex) ?? PageAnnotations.Empty;

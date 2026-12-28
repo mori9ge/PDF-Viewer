@@ -113,6 +113,7 @@ public partial class MainWindow
         HighlighterButton.IsChecked = mode == ToolMode.Highlighter;
         HighlighterColorBar.Background = new SolidColorBrush(AnnotationVisuals.ToColor(Canvas.HighlightColor));
         CommentButton.IsChecked = mode == ToolMode.Comment;
+        CommentPaneButton.IsChecked = _commentPaneOpen;
         UpdatePenButtons(mode);
     }
 

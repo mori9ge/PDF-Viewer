@@ -3,8 +3,8 @@ using PdfViewer.Core.Layout;
 namespace PdfViewer.Core.Annotations;
 
 /// <summary>
-/// Where the parts of a comment are (pure, tested): the area drawn with the mouse in page coordinates; the sign at the mark and the
-/// card with the text in view coordinates (DIPs, they never grow with the zoom).
+/// Where the parts of a comment are (pure, tested): the area drawn with the mouse in page coordinates; the sign at the page edge and the
+/// height of the card in view coordinates (DIPs, they never grow with the zoom).
 /// </summary>
 public static class CommentGeometry
 {
@@ -23,11 +23,14 @@ public static class CommentGeometry
     /// <summary>Height of the card at which its connecting line ends: the name of the author.</summary>
     private const double LineDepth = 60;
 
-    /// <summary>Distance between mark and card, and between card and the edge of the view.</summary>
-    public const double Gap = 8;
+    /// <summary>A page up to this much wider than the view counts as seen as a whole: usually only its margins are cut off.</summary>
+    private const double NearlyFits = 1.3;
 
-    /// <summary>Length of the line between sign and card where there is room.</summary>
-    public const double LineLength = 24;
+    /// <summary>Smaller pages would be of no use beside the comments.</summary>
+    private const double MinZoomBeside = 0.5;
+
+    /// <summary>Distance between the card and the edges of its pane.</summary>
+    public const double Gap = 8;
 
     /// <summary>The area between two points of a drag, limited to the page; null for a click.</summary>
     public static RectD? AreaFromDrag(PointD start, PointD end, RectD pageBox)
@@ -87,67 +90,41 @@ public static class CommentGeometry
     }
 
     /// <summary>
-    /// Upper left corner of the card: right of the sign, else between mark and sign, else beside the mark over the sign, else below, above or left
-    /// of the mark; always completely inside <paramref name="area"/>. If the mark fills the view, the card lies on it at the lower right.
+    /// Upper edge of the card in the pane beside the page (decision 188): at the height of its sign, moved only as far as needed to be
+    /// completely in the pane.
     /// </summary>
-    /// <param name="sign">The sign, or where it will be; its middle is the height of the card.</param>
-    /// <param name="card">Its size; at most that of the area (<see cref="Fit"/>).</param>
-    /// <param name="area">The visible part of the view.</param>
-    public static PointD PlaceCard(RectD mark, RectD sign, SizeD card, RectD area)
-    {
-        var inner = area.Inflate(-Gap, -Gap);
-        PointD At(double x, double y)
-        {
-            var r = MoveInto(new RectD(x, y, card.Width, card.Height), inner);
-            return new PointD(r.X, r.Y);
-        }
-
-        var beside = sign.Center.Y - LineDepth;
-        var right = inner.Right - card.Width;
-        if (Math.Max(sign.Right, mark.Right) + LineLength <= right)
-        {
-            return At(Math.Max(sign.Right, mark.Right) + LineLength, beside);
-        }
-
-        var beforeSign = sign.Left - Gap - card.Width;
-        if (mark.Right + Gap <= beforeSign && beforeSign <= right)
-        {
-            return At(beforeSign, beside);
-        }
-
-        if (mark.Right + Gap <= right)
-        {
-            return At(right, beside) with { X = Math.Min(Math.Max(right, sign.Right - card.Width), area.Right - card.Width) }; // over all of the sign
-        }
-
-        // The sign stays visible above or below the card.
-        if (Math.Max(mark.Bottom, sign.Bottom) + Gap + card.Height <= inner.Bottom)
-        {
-            return At(right, Math.Max(mark.Bottom, sign.Bottom) + Gap);
-        }
-
-        if (Math.Min(mark.Top, sign.Top) - Gap - card.Height >= inner.Top)
-        {
-            return At(right, Math.Min(mark.Top, sign.Top) - Gap - card.Height);
-        }
-
-        return mark.Left - Gap - card.Width >= inner.Left ? At(mark.Left - Gap - card.Width, beside) : At(right, inner.Bottom - card.Height);
-    }
+    /// <param name="lineY">Middle of the sign.</param>
+    /// <param name="cardHeight">At most <paramref name="paneHeight"/> without the gaps.</param>
+    public static double PlaceCard(double lineY, double cardHeight, double paneHeight) =>
+        Math.Max(Gap, Math.Min(lineY - LineDepth, paneHeight - Gap - cardHeight));
 
     /// <summary>
-    /// The line from the sign to the card, or from the mark while there is no sign or the card covers it; null if the card does not
-    /// stand to the right.
+    /// The zoom that keeps the page readable as a whole when the pane makes the view narrower; null: the current one stays. It stays if the
+    /// page still fits, and if the user has zoomed in: a page much wider than the view was not seen as a whole before either.
     /// </summary>
-    /// <param name="sign">Null for a comment that is still being written.</param>
-    public static (PointD From, PointD To)? Connector(RectD mark, RectD? sign, RectD card)
+    /// <param name="pageWidth">Width of the shown page at <paramref name="zoom"/>.</param>
+    /// <param name="margin">Margin at each side, which does not grow with the zoom.</param>
+    public static double? ZoomBeside(double zoom, double pageWidth, double margin, double viewBefore, double viewAfter)
     {
-        var from = sign is { } s && s.Right <= card.Left ? new PointD(s.Right, s.Center.Y) : new PointD(mark.Right, mark.Top + Math.Min(mark.Height / 2, SignDepth));
-        return from.X >= card.Left ? null : (from, new PointD(card.Left, Math.Clamp(from.Y, card.Top + Math.Min(Gap, card.Height / 2), card.Bottom - Math.Min(Gap, card.Height / 2))));
+        var margins = 2 * margin;
+        if (pageWidth + margins <= viewAfter || pageWidth + margins > viewBefore * NearlyFits)
+        {
+            return null;
+        }
+
+        var fits = Math.Floor(100 * zoom * (viewAfter - margins) / pageWidth) / 100;
+        return Math.Min(zoom, Math.Max(MinZoomBeside, fits));
     }
 
-    /// <summary>The largest card for this view, at most <paramref name="wanted"/>.</summary>
-    public static SizeD Fit(SizeD wanted, RectD area) =>
-        new(Math.Max(0, Math.Min(wanted.Width, area.Width - (2 * Gap))), Math.Max(0, Math.Min(wanted.Height, area.Height - (2 * Gap))));
+    /// <summary>The line from the sign, or from the mark while there is no sign, to the card at the right.</summary>
+    /// <param name="sign">Null for a comment that is still being written.</param>
+    /// <param name="viewRight">Right edge of the view: a mark that goes on behind it is left there.</param>
+    public static (PointD From, PointD To) Connector(RectD mark, RectD? sign, double viewRight, RectD card)
+    {
+        var from = sign is { } s ? new PointD(s.Right, s.Center.Y) : new PointD(Math.Min(mark.Right, viewRight), mark.Top + Math.Min(mark.Height / 2, SignDepth));
+        var margin = Math.Min(Gap, card.Height / 2);
+        return (from, new PointD(card.Left, Math.Clamp(from.Y, card.Top + margin, card.Bottom - margin)));
+    }
 
     /// <summary>Moved as little as possible to lie inside; larger than the area: its upper left corner.</summary>
     private static RectD MoveInto(RectD rect, RectD area) => new(

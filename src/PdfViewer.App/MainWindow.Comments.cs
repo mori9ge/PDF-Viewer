@@ -12,7 +12,8 @@ using PdfViewer.Core.Diagnostics;
 namespace PdfViewer.App;
 
 /// <summary>
-/// The card that shows a comment beside its place (decisions 184, 185), no dialog and no separate window, so scrolling and zooming go on.
+/// The card that shows a comment in the pane beside the pages, at the height of its place (decisions 184, 185, 188): nothing lies on the
+/// page, and scrolling and zooming go on.
 /// It has two looks: reading (name, time, text, answers, status, a field for a new answer, "…") and writing (text field with bold, italic and underlined, "Abbrechen",
 /// "Kommentar speichern"). Closing it by a click beside it, saving or another tab keeps what was written, Esc drops it. State and
 /// rules are in <see cref="Viewing.PdfCanvas"/> and Core; here are the elements, the commands (Ctrl+M, Ctrl+Shift+M) and the keyboard.
@@ -22,8 +23,8 @@ public partial class MainWindow
     public static readonly RoutedUICommand CommentCommand = new("Kommentar hinzufügen", nameof(CommentCommand), typeof(MainWindow));
     public static readonly RoutedUICommand NextCommentCommand = new("Nächster Kommentar", nameof(NextCommentCommand), typeof(MainWindow));
 
-    private const double CommentCardWidth = 340;
-    private const double CommentCardHeight = 540;
+    /// <summary>Room for the end of the line between the edge of the pane and the card.</summary>
+    private const double CommentCardIndent = 16;
 
     /// <summary>The newest answers are shown; hundreds of them would stop the user interface.</summary>
     private const int MaxShownReplies = 100;
@@ -40,9 +41,9 @@ public partial class MainWindow
         Canvas.OpenCommentChanged += (_, focus) => ShowOpenComment(focus);
         Canvas.OpenCommentMoved += (_, _) => PlaceCommentCard();
         CommentCard.SizeChanged += (_, _) => PlaceCommentCard();
-        SearchPopup.IsVisibleChanged += (_, _) => PlaceCommentCard();
         CommentCard.PreviewKeyDown += OnCommentCardKeyDown;
         CommentCard.LostKeyboardFocus += OnCommentCardLostFocus;
+        InitializeCommentPane();
     }
 
     private void StartComment()
@@ -77,6 +78,7 @@ public partial class MainWindow
         {
             var hadFocus = CommentCard.IsKeyboardFocusWithin;
             CommentCard.Visibility = CommentLine.Visibility = CommentLineStart.Visibility = Visibility.Collapsed;
+            ShowCommentPaneContent();
             if (hadFocus)
             {
                 Canvas.Focus();
@@ -108,6 +110,8 @@ public partial class MainWindow
         ShowThread(open);
         UpdateCommentFormatButtons();
         CommentCard.Visibility = Visibility.Visible;
+        ShowCommentPaneContent();
+        SetCommentPane(true);
         PlaceCommentCard();
         if (focus)
         {
@@ -311,19 +315,17 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Beside the place, below the search popup, completely in the view, with the line to the sign. Called while the view is drawn, so it
-    /// only sets positions. A comment that is only read closes when its place has been scrolled away.
+    /// In the pane at the height of the sign, completely visible, with the line to the sign. Called while the view is drawn, so it only
+    /// sets positions. A comment that is only read closes when its place has been scrolled away; the list of all comments comes back.
     /// </summary>
     private void PlaceCommentCard()
     {
-        if (Canvas.OpenComment is not { } open || Canvas.OpenCommentPlace is not { } place || Canvas.ActualHeight <= 0)
+        if (Canvas.OpenComment is not { } open || Canvas.OpenCommentPlace is not { } place || Canvas.ActualHeight <= 0 || !_commentPaneOpen)
         {
             return;
         }
 
-        var top = SearchPopup.IsVisible ? SearchPopup.Margin.Top + SearchPopup.ActualHeight : 0;
         var view = new RectD(0, 0, Canvas.ActualWidth, Canvas.ActualHeight);
-        var area = new RectD(0, top, Canvas.ActualWidth, Math.Max(0, Canvas.ActualHeight - top));
         if (!place.Mark.IntersectsWith(view) && !place.Sign.IntersectsWith(view) && !open.IsNew && !open.IsChanged && !CommentCard.IsKeyboardFocusWithin)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
@@ -336,15 +338,20 @@ public partial class MainWindow
             return;
         }
 
-        var most = CommentGeometry.Fit(new SizeD(CommentCardWidth, CommentCardHeight), area);
-        CommentCard.Width = most.Width;
-        CommentCard.MaxHeight = most.Height;
-        var size = new SizeD(most.Width, Math.Min(CommentCard.ActualHeight, most.Height));
-        var at = CommentGeometry.PlaceCard(place.Mark, place.Sign, size, area);
-        var card = new RectD(Math.Round(at.X), Math.Round(at.Y), size.Width, size.Height);
-        System.Windows.Controls.Canvas.SetLeft(CommentCard, card.X);
-        System.Windows.Controls.Canvas.SetTop(CommentCard, card.Y);
-        PlaceCommentLine(size.Height > 0 && place.Mark.IntersectsWith(view) ? CommentGeometry.Connector(place.Mark, open.IsNew ? null : place.Sign, card) : null);
+        if (CommentCardHost.ActualHeight <= 0)
+        {
+            return; // the pane is just opening; its size calls again
+        }
+
+        CommentCard.Width = Math.Max(0, CommentCardHost.ActualWidth - CommentCardIndent - CommentGeometry.Gap);
+        CommentCard.MaxHeight = Math.Max(0, CommentCardHost.ActualHeight - (2 * CommentGeometry.Gap));
+        var host = CommentCardHost.TranslatePoint(default, CommentLayer);
+        var height = Math.Min(CommentCard.ActualHeight, CommentCard.MaxHeight);
+        var top = Math.Round(CommentGeometry.PlaceCard(place.Sign.Center.Y - host.Y, height, CommentCardHost.ActualHeight));
+        System.Windows.Controls.Canvas.SetLeft(CommentCard, CommentCardIndent);
+        System.Windows.Controls.Canvas.SetTop(CommentCard, top);
+        var card = new RectD(host.X + CommentCardIndent, host.Y + top, CommentCard.Width, height);
+        PlaceCommentLine(height > 0 && place.Mark.IntersectsWith(view) ? CommentGeometry.Connector(place.Mark, open.IsNew ? null : place.Sign, view.Right, card) : null);
     }
 
     private void PlaceCommentLine((PointD From, PointD To)? line)
@@ -480,10 +487,8 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- scripted UI test
 
-    /// <summary>The card in view coordinates, or null (UI test).</summary>
-    internal Rect? CommentCardForTest => CommentCard.IsVisible
-        ? new Rect(System.Windows.Controls.Canvas.GetLeft(CommentCard), System.Windows.Controls.Canvas.GetTop(CommentCard), CommentCard.ActualWidth, CommentCard.ActualHeight)
-        : null;
+    /// <summary>The card in view coordinates (right of the view, in the pane), or null (UI test).</summary>
+    internal Rect? CommentCardForTest => CommentCard.IsVisible ? new Rect(CommentCard.TranslatePoint(default, Canvas), CommentCard.RenderSize) : null;
 
     /// <summary>The line to the card, or null (UI test).</summary>
     internal (Point From, Point To)? CommentLineForTest => CommentLine.IsVisible ? (new Point(CommentLine.X1, CommentLine.Y1), new Point(CommentLine.X2, CommentLine.Y2)) : null;

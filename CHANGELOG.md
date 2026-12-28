@@ -12,9 +12,11 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 - **Kommentare:** Text markieren oder in Scans und Abbildungen einen Bereich aufziehen und mit Strg+M, Rechtsklick oder dem neuen Symbol in der
   Werkzeugleiste einen Kommentar schreiben. Der Text kann fett, kursiv und unterstrichen sein. Ein Symbol am rechten Seitenrand zeigt, wo Kommentare stehen; ein Klick darauf oder
-  auf die Stelle öffnet ihn daneben mit Name und Zeit, dort lässt er sich ändern und löschen. Ihr Name steht nur dabei, wenn Sie ihn unter Einstellungen → Allgemein eintragen.
+  auf die Stelle öffnet ihn in einer Leiste rechts neben der Seite, mit Name und Zeit, dort lässt er sich ändern und löschen. Ihr Name steht nur dabei, wenn Sie ihn unter Einstellungen → Allgemein eintragen.
   Strg+Umschalt+M springt zum nächsten. Gespeichert wird er so, dass auch Adobe Reader, Edge und andere Programme Markierung und Text zeigen; gedruckt wird
   nur die Markierung.
+- **Alle Kommentare auf einen Blick:** F8 oder das Symbol ganz rechts in der Werkzeugleiste zeigt neben der Seite die Liste aller Kommentare des Dokuments. Ein Klick springt
+  hin und öffnet den Kommentar. Die Seite wird dafür so weit verkleinert, dass sie ganz zu sehen bleibt.
 - **Antworten und Status:** Kommentare lassen sich in der Karte beantworten und als gelöst markieren, auch die aus anderen Programmen. Beides steht in der PDF, wie es das
   Format vorsieht; gelöste Kommentare haben ein graues Symbol mit Haken.
 - **Kommentare aus anderen Programmen** werden angezeigt, mit Autor und Datum, auch an Notizen, Unterstrichenem, Formen und Stempeln.
