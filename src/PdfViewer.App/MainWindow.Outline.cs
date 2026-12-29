@@ -90,6 +90,9 @@ public partial class MainWindow
         _outlineItem = new MenuItem { Header = "_Inhaltsverzeichnis", Command = ShowOutlineCommand, CommandTarget = this };
         view.Items.Add(_thumbnailsItem);
         view.Items.Add(_outlineItem);
+        _commentPaneItem = new MenuItem { Header = "Alle _Kommentare", Command = CommentPaneCommand, CommandTarget = this, InputGestureText = "F8" };
+        view.Items.Add(new Separator());
+        view.Items.Add(_commentPaneItem);
         view.SubmenuOpened += (_, _) => UpdateViewMenuChecks();
         return view;
     }
@@ -101,6 +104,11 @@ public partial class MainWindow
         {
             _thumbnailsItem.IsChecked = !outline;
             _outlineItem.IsChecked = outline;
+        }
+
+        if (_commentPaneItem is not null)
+        {
+            _commentPaneItem.IsChecked = _commentPaneOpen;
         }
     }
 

@@ -116,6 +116,24 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
         }
     }
 
+    /// <summary>Annotations are missing in this copy because the viewer draws them (<see cref="ImportAnnotations"/>).</summary>
+    internal bool HasTakenOverAnnotations => _annotations.Any(a => a is { File.IsEmpty: false });
+
+    /// <summary>A document of its own on the same data, as the file is; this one stays open meanwhile.</summary>
+    internal PdfiumDocument OpenAgain()
+    {
+        var passwords = string.IsNullOrEmpty(_password) ? Array.Empty<byte[]>() : Core.Security.PasswordRules.OpenEncodings(_password);
+        try
+        {
+            ThrowIfDisposed();
+            return (Opening.Load(_fileBuffer, _fileLength, passwords, out _) ?? throw new PdfAssemblyException(Core.Sandbox.WorkerError.SourceUnreadable, "Die Datei konnte nicht erneut geöffnet werden.")).Finish();
+        }
+        finally
+        {
+            PdfiumPasswords.Clear(passwords);
+        }
+    }
+
     IReadOnlyList<FormWidgetData>? ISourceDocument.FormWidgets => Volatile.Read(ref _widgets);
 
     private IReadOnlyList<FormWidgetData>? _widgets;
@@ -1352,7 +1370,16 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
     public PageAnnotations? TryGetImportedAnnotations(int pageIndex) => Volatile.Read(ref _annotations[pageIndex]);
 
     /// <summary>Like <see cref="TryGetImportedAnnotations"/>, but loads the page if necessary (PDFium lock).</summary>
-    public PageAnnotations GetImportedAnnotations(int pageIndex)
+    public PageAnnotations GetImportedAnnotations(int pageIndex) => GetImportedAnnotations(pageIndex, keepPageOpen: true);
+
+    public PageAnnotations ReadAnnotations(int pageIndex, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return GetImportedAnnotations(pageIndex, keepPageOpen: false);
+    }
+
+    /// <param name="keepPageOpen">False: a page that is not open is closed again, so the pages of the view stay in the small page cache.</param>
+    internal PageAnnotations GetImportedAnnotations(int pageIndex, bool keepPageOpen)
     {
         if (TryGetImportedAnnotations(pageIndex) is { } imported)
         {
@@ -1362,7 +1389,22 @@ public sealed partial class PdfiumDocument : IPdfDocument, ISourceDocument
         lock (PdfiumLibrary.Sync)
         {
             ThrowIfDisposed();
-            GetPage(pageIndex);
+            if (keepPageOpen || IsPageOpen(pageIndex))
+            {
+                GetPage(pageIndex);
+            }
+            else
+            {
+                var page = LoadTemporaryPage(pageIndex);
+                try
+                {
+                    ImportAnnotations(pageIndex, page);
+                }
+                finally
+                {
+                    fpdfview.FPDF_ClosePage(page);
+                }
+            }
         }
 
         return TryGetImportedAnnotations(pageIndex) ?? PageAnnotations.Empty;

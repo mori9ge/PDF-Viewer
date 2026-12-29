@@ -16,16 +16,25 @@ public sealed class PageAnnotations
 {
     private static long _nextRevision;
 
-    public static readonly PageAnnotations Empty = new(ImmutableArray<Annotation>.Empty, 0, 0);
+    public static readonly PageAnnotations Empty = new(ImmutableArray<Annotation>.Empty, ImmutableArray<Annotation>.Empty, 0, 0);
 
-    private PageAnnotations(ImmutableArray<Annotation> items, long revision, long highlightRevision)
+    private IReadOnlyList<Annotation>? _comments;
+
+    private PageAnnotations(ImmutableArray<Annotation> items, ImmutableArray<Annotation> file, long revision, long highlightRevision)
     {
         Items = items;
+        File = file;
         Revision = revision;
         HighlightRevision = highlightRevision;
     }
 
     public ImmutableArray<Annotation> Items { get; }
+
+    /// <summary>
+    /// What the file had when the page was read (<see cref="Annotation.FileIndex"/>). Every changed list keeps it, so saving knows
+    /// what is still as it was (<see cref="AnnotationEdit"/>).
+    /// </summary>
+    public ImmutableArray<Annotation> File { get; }
 
     public long Revision { get; }
 
@@ -37,6 +46,9 @@ public sealed class PageAnnotations
 
     public IEnumerable<InkAnnotation> Inks => Items.OfType<InkAnnotation>();
 
+    /// <summary>Annotations with a comment, in drawing order; found once per instance (every frame asks).</summary>
+    public IReadOnlyList<Annotation> Comments => _comments ??= Items.Where(a => a.HasComment).ToArray();
+
     /// <summary>A new list (e.g. read from a PDF page) with fresh revisions.</summary>
     public static PageAnnotations Create(IEnumerable<Annotation> items)
     {
@@ -47,7 +59,7 @@ public sealed class PageAnnotations
         }
 
         var revision = NextRevision();
-        return new PageAnnotations(array, revision, array.Any(a => a is HighlightAnnotation) ? revision : 0);
+        return new PageAnnotations(array, array.RemoveAll(a => a.FileIndex < 0), revision, array.Any(a => a is HighlightAnnotation) ? revision : 0);
     }
 
     public PageAnnotations Add(Annotation annotation) => With(Items.Add(annotation), annotation is HighlightAnnotation);
@@ -63,7 +75,7 @@ public sealed class PageAnnotations
     public PageAnnotations Replace(Annotation annotation)
     {
         var index = IndexOf(annotation.Id);
-        return index < 0 ? this : With(Items.SetItem(index, annotation), annotation is HighlightAnnotation || Items[index] is HighlightAnnotation);
+        return index < 0 ? this : With(Items.SetItem(index, annotation), !LooksTheSame(Items[index], annotation));
     }
 
     public Annotation? Find(long id)
@@ -89,6 +101,14 @@ public sealed class PageAnnotations
         return null;
     }
 
+    /// <summary>Another comment on a highlight changes no pixel of the page: its tiles stay valid.</summary>
+    private static bool LooksTheSame(Annotation a, Annotation b) => (a, b) switch
+    {
+        (HighlightAnnotation x, HighlightAnnotation y) => x.Color == y.Color && ReferenceEquals(x.Quads, y.Quads),
+        (HighlightAnnotation, _) or (_, HighlightAnnotation) => false,
+        _ => true,
+    };
+
     private int IndexOf(long id)
     {
         for (var i = 0; i < Items.Length; i++)
@@ -106,13 +126,13 @@ public sealed class PageAnnotations
     {
         if (items.IsEmpty)
         {
-            return new PageAnnotations(items, NextRevision(), 0);
+            return new PageAnnotations(items, File, NextRevision(), 0);
         }
 
         var revision = NextRevision();
         var hasHighlights = items.Any(a => a is HighlightAnnotation);
         var highlightRevision = !hasHighlights ? 0 : highlightsChanged || HighlightRevision == 0 ? revision : HighlightRevision;
-        return new PageAnnotations(items, revision, highlightRevision);
+        return new PageAnnotations(items, File, revision, highlightRevision);
     }
 
     private static long NextRevision() => Interlocked.Increment(ref _nextRevision);

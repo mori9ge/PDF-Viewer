@@ -48,7 +48,7 @@ public abstract record WorkerRequest(WorkPriority Priority)
             WorkerMessage.ReleaseBuffer => new ReleaseBufferRequest(reader.LongNumber()),
             WorkerMessage.Cancel => new CancelRequest(),
             WorkerMessage.AddSource => AddSourceRequest.ReadBody(ref reader),
-            WorkerMessage.AddAnnotations => new AddAnnotationsRequest(WorkerResponse.ReadAnnotations(ref reader)),
+            WorkerMessage.AddAnnotations => AddAnnotationsRequest.ReadBody(ref reader),
             WorkerMessage.Assemble => AssembleRequest.ReadBody(ref reader),
             WorkerMessage.PreparePrint => new PreparePrintRequest(AssembleRequest.ReadBody(ref reader)),
             WorkerMessage.PrintPage => PrintPageRequest.ReadBody(ref reader),

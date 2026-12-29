@@ -52,6 +52,9 @@ Voraussetzung ist Windows 11 (x64) mit der .NET 10 Desktop Runtime; das Setup in
 - Textmarker in sechs Farben (Multiplikation: schwarzer Text bleibt scharf und schwarz) und Freihandzeichnen mit Stift
   und Radierer. Gespeichert als echte PDF-Annotationen, die auch Edge, Chrome und Acrobat zeigen; vorhandene Markierungen
   und Striche einer Datei lassen sich bearbeiten.
+- Kommentare an markiertem Text oder an einem aufgezogenen Bereich (Scans, Abbildungen): schreiben, lesen, ändern, löschen in einer
+  Karte neben der Stelle. Gespeichert als normale PDF-Annotation; Kommentare anderer Programme werden angezeigt und bleiben erhalten
+  (Abschnitt „Kommentare“).
 - Formulare ausfüllen (Text, mehrzeilig, Kamm, Passwort, Checkbox, Optionsfelder, Combobox, Listbox) mit Tab-Reihenfolge,
   Rückgängig und „Formular zurücksetzen“; beim Speichern bleibt das Formular ausfüllbar, wo das zuverlässig geht,
   sonst werden die Werte eingebrannt.
@@ -236,7 +239,7 @@ Stift   ─▶ StrokeRecorder (Seitenkoordinaten, am Seitenrand abgeschnitten, R
                           Textmarker: HighlightRevision im Kachel-Key ─▶ Worker: PDFium-Kachel × Markerfarbe
                           Striche:    Vektorzeichnung pro Seite, mit der Seitenmatrix gezeichnet
 Datei öffnen ─▶ erstes Laden einer Seite: Highlight/Ink lesen, aus der Speicherkopie entfernen (Basisebene)
-Speichern    ─▶ PdfiumAssembler: Seiten importieren, ordnen, drehen, Highlight/Ink schreiben, Appearance erzeugen
+Speichern    ─▶ PdfiumAssembler: Seiten importieren, ordnen, drehen; nur Geändertes schreiben (AnnotationEdit), Appearance dafür erzeugen
 ```
 
 **Darstellung: Variante B.** Textmarker werden im Render-Worker auf die Kachel multipliziert. Weißes Papier nimmt
@@ -261,16 +264,57 @@ der Kachel. Beides ist bei jedem Zoom und jeder Drehung scharf. Begründung und 
 
 - Bearbeitet werden Highlight-, Ink- und einfache FreeText-Annotationen (Text-Boxen) sowie Formularfelder (Abschnitt
   „Formulare und Textfelder“). Links, Notizen, Stempel und FreeText mit Rich-Text oder Callout werden angezeigt und beim
-  Speichern übernommen, aber nicht bearbeitet. Unterstreichen, Durchstreichen und Formen gibt es nicht.
-- Übernommene Markierungen aus anderen Programmen werden mit den eigenen Mitteln dargestellt und beim Speichern neu
-  geschrieben, mit eigenem Appearance-Stream. Dabei gehen verloren: eine abweichende Optik (z. B. eine Deckkraft
-  statt Multiply), schräge Quads (sie werden zu achsenparallelen Rechtecken) und Popups, Kommentare oder Antworten an
-  einer Markierung (Popups bleiben als verwaiste, unsichtbare Annotationen).
+  Speichern übernommen, aber nicht bearbeitet. Unterstreichen, Durchstreichen und Formen gibt es nicht. Was die Datei selbst sperrt
+  (ReadOnly, Locked), ist auch hier nicht änderbar.
+- Übernommene Markierungen aus anderen Programmen werden mit den eigenen Mitteln dargestellt: ohne abweichende Deckkraft, schräge
+  Quads als achsenparallele Rechtecke; so werden sie auch gedruckt. In der Datei bleiben sie, wie sie sind; geschrieben wird nur, was
+  der Benutzer ändert (Entscheidung 183). Eine neue Farbe ersetzt das Aussehen durch das eigene.
 - Entfernt wird immer die ganze Annotation, Teilentfernung gibt es nicht. Ein Radierer-Zug entfernt jeden getroffenen
   Strich als eigenen Undo-Schritt.
 - Der Stift zeichnet mit Druckstufe 1: Stiftdruck und -neigung werden nicht ausgewertet.
 - Wird eine Datei gespeichert, deren Seiten nie geladen wurden, bleiben deren Annotationen unverändert (sie werden
   mit der Seite kopiert). Erst beim ersten Anzeigen werden sie übernommen und bearbeitbar.
+
+## Kommentare
+
+Ein Kommentar ist der Text einer Markierung (PDF: `/Contents` der Highlight-Annotation), keine eigene Annotationsart. Das ist die übliche
+Form, die Acrobat, Edge und andere Programme anzeigen (Entscheidungen 181–188).
+
+| Aktion | Eingabe |
+|---|---|
+| Text kommentieren | Text markieren, Strg+M, Rechtsklick → „Kommentar hinzufügen …“ oder das Sprechblasen-Symbol der Werkzeugleiste |
+| Bereich kommentieren | ohne Auswahl Strg+M, Rechtsklick → „Bereich kommentieren …“ oder das Symbol, dann ein Rechteck aufziehen (Esc bricht ab) |
+| Schreiben | Name und „Entwurf“, Text mit Fett (Strg+B), Kursiv (Strg+I) und Unterstrichen (Strg+U); „Kommentar speichern“ oder Strg+Enter übernimmt, „Abbrechen“ oder Esc verwirft |
+| Alle Kommentare | F8, das Symbol ganz rechts in der Werkzeugleiste oder Menü → Anzeige: Liste rechts neben der Seite; Klick oder Enter springt hin und öffnet, „← Alle Kommentare“ führt zurück |
+| Lesen | Klick auf die Stelle oder auf ihr Symbol am rechten Seitenrand, der Kommentar öffnet sich rechts neben der Seite; Enter bei ausgewählter Markierung öffnet gleich zum Bearbeiten |
+| Nächster Kommentar | Strg+Umschalt+M, von der ausgewählten Stelle oder der aktuellen Seite an, am Ende wieder von vorn |
+| Ändern | „…“ → „Bearbeiten“, Doppelklick auf den Text oder Enter in der Karte; ein Klick daneben übernimmt das Geschriebene |
+| Antworten | in „Antworten …“ schreiben, Senden-Symbol oder Strg+Enter; Strg+B/I/U formatieren; „…“ an einer Antwort bearbeitet oder löscht sie |
+| Als gelöst markieren | Schaltfläche in der Karte; „Wieder öffnen“ nimmt es zurück. Das Symbol am Seitenrand wird grau mit Haken |
+| Löschen | „…“ → „Kommentar und Markierung löschen“ (bei einer Zeichnung nur der Kommentar), jeweils mit allen Antworten, Entf bei ausgewählter Markierung |
+| Eigener Name | Einstellungen → Allgemein → „Name in Kommentaren“ (Standard: leer) |
+
+- **Nichts bleibt zurück:** Ein neuer Kommentar steht erst mit „Kommentar speichern“ im Dokument. Abgebrochen oder leer hinterlässt er weder Markierung noch
+  Undo-Schritt. Wird der Text eines vorhandenen Kommentars geleert, verschwindet nur der Kommentar, die Markierung bleibt.
+- **Angefangenes geht nicht verloren:** Speichern, Tabwechsel, Schließen, Drehen und Umsortieren übernehmen vorher, was in der Karte steht, auch eine noch nicht gesendete Antwort.
+- **Fremde Kommentare:** Kommentare an Markierungen und Zeichnungen lassen sich ändern; Autor, Datum der Anlage und alles Übrige bleiben. Notizen,
+  Unterstrichenes, Formen und Stempel sind lesbar, aber schreibgeschützt, ebenso alles, was die Datei sperrt. Antworten und als gelöst markieren geht bei allen.
+- **Drucken:** Die Markierung wird wie jede andere gedruckt, das Symbol und der Text nie.
+
+**Bekannte Einschränkungen der Kommentare**
+
+- Über eine Seitengrenze hinweg entsteht je Seite eine Markierung; der Kommentar gehört zur ersten.
+- Ein Bereich lässt sich nur mit Maus, Stift oder Finger aufziehen, nicht mit der Tastatur.
+- Reaktionen, Erwähnungen und Anhänge gibt es nicht. Antworten auf Antworten stehen in einer Liste, ohne weitere Einrückung; gezeigt werden die neuesten 100.
+- Als „Gelöst“ gilt nur der Status „Abgeschlossen“ (Completed) anderer Programme; „Akzeptiert“, „Abgelehnt“ und „Abgebrochen“ erscheinen als „Offen“ und bleiben in der Datei.
+- Antworten auf ein Textfeld oder auf einen versteckten Kommentar erscheinen als einzelne Kommentare.
+- Die Kommentarleiste nimmt der Seite Platz weg. Damit die Seite ganz zu sehen bleibt, wird sie kleiner (nicht unter 50 %) und bekommt beim Schließen ihren Zoom zurück. In einem schmalen
+  Fenster hilft es, die Seitenleiste mit F9 auszublenden.
+- Die Liste zeigt den Text ohne Formatierung und lässt sich weder filtern noch durchsuchen.
+- Eine fremde Formatierung zeigt die Karte nur, soweit es Fett, Kursiv oder Unterstrichen ist. Erst wenn der Kommentar geändert wird, gehen andere Formate (Farbe, Schriftgröße) verloren.
+- Kommentare über 32.000 Zeichen werden gekürzt angezeigt und sind schreibgeschützt; in der Datei bleiben sie vollständig.
+- Werden Seiten neu zusammengestellt (gelöscht, dupliziert, extrahiert, aus mehreren Dateien), fallen die Popup-Fenster fremder Kommentare
+  weg. Sie enthalten nur eine Fensterposition; der Text bleibt, andere Programme öffnen ein eigenes Fenster.
 
 ## Formulare und Textfelder
 
@@ -1017,7 +1061,7 @@ Aufbau des Fensters (Phase O, Entscheidungen 100 und 101):
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
 │ [≡ Menü]  [Tab 1 ×] [Tab 2 ×] …                                               Kopfzeile │
 ├────────────────────┬─────────────────────────────────────────────────────────────────────┤
-│ [▯] │ [▦] [≣]      │ [⟳▾] │ [−] [100 %] [+] │ [↶] [↷] │ [4] von 500 … [✎▾][▭▾][⌫][A] │ [🔍] │
+│ [▯] │ [▦] [≣]      │ [⟳▾] │ [−] [100 %] [+] │ [↶] [↷] │ [4] von 500 … [✎▾][▭▾][💬][⌫][A]│[🔍] │
 ├────────────────────┼─────────────────────────────────────────────────────────────────────┤
 │  Miniaturen oder   │  (Hinweisleiste für Formulare)                                      │
 │  Inhaltsverzeichnis│  Hauptansicht                                  ┌── Such-Popup ──┐   │
@@ -1045,8 +1089,8 @@ Aufbau des Fensters (Phase O, Entscheidungen 100 und 101):
      Formulare (Felder hervorheben, Formular zurücksetzen)
   7. „…“ (nur wenn Gruppen nicht passen)
   8. rechtsbündig: Stift (mit Farbbalken, Pfeil: Farbe/Stärke/Deckkraft), Textmarker (mit Farbbalken, Pfeil: Farbe),
-     Radieren, Textfeld
-  9. ganz rechts: Suchen
+     Kommentar, Radieren, Textfeld
+  9. ganz rechts: Suchen, Alle Kommentare (Kommentarleiste)
 
   Zwischen den Gruppen steht eine feine Linie. Ein Zahnrad gibt es nicht mehr: Einstellungen über Menü → „Einstellungen“.
   Die Reihenfolge steht als Daten in `ToolbarConfiguration` (Core) und wird getestet.
@@ -1060,6 +1104,7 @@ Aufbau des Fensters (Phase O, Entscheidungen 100 und 101):
   | Pfeil eines Split-Buttons | U+E70D | | Radieren | U+E75C |
   | Verkleinern / Vergrößern | U+E71F / U+E8A3 | | Textfeld | U+E8D2 |
   | Rückgängig / Wiederherstellen | U+E7A7 / U+E7A6 | | Suchen | U+E721 |
+  | Kommentar | U+E90A | | Alle Kommentare | U+E8F2 |
   | Formularfelder hervorheben | U+E73A | | Formular zurücksetzen | U+E72C |
   | Ausrichtung links/Mitte/rechts | U+E8E4 / U+E8E3 / U+E8E2 | | „…“ (weitere Werkzeuge) | U+E712 |
   | Miniaturen / Inhaltsverzeichnis | U+E8A9 / U+E8FD | | Menü | U+E700 |
@@ -1458,6 +1503,7 @@ Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nicht
 | Miniaturgröße | Kontextmenü der Leiste → Miniaturgröße (klein, mittel, groß); in einer schmalen Leiste entsprechend kleiner |
 | Textmarker | Auswahl, dann Strg+H, Rechtsklick → Farbfeld oder Toolbar „Textmarker“; ohne Auswahl schaltet der Button den Textmarker-Modus ein (Esc beendet); Pfeil: Farbe |
 | Markierung/Strich bearbeiten | Klick wählt aus (gestrichelter Rahmen), Entf löscht; Rechtsklick → entfernen oder Farbe ändern |
+| Kommentar | Text markieren oder nichts auswählen und einen Bereich aufziehen, Strg+M; Klick auf die Stelle liest und ändert; Strg+Umschalt+M springt zum nächsten; Abschnitt „Kommentare“ |
 | Zeichnen | Toolbar „Stift“ (Pfeil: Farbe, Stärke, Deckkraft), ziehen mit Maus, Stift oder Finger; Esc beendet |
 | Radieren | Toolbar „Radieren“, Strich anklicken oder überfahren |
 | Formular ausfüllen | Feld anklicken, Tab/Umschalt+Tab, Esc verwirft; Toolbar-Symbole „Formularfelder hervorheben“ und „Formular zurücksetzen“ |
@@ -2205,6 +2251,21 @@ Unter Windows zu prüfen (Phase Z, ab Entscheidung 178).
 4. Seitenleiste wieder verbreitern: Miniaturen scharf.
 5. App neu starten, Hell und Dunkel: „Datei öffnen“ nicht blau.
 6. Mit Tab zum Button: Fokus sichtbar.
+
+## Manuelle Prüfung: Kommentare
+
+Unter Windows zu prüfen (Phase AA, ab Entscheidung 181). `samples/comments.pdf` (New-SamplePdfs.ps1) enthält Kommentare eines fremden Programms.
+
+1. Text markieren, Kommentar mit Umlauten und „§“ anlegen; ein Wort mit Strg+B, eines mit dem Symbol „Unterstrichen“ formatieren.
+2. In einem Scan einen Bereich aufziehen und kommentieren.
+3. Kommentar ändern, löschen, Rückgängig prüfen.
+4. Gespeicherte Datei in Adobe Reader oder Edge öffnen: Text, Name, Datum, in Adobe Reader auch die Formatierung.
+5. Gedrehte Seite, starker Zoom, Dunkel und hoher Kontrast.
+6. Drucken: Markierung wie erwartet, kein Kommentarfenster.
+7. Formatierten Text aus Word oder dem Browser einfügen: Nur der Text kommt an.
+8. Antworten, eine Antwort über „…“ ändern und löschen, als gelöst markieren, speichern: Adobe Reader zeigt Antworten und Status am Kommentar.
+9. Umgekehrt: in Adobe Reader antworten und einen Status setzen, hier öffnen.
+10. Kommentarleiste mit F8 öffnen: Liste vollständig, auch bei vielen Seiten; mit Pfeiltasten und Enter bedienen; schließen, Zoom wie vorher.
 
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
@@ -7158,6 +7219,101 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      Kontrastdesign gelten dessen Farben (Rand und Text in der Textfarbe). „Neu laden“ in der Fehleranzeige bleibt in der Akzentfarbe: Dort ist es die eine Handlung, die
      weiterhilft. Das UI-Szenario „display“ prüft Farben und Fokusring in Hell, Dunkel und hohem Kontrast.
 
+181. **Ein Kommentar ist der Text einer Markierung (Phase AA1).** Kein neuer Annotationstyp, sondern `Annotation.Comment` (PDF `/Contents`) an den vorhandenen
+     Markierungen und Strichen. Damit gelten Undo, Dirty-Flag, Sperre beim Speichern, Drehen, Umsortieren, Duplizieren, Schutz und Druck ohne Sonderfall.
+     - **Bereich:** Auch der aufgezogene Bereich ist eine Highlight-Annotation mit einem Rechteck. Ein Rahmen (Square) hätte einen zweiten Weg für Darstellung,
+       Treffer, Druck und Übernahme aus Dateien gebraucht; multipliziert bleibt auch ein Scan darunter lesbar.
+     - **Entwurf:** Bis zum Übernehmen lebt der Kommentar nur in der Ansicht (`PdfCanvas.OpenComment`), die Markierung ist eine Vorschau. Abbruch und leerer Text
+       haben deshalb nichts zurückzunehmen. Was beim Schließen geschieht, entscheidet `CommentPolicy.OnClose` (Core).
+     - **Löschen** entfernt Kommentar und Markierung zusammen, wie in anderen Programmen; nach dem Laden ist nicht mehr zu erkennen, was zuerst da war. Wer nur den Text leert,
+       behält die Markierung. Eine Zeichnung bleibt immer.
+     - **Kürzel:** Strg+M und Strg+Umschalt+M waren frei. Strg+Alt+M wie in Textprogrammen ist auf deutschen Tastaturen AltGr+M (µ).
+     - **Werkzeugleiste:** ein Symbol in der Gruppe der Werkzeuge; bei 1000 DIP Fensterbreite passt weiterhin alles ohne „…“.
+     - **Text:** Zeilenumbruch in der App „\n“, in der Datei „\r“ (wie Textfelder); entfernt werden nur Steuerzeichen, denn ein Nullzeichen beendet in PDFium den Text.
+     - **Strg+W** übernimmt jetzt, was gerade geschrieben wird, und fragt dann nach ungespeicherten Änderungen. Vorher ging auch ein gerade begonnenes Textfeld verloren.
+
+182. **Kommentare anderer Programme (Phase AA3).** Beim ersten Laden einer Seite liest der Worker auch den Text von Notizen, Unterstrichenem, Durchgestrichenem, Formen,
+     Stempeln, Einfügemarken und Dateianhängen (`ForeignComment`). Diese Annotationen bleiben auf der Seite, PDFium zeichnet sie weiter; die App zeigt nur den Text und ist
+     nie ihr Schreiber.
+     - **Bearbeitbar** (`CommentPolicy.CanEdit`) sind Kommentare an Markierungen und Strichen ohne die Merkmale ReadOnly, Locked oder LockedContents. Gesperrtes lehnt schon
+       `PageListModel` ab, auch Farbe und Löschen.
+     - **Versteckte Markierungen** (Hidden, NoView) wurden bisher übernommen und damit sichtbar. Sie bleiben jetzt, wo sie sind, und unsichtbar.
+     - **Links** in einer fremden, kommentierten Form bleiben anklickbar; ihr Kommentar öffnet sich neben dem Link und über das Zeichen.
+     - **Antworten** (`/IRT`) stehen in der Karte ihres Kommentars (Entscheidung 187). Wird der nicht angezeigt, sind sie einzelne Kommentare und liegen unter ihrem Bezug: Viele Programme legen sie
+       genau darauf, ein Klick soll den ersten Kommentar öffnen.
+     - **Worker:** Protokollversion 4. Das Programm nimmt höchstens 32.000 Zeichen je Kommentar an, entfernt Steuerzeichen selbst und setzt „schreibgeschützt“ bei
+       fremden Arten selbst. `Annotation.ToString` nennt nie einen Text, damit keiner über eine Meldung ins Log gelangt.
+
+183. **Speichern ändert nur, was der Benutzer geändert hat (Phase AA3).** Bisher ersetzte Speichern auf jeder einmal angezeigten Seite alle Markierungen, Striche und Textfelder durch
+     eigene. Eine Markierung aus Acrobat verlor dabei Kommentar, Autor, Datum, Deckkraft und Popup, auch wenn niemand sie angefasst hatte.
+     - **Lösung:** `PageAnnotations.File` behält, was die Datei hatte, `Annotation.FileIndex` die Stelle. `AnnotationEdit.ForSaving` (Core) macht daraus die Änderungen:
+       hinzufügen, Farbe oder Kommentar setzen, entfernen. Nur sie gehen an den Worker; eine Seite ohne Änderung wird gar nicht angefasst. Geänderte Textfelder werden neu geschrieben,
+       denn ihr Aussehen besteht aus dem Text.
+     - **Zählung:** Formularfelder und Popup-Fenster zählen nicht mit. Beide können beim Schreiben schon fehlen, und die Änderung träfe die falsche Annotation (im Test aufgefallen).
+     - **Formatierter Text** (`/RC`): Ändert sich der Kommentar, wird er mit ersetzt, sonst zeigten andere Programme den alten. Das Änderungsdatum (`/M`) wird nachgeführt, wenn es eines gibt.
+     - **Aussehen:** PDFium ergänzt beim Zeichnen jeder Annotation ohne eigenes Aussehen eines und merkt sich das in der Datei. Fremde sind währenddessen ausgeblendet;
+       fehlt einer das Feld `/F`, hat sie danach ein gleichbedeutendes `/F 0`.
+     - **Seitenimport:** PDFium übernimmt `/Parent` eines Popups nicht; es zeigt in der neuen Datei auf ein beliebiges Objekt, und andere Programme könnten dessen Text anzeigen. Solche
+       Fenster und der Verweis darauf fallen weg (`DetachLostPopups`, rund 0,3 ms je Seite).
+     - **Kopien einer Seite** können sich in der neuen Datei eine Liste von Annotationen teilen. `ShareList` erkennt das, sonst würde jede Änderung zweimal ausgeführt.
+     - **Drucken** bleibt, wie es war: `AnnotationEdit.ForPrinting` schreibt Markierungen, Striche und Textfelder weiterhin neu, damit das Papier zur Vorschau passt.
+     - **Geprüft:** `CommentSaveTests` vergleicht jede fremde Annotation Schlüssel für Schlüssel vor und nach dem Speichern, gelesen ohne PDFium (`AnnotationDump`): nur angezeigt, mit eigenem
+       Kommentar daneben, gedreht, umsortiert, zweimal gespeichert; dazu zusammengestellte Seiten, Kopien, Extrahieren und eine geschützte Datei.
+
+184. **Die Karte (Phasen AA2 und AA4).** Ein Element über der Ansicht, kein Fenster: Scrollen und Zoomen gehen weiter, die Karte folgt der Stelle im selben Frame.
+     - **Ort:** seit Entscheidung 188 in einer Leiste neben der Seite, nicht mehr darüber. Sie wächst nicht mit dem Zoom. Wird die Stelle weggescrollt, schließt eine nur gelesene Karte; eine angefangene bleibt sichtbar.
+     - **Zeichen:** eine Sprechblase am rechten Seitenrand (Entscheidung 186). Sie gehört zur Ansicht, nicht zur Datei, und wird nicht gedruckt. Notizen haben ihr eigenes Symbol und
+       bekommen kein zweites.
+     - **Farben und Stile** der Karte kommen aus den Design-Tokens. Das UI-Szenario „comments“ prüft Lage bei 25, 100 und 600 % in allen vier Drehungen an allen Seitenrändern, den
+       Kontrast in Hell und Dunkel und die Zeichenzeit (gemessen höchstens rund 3 ms je Frame).
+     - **Nächster Kommentar** liest nie angezeigte Seiten im Hintergrund. Das ist nur ein Sprung für die Tastatur, keine Übersicht.
+     - **Kacheln:** Ein anderer Kommentartext ändert kein Pixel der Seite; `PageAnnotations` behält dann die `HighlightRevision`, und nichts wird neu gerendert.
+
+185. **Formatierter Text, Name und Datum in Kommentaren.** Der Besitzer hat das Aussehen der Karte mit zwei Bildern vorgegeben: Schreiben mit Name, „Entwurf“ und den Schaltflächen
+     Fett, Kursiv, Unterstrichen; Lesen mit Name, Zeit, Text und „…“.
+     - **Modell:** `Annotation.CommentContent` (Core) hält Text und Formate; für jedes Aussehen gibt es genau eine Form, sonst wäre schon das Anklicken eine Änderung. `Annotation.Comment` bleibt
+       der reine Text.
+     - **Datei:** `/Contents` enthält immer den reinen Text, `/RC` (XHTML) die Formate, nur wenn es welche gibt oder die Datei schon ein `/RC` hat. Gelesen wird `/RC` im Worker und nur
+       angewendet, wenn es bis auf Leerraum denselben Text sagt wie `/Contents` (`CommentRichText`); ohne DTD und ohne Verweise nach außen. Protokollversion 5.
+     - **Editor:** `CommentEditor`, ein `RichTextBox`, in dem alles abgeschaltet ist, was ein Kommentar nicht speichern kann (Listen, Ausrichtung, Schriftgrößen); eingefügt wird nur Text.
+     - **Name** (`/T`): nur aus der Einstellung „Name in Kommentaren“, Standard leer. Der Name des Windows-Kontos wird nie von selbst genommen: Er stünde sonst unbemerkt in jeder
+       weitergegebenen Datei. Ein fremder Kommentar behält seinen Autor auch nach einer Änderung. **Datum** (`/M`, bei neuen auch `/CreationDate`) in UTC, angezeigt in Ortszeit.
+     - **Lesen und Schreiben sind getrennt:** Ein Klick zeigt nur, damit niemand beim Lesen versehentlich ändert.
+     - **Nicht übernommen** aus den Bildern: Reaktionen, Erwähnungen, Anhänge und Schlagwörter (Antworten und Status: Entscheidung 187). Sie sind keine Formatierung, und Schaltflächen ohne Funktion
+       gibt es nicht.
+
+186. **Das Symbol steht am rechten Seitenrand, die Karte daneben.** Vorher saß es klein an der Ecke der Markierung und verdeckte Text.
+     - **Symbol** (`CommentGeometry.Signs`, 20 DIP): am rechten Rand der Seite, wie sie auf dem Bildschirm steht, auf Höhe der Markierung; ist die Seite breiter als die Ansicht, am Rand
+       der Ansicht. Symbole überdecken sich nicht, sie rücken nach unten, am Seitenende nach oben.
+     - **Karte:** Bis Entscheidung 188 lag sie über der Seite, möglichst rechts neben dem Symbol.
+     - **Linie** (`Connector`) vom Symbol oder von der Markierung zur Karte, wenn die Karte rechts davon steht.
+
+187. **Antworten und „Als gelöst markieren“.** Vom Besitzer verlangt, ohne Reaktionen, Erwähnungen und Anhänge.
+     - **Modell:** `Annotation.Thread` (`CommentThread`, Core) hält Antworten und Status. Sie gehören zum Kommentar; Undo, Duplizieren von Seiten und Löschen brauchen deshalb keinen Sonderfall.
+       Gelöscht wird ein Kommentar immer mit seinen Antworten, eine Antwort mit den Antworten darauf: Sie hingen in der Datei sonst an nichts.
+     - **Datei:** wie in PDF 32000-1, 12.5.6.2 und 12.5.6.3: je Antwort eine Text-Annotation mit `/IRT`, je Statuswechsel eine mit `/StateModel /Review` und `/State` „Completed“ oder „None“. Sie
+       sind auf der Seite versteckt (`/F 30`), damit kein Notizsymbol den Text verdeckt oder gedruckt wird. Geschrieben wird ein Status nur, wenn er anders ist als in der Datei.
+     - **Verweise:** PDFium kann `/IRT` lesen, aber keinen Verweis schreiben. Es schreibt deshalb einen Platzhalter, und `AnnotationLink` (Core) ersetzt ihn in der fertigen Datei durch den
+       Verweis, mit genau gleich vielen Bytes: Alle anderen Bytes und Positionen bleiben, wie PDFium sie geschrieben hat. Das geschieht im Worker, nur wenn es neue Antworten gibt; die Datei
+       liegt dann dort einmal zusätzlich im Speicher. Ist etwas nicht wie erwartet, scheitert das Speichern, und die alte Datei bleibt. Verworfen: ein zweiter Schreiber für ganze Dateien.
+     - **Direkte Annotationen:** Steht der Kommentar einer Datei nicht als eigenes Objekt darin, macht PDFium beim Zeichnen eines daraus; vorher könnte kein Verweis ihn nennen.
+     - **Fremdes bleibt:** Auch gesperrte Kommentare und Notizen anderer Programme lassen sich beantworten und abschließen. `PageListModel` lässt an ihnen nur `Thread` ändern, und
+       `CommentSaveTests` vergleicht sie danach Schlüssel für Schlüssel.
+     - **Reihenfolge** der Antworten ist die der Datei, nicht die des Datums: Eine geänderte Antwort rutschte sonst ans Ende (im UI-Test aufgefallen).
+     - **Entwurf:** Eine nicht gesendete Antwort wird wie ein Kommentar übernommen, wenn die Karte zugeht; Esc verwirft sie. Protokollversion 6.
+
+188. **Kommentare stehen in einer Leiste rechts neben der Seite, mit einer Liste aller Kommentare.** Vom Besitzer verlangt: Die Karte lag über der PDF und verdeckte Text, im normalen Fenster auch
+     unter statt neben der Stelle.
+     - **Eine Leiste, zwei Inhalte:** Ist ein Kommentar offen, steht seine Karte auf Höhe der Stelle (`CommentGeometry.PlaceCard`), sonst die Liste. Beides gleichzeitig hätte die Karte von
+       ihrer Stelle getrennt.
+     - **Sie bleibt offen,** bis der Benutzer sie schließt. Ginge sie mit jedem Kommentar auf und zu, spränge die Seite jedes Mal zur Seite.
+     - **Zoom** (`ZoomBeside`): War die Seite ganz oder fast ganz zu sehen, passt sie auch neben der Leiste; beim Schließen kommt der alte Zoom zurück, wenn er nicht geändert wurde. Wer
+       hineingezoomt hat, behält seinen Zoom. Maßgeblich ist die angezeigte Seite, nicht die breiteste des Dokuments.
+     - **Liste** (`CommentList`, Core): Seite für Seite von oben nach unten, wie mit Strg+Umschalt+M. Nie angezeigte Seiten liest der Worker im Hintergrund (`ReadAnnotations`), solange die
+       Leiste offen ist: nachrangig, erst wenn das Rendern Zeit lässt, und ohne die offenen Seiten der Ansicht zu verdrängen. Die Liste füllt sich dabei und nennt den Fortschritt.
+     - **Datei:** Lesen ändert nichts. `CommentSaveTests` vergleicht eine so gelesene und dann gespeicherte Datei mit dem Original.
+     - **F8** passt zu F9 für die linke Leiste; Strg+Umschalt+K gehört schon den Textfeldern. Bis Entscheidung 187 gab es keine Übersicht aller Kommentare.
+
 ## Bekannte Einschränkungen
 
 - Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet
@@ -7216,7 +7372,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
   Strg+S fragt vorher (Entscheidungen 93, 94).
 - Die Textauswahl wird nach jeder Änderung der Seitenliste verworfen; eine offene Suche läuft danach neu.
 - Suche: Treffer über Seitengrenzen und zwischen Textströmen (Fließtext, Randtext) werden nicht gefunden, ebenso Wörter
-  mit Trennstrich am Zeilenende („Silben-“ + „trennung“). Keine Regex- oder Wortsuche, keine Suche in Annotationen und
+  mit Trennstrich am Zeilenende („Silben-“ + „trennung“). Keine Regex- oder Wortsuche, keine Suche in Kommentaren, Annotationen und
   Formularfeldern. Der Suchindex entsteht im Hintergrund; sucht man direkt nach dem Öffnen, ist die Suche erst mit dem
   Index vollständig (ca. 1 s für 450 Textseiten). Bei Scans mit OCR-Textebene kostet jede Seite weiterhin die
   Windows-OCR (ca. 0,5–1 s, eine Erkennung gleichzeitig): Der Index verlegt diese Zeit in den Hintergrund und, mit dem
@@ -7230,8 +7386,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
   sie in Tabellenspalten oder neben fast jeder Zeile, bleiben sie im Text.
 - Sehr große Titel (mindestens 4-facher Median der Fließtextgröße) gelten als dekorativ und sind nicht markierbar.
 - Zeichen außerhalb der Basic Multilingual Plane erscheinen als U+FFFD (ein Zeichen pro PDFium-Zeichen).
-- Bearbeiten lassen sich Textmarker, Striche, Text-Boxen und Formularfelder; Einschränkungen in den Abschnitten
-  „Annotationen und Drehen“ und „Formulare und Textfelder“ (kein JavaScript, kein XFA, keine Signaturen).
+- Bearbeiten lassen sich Textmarker, Striche, Kommentare, Text-Boxen und Formularfelder; Einschränkungen in den Abschnitten
+  „Annotationen und Drehen“, „Kommentare“ und „Formulare und Textfelder“ (kein JavaScript, kein XFA, keine Signaturen).
 - Texte gedrehter Seiten werden nach dem Speichern einmal neu geladen (bei Scans mit OCR also neu erkannt), weil die
   gespeicherte Seite ein neues /Rotate und damit andere Seitenkoordinaten hat (Entscheidung 37).
 - Das weiche Scrollen ist zeitbasiert (120 ms); bei sehr niedriger Bildrate springt es in wenigen Schritten ans Ziel.

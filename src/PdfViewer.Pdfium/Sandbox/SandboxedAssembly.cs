@@ -94,8 +94,8 @@ internal static class SandboxedAssembly
         return true;
     }
 
-    /// <summary>The pages with the numbers the worker knows; annotations shared by several pages are sent once.</summary>
-    private static (AssembleRequest Request, List<PageAnnotations> Sets) Describe(AssemblyInput input)
+    /// <summary>The pages with the numbers the worker knows; changes shared by several pages are sent once.</summary>
+    private static (AssembleRequest Request, List<IReadOnlyList<AnnotationEdit>> Sets) Describe(AssemblyInput input)
     {
         var (sources, pages, annotations) = (input.Sources, input.Pages, input.Annotations);
         var numbers = new Dictionary<int, int>();
@@ -104,8 +104,8 @@ internal static class SandboxedAssembly
             numbers.Add(sources[i].Id, i);
         }
 
-        var sets = new List<PageAnnotations>();
-        var known = new Dictionary<PageAnnotations, int>(ReferenceEqualityComparer.Instance);
+        var sets = new List<IReadOnlyList<AnnotationEdit>>();
+        var known = new Dictionary<IReadOnlyList<AnnotationEdit>, int>(ReferenceEqualityComparer.Instance);
         var described = new AssemblyPage[pages.Count];
         for (var i = 0; i < described.Length; i++)
         {
@@ -124,7 +124,7 @@ internal static class SandboxedAssembly
     }
 
     /// <summary>What the worker needs first; each message is sent before the next one is made. The password forms live only that long.</summary>
-    private static IEnumerable<WorkerRequest> Prepare(WorkerConnection connection, AssemblyInput input, SharedFiles files, List<PageAnnotations> sets)
+    private static IEnumerable<WorkerRequest> Prepare(WorkerConnection connection, AssemblyInput input, SharedFiles files, List<IReadOnlyList<AnnotationEdit>> sets)
     {
         var sources = input.Sources;
         for (var i = 0; i < sources.Count; i++)
@@ -144,7 +144,7 @@ internal static class SandboxedAssembly
 
         foreach (var set in sets)
         {
-            yield return new AddAnnotationsRequest(set.Items);
+            yield return new AddAnnotationsRequest(set);
         }
     }
 

@@ -17,6 +17,9 @@ internal static class SampleScript
     /// <summary>The scanned page with section signs that the OCR and the text layer misread (decisions 158, 159).</summary>
     public const string SectionScan = "section-scan.pdf";
 
+    /// <summary>Comments of other programs on two pages (decision 182).</summary>
+    public const string Comments = "comments.pdf";
+
     /// <summary>The registration form (16 fields, 18 widgets).</summary>
     public const string RegistrationForm = "form-registration.pdf";
 

@@ -3,6 +3,7 @@ using PdfViewer.Core.Annotations;
 using PdfViewer.Core.Documents;
 using PdfViewer.Core.Forms;
 using PdfViewer.Core.Sandbox;
+using PdfViewer.Core.Security;
 using PDFiumCore;
 using PdfViewer.Core.Diagnostics;
 
@@ -51,12 +52,12 @@ internal sealed class PageAssembly
 
     /// <param name="sources">The sources by <see cref="PageRef.SourceId"/>.</param>
     /// <param name="pages">Pages of the result, at least one, all of them pages of <paramref name="sources"/>.</param>
-    /// <param name="annotations">Per page of the result: the annotations that replace those of the source, or null to keep them.</param>
+    /// <param name="annotations">Per page of the result: what changes about the annotations of the source (decision 183), or null for nothing.</param>
     /// <param name="baseSource">The source whose working copy is the base, or null for a new document.</param>
     /// <param name="flattenForms">Burn the form fields into the pages (only without <paramref name="baseSource"/>).</param>
     /// <exception cref="PdfAssemblyException">PDFium could not do it.</exception>
     public static void Run(
-        IReadOnlyDictionary<int, IAssemblySource> sources, IReadOnlyList<PageRef> pages, IReadOnlyList<PageAnnotations?>? annotations, int? baseSource, bool flattenForms,
+        IReadOnlyDictionary<int, IAssemblySource> sources, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? annotations, int? baseSource, bool flattenForms,
         Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         PdfiumLibrary.EnsureInitialized();
@@ -72,7 +73,7 @@ internal sealed class PageAssembly
     }
 
     /// <summary>The usual path: a new document, pages imported per source; widgets flattened if the plan says so.</summary>
-    private void AssembleImported(IReadOnlyList<PageRef> pages, IReadOnlyList<PageAnnotations?>? annotations, bool flattenForms, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
+    private void AssembleImported(IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? annotations, bool flattenForms, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         // Flattening burns in what the display documents show: they get the values of this snapshot first.
         var formSources = flattenForms
@@ -132,7 +133,7 @@ internal sealed class PageAssembly
     /// deleted, pages of other sources imported, then everything is ordered and rotated, the edited values set through
     /// the copy's form-fill environment (PDFium writes /V and the appearances), and the annotations written.
     /// </summary>
-    private void AssembleFromWorkingCopy(IReadOnlyList<PageRef> pages, IReadOnlyList<PageAnnotations?>? annotations, int formSourceId, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
+    private void AssembleFromWorkingCopy(IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? annotations, int formSourceId, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var formSource = _sources[formSourceId];
         var model = formSource.Model;
@@ -269,6 +270,12 @@ internal sealed class PageAssembly
                 }
             }
 
+            for (var i = imported; i < imported + groupPositions.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                PdfiumAnnotations.DetachLostPopups(destination, i);
+            }
+
             destinationOrder.AddRange(groupPositions);
             imported += groupPositions.Length;
             progress?.Report(0.6 * imported / pages.Count);
@@ -276,7 +283,7 @@ internal sealed class PageAssembly
     }
 
     /// <summary>Rotation, annotations, writing (shared by both paths).</summary>
-    private static void FinishAndSave(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IReadOnlyList<PageAnnotations?>? annotations, Stream target, IProgress<double>? progress, bool removeSecurity, CancellationToken cancellationToken)
+    private static void FinishAndSave(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? annotations, Stream target, IProgress<double>? progress, bool removeSecurity, CancellationToken cancellationToken)
     {
         // 3. User rotation on top of the page's own /Rotate.
         for (var i = 0; i < pages.Count; i++)
@@ -291,17 +298,29 @@ internal sealed class PageAssembly
         progress?.Report(0.75);
 
         // 3b. Annotations (same pass, before writing).
-        if (annotations is not null)
-        {
-            WriteAnnotations(destination, pages, annotations, cancellationToken);
-        }
+        var links = annotations is null ? new Dictionary<int, IReadOnlyList<AnnotationLink>>() : WriteAnnotations(destination, pages, annotations, cancellationToken);
 
         progress?.Report(0.8);
 
-        // 4. Write.
+        // 4. Write. New answers to comments need references PDFium cannot write: they are put into the finished file (decision 187).
+        using var finished = links.Count > 0 ? new MemoryStream() : null;
         lock (PdfiumLibrary.Sync)
         {
-            PdfiumStreamWriter.Save(destination, target, removeSecurity, cancellationToken);
+            PdfiumStreamWriter.Save(destination, finished ?? target, removeSecurity, cancellationToken);
+        }
+
+        if (finished is not null)
+        {
+            try
+            {
+                AnnotationLink.Resolve(finished.GetBuffer(), links);
+            }
+            catch (PdfSyntaxException ex)
+            {
+                throw new PdfAssemblyException(WorkerError.NotWritten, "Eine Antwort konnte nicht mit ihrem Kommentar verbunden werden: " + ex.Message);
+            }
+
+            finished.WriteTo(target);
         }
 
         progress?.Report(1);
@@ -362,22 +381,33 @@ internal sealed class PageAssembly
     }
 
     /// <summary>
-    /// Writes the managed annotations of every page into the assembled document. Annotations are in page coordinates of
+    /// Changes the annotations of every page of the assembled document. New ones are in page coordinates of
     /// the source page at rotation 0 (own /Rotate only); the assembled page has /Rotate = own + user rotation, so the
     /// page matrix is taken with the user rotation turned back (FPDF_PageToDevice adds its rotation to /Rotate).
     /// </summary>
-    private static void WriteAnnotations(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IReadOnlyList<PageAnnotations?> annotations, CancellationToken cancellationToken)
+    /// <returns>The links of new answers by page.</returns>
+    private static Dictionary<int, IReadOnlyList<AnnotationLink>> WriteAnnotations(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?> annotations, CancellationToken cancellationToken)
     {
+        var links = new Dictionary<int, IReadOnlyList<AnnotationLink>>();
         var written = 0;
+        var first = new Dictionary<(int Source, int Page), int>();
         for (var i = 0; i < pages.Count; i++)
         {
-            var managed = annotations[i];
-            if (managed is null)
+            var edits = annotations[i];
+            if (edits is null)
             {
-                continue; // never taken over: the imported page keeps the annotations of its source
+                continue; // nothing changed: the page keeps the annotations of its source
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+
+            // Copies of a page that were imported together can have one list of annotations: it is changed once.
+            if (!first.TryAdd((pages[i].SourceId, pages[i].SourcePageIndex), i)
+                && PdfiumAnnotations.ShareList(destination, first[(pages[i].SourceId, pages[i].SourcePageIndex)], i))
+            {
+                continue;
+            }
+
             lock (PdfiumLibrary.Sync)
             {
                 var page = fpdfview.FPDF_LoadPage(destination, i);
@@ -395,12 +425,12 @@ internal sealed class PageAssembly
                     var displaySize = userTurns % 2 == 1 ? new Core.SizeD(height, width) : new Core.SizeD(width, height);
                     var pageToUser = PdfiumDocument.GetPageToDisplayMatrix(page, displaySize, turnBack).Invert();
                     var ownRotation = PageRef.NormalizeRotation((fpdf_edit.FPDFPageGetRotation(page) - userTurns) * 90);
-                    PdfiumAnnotations.Replace(page, managed, pageToUser, ownRotation);
-                    if (managed.Count > 0)
+                    if (PdfiumAnnotations.Apply(page, edits, pageToUser, ownRotation) is { Count: > 0 } ofPage)
                     {
-                        PdfiumAnnotations.GenerateAppearances(page);
-                        written += managed.Count;
+                        links.Add(i, ofPage);
                     }
+
+                    written += edits.Count;
                 }
                 finally
                 {
@@ -411,8 +441,10 @@ internal sealed class PageAssembly
 
         if (written > 0)
         {
-            AppLog.Info(LogCategory.General, $"assemble: {written} annotation(s) written");
+            AppLog.Info(LogCategory.General, $"assemble: {written} annotation change(s) written");
         }
+
+        return links;
     }
 
     private static void Rotate(FpdfDocumentT destination, int pageIndex, int quarterTurns)

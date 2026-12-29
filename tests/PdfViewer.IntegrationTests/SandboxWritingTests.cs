@@ -98,6 +98,7 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
             HighlightAnnotation h => $"{h.Color} {string.Join(' ', h.Quads)}",
             InkAnnotation ink => $"{ink.Color} {ink.Width} {ink.Opacity} {ink.IsSmooth} {string.Join(' ', ink.Strokes.SelectMany(s => s))}",
             TextBoxAnnotation box => $"{box.Color} {box.Rect} {box.Text} {box.Alignment} {box.Rotation} {box.Content.SerializeRuns()}",
+            ForeignComment comment => $"{comment.Comment} {string.Join(' ', comment.Quads)}",
             _ => throw new InvalidOperationException(),
         }).ToList();
     }

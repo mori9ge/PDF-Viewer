@@ -589,7 +589,13 @@ public sealed partial class PdfCanvas
             return;
         }
 
-        var r = _layout.ToLayoutRect(target.DisplayPage, target.Widget.Rect);
+        EnsureVisible(target.DisplayPage, target.Widget.Rect);
+    }
+
+    /// <summary>Scrolls as little as needed to show a rectangle of a page (page coordinates).</summary>
+    private void EnsureVisible(int page, RectD pageRect)
+    {
+        var r = _layout.ToLayoutRect(page, pageRect);
         var visible = VisibleLayoutRect;
         if (r.Top >= visible.Top && r.Bottom <= visible.Bottom && r.Left >= visible.Left && r.Right <= visible.Right)
         {

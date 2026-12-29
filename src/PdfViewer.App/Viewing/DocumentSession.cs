@@ -574,6 +574,18 @@ public sealed class DocumentSession : DocumentSessionBase
         return _outline;
     }
 
+    /// <summary>
+    /// Reads the annotations of a page that was never shown, when rendering leaves time for it (list of all comments, decision 188). Ends
+    /// with <see cref="OperationCanceledException"/>, <see cref="DocumentUnavailableException"/> or <see cref="ObjectDisposedException"/>
+    /// if the document is left, lost its worker or was closed.
+    /// </summary>
+    public async Task ReadAnnotationsAsync(PageRef page, CancellationToken cancellationToken)
+    {
+        await Resources.RenderGate.WaitForTurnAsync(cancellationToken);
+        var sources = Sources;
+        await Task.Run(() => sources.ReadAnnotations(page, cancellationToken), cancellationToken);
+    }
+
     /// <summary>The outline if it is read already (null while loading or after an error).</summary>
     public DocumentOutline? LoadedOutline => _outline is { IsCompletedSuccessfully: true } t && Sources.All.Any(s => s.Id == _outlineSource) ? t.Result : null;
 

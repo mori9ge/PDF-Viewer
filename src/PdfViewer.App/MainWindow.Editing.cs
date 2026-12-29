@@ -83,6 +83,7 @@ public partial class MainWindow
             old.Model.AnnotationsChanged -= OnActiveAnnotationsChanged;
             old.Model.Changed -= OnActiveModelChanged;
             old.Model.HistoryChanged -= OnActiveHistoryChanged;
+            old.AnnotationsImported -= OnActiveAnnotationsImported;
         }
 
         if (session is not null)
@@ -91,6 +92,7 @@ public partial class MainWindow
             session.Model.AnnotationsChanged += OnActiveAnnotationsChanged;
             session.Model.Changed += OnActiveModelChanged;
             session.Model.HistoryChanged += OnActiveHistoryChanged;
+            session.AnnotationsImported += OnActiveAnnotationsImported;
         }
 
         Canvas.AnnotationsLocked = session?.IsSaving == true;
@@ -98,8 +100,12 @@ public partial class MainWindow
         UpdateHistoryButtons(); // undo/redo show the new active document's history (O2.5)
     }
 
+    /// <summary>Any thread, under the PDFium lock: only post.</summary>
+    private void OnActiveAnnotationsImported(Core.Documents.PageRef page) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, QueueCommentList);
+
     private void OnActiveSessionStateChanged(object? sender, EventArgs e)
     {
+        QueueCommentList(); // after saving the pages belong to the new file
         // The saved state must be unambiguous: no annotation edits while the sources are rewritten.
         Canvas.AnnotationsLocked = _session?.IsSaving == true;
         UpdateTitle();
@@ -109,12 +115,14 @@ public partial class MainWindow
 
     private void OnActiveAnnotationsChanged(object? sender, AnnotationsChangedEventArgs e)
     {
+        QueueCommentList();
         SetStatus(e.Description);
         CommandManager.InvalidateRequerySuggested();
     }
 
     private void OnActiveModelChanged(object? sender, PageListChangedEventArgs e)
     {
+        QueueCommentList();
         if (!e.IsReset)
         {
             SetStatus(e.Description);

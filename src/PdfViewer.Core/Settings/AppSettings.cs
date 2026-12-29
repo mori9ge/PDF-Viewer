@@ -77,6 +77,12 @@ public sealed class AppSettings
     /// </summary>
     public bool ConfirmBeforeOpeningLinks { get; set; } = true;
 
+    /// <summary>
+    /// "Name in Kommentaren" (decision 185): stands above own comments and is written into the file with them. Empty (default): no name;
+    /// the viewer never takes the name of the Windows account on its own.
+    /// </summary>
+    public string CommentAuthor { get; set; } = string.Empty;
+
     /// <summary>"Beim Start die zuletzt geöffneten Dateien wieder öffnen" (paths only, no unsaved changes).</summary>
     public bool RestoreOpenFiles { get; set; }
 
@@ -248,6 +254,7 @@ public sealed class AppSettings
         }
 
         Fix(nameof(LastActiveFile), LastActiveFile < -1 || LastActiveFile >= LastOpenFiles.Count, () => LastActiveFile = LastOpenFiles.Count > 0 ? 0 : -1);
+        Fix(nameof(CommentAuthor), CommentByline.NormalizeName(CommentAuthor) != CommentAuthor, () => CommentAuthor = CommentByline.NormalizeName(CommentAuthor));
         Fix(nameof(SidebarWidth), Bad(SidebarWidth, MinSidebarWidth, MaxSidebarWidth),
             () => SidebarWidth = double.IsNaN(SidebarWidth) ? d.SidebarWidth : Math.Clamp(SidebarWidth, MinSidebarWidth, MaxSidebarWidth));
         Fix(nameof(HighlightColor), !IsColor(HighlightColor), () => HighlightColor = d.HighlightColor);
@@ -370,6 +377,7 @@ public sealed class AppSettings
                 FlattenFormsOnSave = d.FlattenFormsOnSave;
                 RestoreOpenFiles = d.RestoreOpenFiles;
                 CheckForUpdates = d.CheckForUpdates;
+                CommentAuthor = d.CommentAuthor;
                 break;
             case SettingsPages.Search:
                 CacheSearchIndex = d.CacheSearchIndex;

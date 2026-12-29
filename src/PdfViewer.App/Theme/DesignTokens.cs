@@ -43,6 +43,12 @@ internal static class DesignTokens
     /// <summary>Edit chrome on the page: grips, selection frames, focused form fields.</summary>
     public static readonly Color EditChrome = Rgb(0x1E, 0x6F, 0xD9);
 
+    /// <summary>The sign of a comment: the darker brother of the marker yellow, at least 3:1 on the paper.</summary>
+    public static readonly Color CommentSign = Rgb(0xC7, 0x74, 0x00);
+
+    /// <summary>The sign of a settled comment: steps back, still at least 3:1 on the paper.</summary>
+    public static readonly Color ResolvedCommentSign = Rgb(0x76, 0x76, 0x76);
+
     // ---------------------------------------------------------------- markers (multiplied onto the page, M1)
 
     /// <summary>Search hits: white paper becomes this yellow, black text stays black.</summary>

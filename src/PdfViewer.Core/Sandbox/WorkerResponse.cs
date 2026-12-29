@@ -377,84 +377,205 @@ public static class WorkerResponse
     private const byte KindHighlight = 1;
     private const byte KindInk = 2;
     private const byte KindTextBox = 3;
+    private const byte KindForeignComment = 4;
 
-    public static void WriteAnnotations(WireWriter writer, int pageIndex, IReadOnlyList<Annotation> annotations) =>
-        WriteAnnotations(writer.Number(pageIndex), annotations);
-
-    internal static void WriteAnnotations(WireWriter writer, IReadOnlyList<Annotation> annotations)
+    public static void WriteAnnotations(WireWriter writer, int pageIndex, IReadOnlyList<Annotation> annotations)
     {
-        writer.Number(annotations.Count);
+        writer.Number(pageIndex).Number(annotations.Count);
         foreach (var annotation in annotations)
         {
-            var color = annotation.Color;
-            switch (annotation)
-            {
-                case HighlightAnnotation h:
-                    writer.Small(KindHighlight).Small(color.R).Small(color.G).Small(color.B).Number(h.Quads.Count);
-                    foreach (var q in h.Quads)
-                    {
-                        writer.Point(q.UpperLeft).Point(q.UpperRight).Point(q.LowerLeft).Point(q.LowerRight);
-                    }
+            WriteAnnotation(writer, annotation);
+        }
+    }
 
-                    break;
-                case InkAnnotation ink:
-                    writer.Small(KindInk).Small(color.R).Small(color.G).Small(color.B)
-                        .Coordinate(Math.Max(0, ink.Width)).Coordinate(Math.Clamp(ink.Opacity, 0, 1)).Flag(ink.IsSmooth).Number(ink.Strokes.Count);
-                    foreach (var stroke in ink.Strokes)
+    internal static void WriteAnnotation(WireWriter writer, Annotation annotation)
+    {
+        var color = annotation.Color;
+        writer.Small(annotation switch
+        {
+            HighlightAnnotation => KindHighlight,
+            InkAnnotation => KindInk,
+            TextBoxAnnotation => KindTextBox,
+            ForeignComment => KindForeignComment,
+            _ => throw new InvalidOperationException("unknown annotation"),
+        }).Small(color.R).Small(color.G).Small(color.B).Number(annotation.FileIndex).Flag(annotation.IsReadOnly);
+        WriteComment(writer, annotation);
+        switch (annotation)
+        {
+            case HighlightAnnotation h:
+                WriteQuads(writer, h.Quads);
+                break;
+            case InkAnnotation ink:
+                writer.Coordinate(Math.Max(0, ink.Width)).Coordinate(Math.Clamp(ink.Opacity, 0, 1)).Flag(ink.IsSmooth).Number(ink.Strokes.Count);
+                foreach (var stroke in ink.Strokes)
+                {
+                    writer.Number(stroke.Count);
+                    foreach (var point in stroke)
                     {
-                        writer.Number(stroke.Count);
-                        foreach (var point in stroke)
-                        {
-                            writer.Point(point);
-                        }
+                        writer.Point(point);
                     }
+                }
 
-                    break;
-                case TextBoxAnnotation box:
-                    writer.Small(KindTextBox).Small(color.R).Small(color.G).Small(color.B)
-                        .Rect(box.Rect).Text(box.Text).Coordinate(box.FontSize).Small((byte)box.Font).Small((byte)box.Alignment).Number(box.Rotation)
-                        .Text(box.Styles is null ? string.Empty : box.Content.SerializeRuns());
-                    break;
-                default:
-                    throw new InvalidOperationException("unknown annotation");
-            }
+                break;
+            case TextBoxAnnotation box:
+                writer.Rect(box.Rect).Text(box.Text).Coordinate(box.FontSize).Small((byte)box.Font).Small((byte)box.Alignment).Number(box.Rotation)
+                    .Text(box.Styles is null ? string.Empty : box.Content.SerializeRuns());
+                break;
+            case ForeignComment foreign:
+                WriteQuads(writer.Flag(foreign.HasIcon), foreign.Quads);
+                break;
+        }
+    }
+
+    private static void WriteComment(WireWriter writer, Annotation annotation)
+    {
+        WriteComment(writer, annotation.CommentContent, annotation.Author, annotation.Modified);
+        var (thread, status) = (annotation.Thread, annotation.Thread.Status);
+        WriteByline(writer.Flag(status.IsResolved), status.Author, status.Modified).Number(thread.StatusEntries.Length);
+        foreach (var entry in thread.StatusEntries)
+        {
+            writer.Number(entry);
+        }
+
+        writer.Number(thread.Replies.Length);
+        var written = new Dictionary<long, int>();
+        foreach (var reply in thread.Replies)
+        {
+            writer.Number(reply.InReplyTo is { } parent ? written.GetValueOrDefault(parent, -1) : -1);
+            WriteReply(writer, reply);
+            written[reply.Id] = written.Count;
+        }
+    }
+
+    private static void WriteComment(WireWriter writer, CommentContent content, string author, DateTimeOffset? modified)
+    {
+        writer.Text(content.Text).Number(content.Runs.Count);
+        foreach (var run in content.Runs)
+        {
+            writer.Number(run.Length).Small((byte)run.Style);
+        }
+
+        WriteByline(writer, author, modified);
+    }
+
+    private static WireWriter WriteByline(WireWriter writer, string author, DateTimeOffset? modified) =>
+        writer.Text(CommentByline.NormalizeName(author)).LongNumber(modified?.UtcTicks ?? -1);
+
+    internal static void WriteReply(WireWriter writer, CommentReply reply) =>
+        WriteComment(writer.Number(reply.FileIndex).Flag(reply.IsReadOnly), reply.Content, reply.Author, reply.Modified);
+
+    private static void WriteQuads(WireWriter writer, IReadOnlyList<Quad> quads)
+    {
+        writer.Number(quads.Count);
+        foreach (var q in quads)
+        {
+            writer.Point(q.UpperLeft).Point(q.UpperRight).Point(q.LowerLeft).Point(q.LowerRight);
         }
     }
 
     /// <summary>
-    /// Annotations taken over from a page of the document. Ids are the app's own. Text boxes go through the same corrections as
-    /// those read from a file (font size, character formats).
+    /// Annotations taken over from a page of the document. Ids are the app's own. Text boxes and comments go through the same
+    /// corrections as those read from a file (font size, character formats, control characters, length).
     /// </summary>
     public static (int PageIndex, List<Annotation> Annotations) ReadAnnotations(ReadOnlySpan<byte> payload, int pageCount)
     {
         var reader = new WireReader(payload);
         var page = reader.Number(0, pageCount - 1, "annotation page");
-        var result = ReadAnnotations(ref reader);
+        var count = reader.Count(WireLimits.MaxAnnotationsPerPage, 54, "annotation");
+        var result = new List<Annotation>(count);
+        for (var i = 0; i < count; i++)
+        {
+            result.Add(ReadAnnotation(ref reader));
+        }
+
         reader.End();
         return (page, result);
     }
 
-    internal static List<Annotation> ReadAnnotations(ref WireReader reader)
+    internal static Annotation ReadAnnotation(ref WireReader reader)
     {
-        var count = reader.Count(WireLimits.MaxAnnotationsPerPage, 8, "annotation");
-        var result = new List<Annotation>(count);
-        for (var i = 0; i < count; i++)
+        var kind = reader.Small();
+        var color = new AnnotationColor(reader.Small(), reader.Small(), reader.Small());
+        var index = reader.Number(-1, int.MaxValue, "file index");
+        var isReadOnly = reader.Flag();
+        var (comment, author, modified) = ReadComment(ref reader);
+        var thread = ReadThread(ref reader);
+        Annotation annotation = kind switch
         {
-            var kind = reader.Small();
-            var color = new AnnotationColor(reader.Small(), reader.Small(), reader.Small());
-            result.Add(kind switch
-            {
-                KindHighlight => ReadHighlight(ref reader, color),
-                KindInk => ReadInk(ref reader, color),
-                KindTextBox => ReadTextBox(ref reader, color),
-                _ => throw new WireFormatException("unknown annotation"),
-            });
-        }
-
-        return result;
+            KindHighlight => new HighlightAnnotation(AnnotationIds.Next(), color, ReadQuads(ref reader)),
+            KindInk => ReadInk(ref reader, color),
+            KindTextBox => ReadTextBox(ref reader, color),
+            KindForeignComment => ReadForeignComment(ref reader, color),
+            _ => throw new WireFormatException("unknown annotation"),
+        };
+        return annotation with { FileIndex = index, IsReadOnly = isReadOnly || annotation is ForeignComment, CommentContent = comment, Author = author, Modified = modified, Thread = annotation is TextBoxAnnotation ? CommentThread.Empty : thread };
     }
 
-    private static HighlightAnnotation ReadHighlight(ref WireReader reader, AnnotationColor color)
+    private static (CommentContent Content, string Author, DateTimeOffset? Modified) ReadComment(ref WireReader reader)
+    {
+        var text = reader.Text(CommentText.MaxLength, "comment");
+        var runs = new CommentRun[reader.Count(text.Length, 5, "comment format")];
+        var covered = 0L;
+        for (var i = 0; i < runs.Length; i++)
+        {
+            runs[i] = new CommentRun(reader.Number(1, text.Length, "comment format"), (CommentStyle)reader.Choice((int)CommentContent.AllStyles, "comment style"));
+            covered += runs[i].Length;
+        }
+
+        if (runs.Length > 0 && covered != text.Length)
+        {
+            throw new WireFormatException("comment formats do not fit the text");
+        }
+
+        var (author, modified) = ReadByline(ref reader);
+        return (CommentContent.Create(text, runs), author, modified);
+    }
+
+    private static (string Author, DateTimeOffset? Modified) ReadByline(ref WireReader reader)
+    {
+        var author = CommentByline.NormalizeName(reader.Text(CommentByline.MaxNameLength, "author"));
+        var ticks = reader.LongNumber();
+        return ticks < -1 || ticks > DateTime.MaxValue.Ticks
+            ? throw new WireFormatException("invalid comment date")
+            : (author, ticks < 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero));
+    }
+
+    /// <summary>An answer can only hang on one that stands before it, so there are no circles.</summary>
+    private static CommentThread ReadThread(ref WireReader reader)
+    {
+        var isResolved = reader.Flag();
+        var (author, modified) = ReadByline(ref reader);
+        var entries = new int[reader.Count(WireLimits.MaxAnnotationsPerPage, 4, "status entry")];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            entries[i] = reader.Number(0, int.MaxValue, "status entry");
+        }
+
+        var replies = new CommentReply[reader.Count(WireLimits.MaxAnnotationsPerPage, 29, "answer")];
+        for (var i = 0; i < replies.Length; i++)
+        {
+            var parent = reader.Number(-1, i - 1, "answered comment");
+            replies[i] = ReadReply(ref reader) with { InReplyTo = parent < 0 ? null : replies[parent].Id };
+        }
+
+        return CommentThread.Create(replies, new CommentStatus(isResolved, author, modified), entries);
+    }
+
+    internal static CommentReply ReadReply(ref WireReader reader)
+    {
+        var index = reader.Number(-1, int.MaxValue, "file index");
+        var isReadOnly = reader.Flag();
+        var (content, author, modified) = ReadComment(ref reader);
+        return new CommentReply(AnnotationIds.Next(), content, author, modified) { FileIndex = index, IsReadOnly = isReadOnly };
+    }
+
+    private static ForeignComment ReadForeignComment(ref WireReader reader, AnnotationColor color)
+    {
+        var hasIcon = reader.Flag();
+        return new ForeignComment(AnnotationIds.Next(), color, ReadQuads(ref reader), hasIcon);
+    }
+
+    private static Quad[] ReadQuads(ref WireReader reader)
     {
         var quads = new Quad[reader.Count(WireLimits.MaxPointsPerAnnotation, 64, "quad")];
         for (var i = 0; i < quads.Length; i++)
@@ -462,7 +583,7 @@ public static class WorkerResponse
             quads[i] = new Quad(reader.Point("quad"), reader.Point("quad"), reader.Point("quad"), reader.Point("quad"));
         }
 
-        return new HighlightAnnotation(AnnotationIds.Next(), color, quads);
+        return quads;
     }
 
     private static InkAnnotation ReadInk(ref WireReader reader, AnnotationColor color)

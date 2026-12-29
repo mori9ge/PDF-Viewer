@@ -17,6 +17,9 @@ public enum ToolMode
 
     /// <summary>Dragging draws a text box (a click gives the default size); text selection is off.</summary>
     TextBox,
+
+    /// <summary>Dragging marks an area to comment on (scans, figures); text selection is off.</summary>
+    Comment,
 }
 
 /// <summary>
@@ -34,7 +37,7 @@ public sealed class ToolModeState
     public bool AllowsTextSelection => Mode is ToolMode.Select or ToolMode.Highlighter;
 
     /// <summary>The pointer draws or erases instead of selecting.</summary>
-    public bool CapturesPointer => Mode is ToolMode.Pen or ToolMode.Eraser or ToolMode.TextBox;
+    public bool CapturesPointer => Mode is ToolMode.Pen or ToolMode.Eraser or ToolMode.TextBox or ToolMode.Comment;
 
     /// <summary>Activates <paramref name="mode"/>; activating the current mode (other than Select) toggles back to Select.</summary>
     public void Toggle(ToolMode mode) => Set(mode == Mode ? ToolMode.Select : mode);

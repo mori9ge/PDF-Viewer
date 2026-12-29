@@ -10,6 +10,16 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ### Hinzugefügt
 
+- **Kommentare:** Text markieren oder in Scans und Abbildungen einen Bereich aufziehen und mit Strg+M, Rechtsklick oder dem neuen Symbol in der
+  Werkzeugleiste einen Kommentar schreiben. Der Text kann fett, kursiv und unterstrichen sein. Ein Symbol am rechten Seitenrand zeigt, wo Kommentare stehen; ein Klick darauf oder
+  auf die Stelle öffnet ihn in einer Leiste rechts neben der Seite, mit Name und Zeit, dort lässt er sich ändern und löschen. Ihr Name steht nur dabei, wenn Sie ihn unter Einstellungen → Allgemein eintragen.
+  Strg+Umschalt+M springt zum nächsten. Gespeichert wird er so, dass auch Adobe Reader, Edge und andere Programme Markierung und Text zeigen; gedruckt wird
+  nur die Markierung.
+- **Alle Kommentare auf einen Blick:** F8 oder das Symbol ganz rechts in der Werkzeugleiste zeigt neben der Seite die Liste aller Kommentare des Dokuments. Ein Klick springt
+  hin und öffnet den Kommentar. Die Seite wird dafür so weit verkleinert, dass sie ganz zu sehen bleibt.
+- **Antworten und Status:** Kommentare lassen sich in der Karte beantworten und als gelöst markieren, auch die aus anderen Programmen. Beides steht in der PDF, wie es das
+  Format vorsieht; gelöste Kommentare haben ein graues Symbol mit Haken.
+- **Kommentare aus anderen Programmen** werden angezeigt, mit Autor und Datum, auch an Notizen, Unterstrichenem, Formen und Stempeln.
 - **Dunkles Design:** Einstellungen → Anzeige → „Erscheinungsbild“ mit „Wie Windows“ (Standard), „Hell“ und „Dunkel“. Der Wechsel wirkt sofort in
   allen Fenstern und Tabs, auch wenn sich der App-Modus von Windows ändert. PDF-Seiten, Miniaturen, Druck und gespeicherte Dateien
   bleiben unverändert. Steht Windows auf „Dunkel“, startet das Programm nach dem Update dunkel.
@@ -37,6 +47,9 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ### Behoben
 
+- **Markierungen aus anderen Programmen bleiben beim Speichern, wie sie sind.** Bisher verloren sie auf jeder angezeigten Seite Kommentar, Autor, Datum und
+  Deckkraft. Versteckte Markierungen werden nicht mehr sichtbar, gesperrte lassen sich nicht mehr ändern.
+- Strg+W und das × eines Tabs verwerfen ein gerade begonnenes Textfeld nicht mehr ohne Rückfrage.
 - **Paragrafenzeichen in Scans:** „§“ und „§§“ erscheinen in gescannten Seiten mit Textebene nicht mehr als „S“, „SS“, „5“ oder
   Lücke. Markieren, Kopieren und Suchen liefern das richtige Zeichen, die Suche nach „§ 433“ findet die Stelle. Angaben wie
   „SS 2026“ und „S. 12“ bleiben, wie sie sind; im Zweifel ändert das Programm nichts. Die PDF-Datei wird nicht verändert.

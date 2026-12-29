@@ -118,6 +118,9 @@ public sealed class PdfiumSources : IPageSource, IAnnotationSource, IPageLinkPro
 
     public PageAnnotations GetImported(PageRef page) => Get(page.SourceId).Document.GetImportedAnnotations(page.SourcePageIndex);
 
+    /// <summary>Like <see cref="GetImported"/>, in the background and page by page (<see cref="ISourceDocument.ReadAnnotations"/>).</summary>
+    public PageAnnotations ReadAnnotations(PageRef page, CancellationToken cancellationToken) => Get(page.SourceId).Document.ReadAnnotations(page.SourcePageIndex, cancellationToken);
+
     /// <summary>Closes the pages every source keeps open for rendering (document not shown); off the UI thread (PDFium lock).</summary>
     public void ReleaseOpenPages()
     {
