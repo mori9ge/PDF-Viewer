@@ -28,6 +28,10 @@
   toc.pdf         Sechs Seiten mit Inhaltsverzeichnis (Lesezeichen) in drei Ebenen: Ziele mit und ohne Position, ein
                   Eintrag mit GoTo-Aktion statt /Dest, einer mit ungueltigem Ziel, einer ohne Ziel, Titel als UTF-16 und
                   in PDFDocEncoding (reines ASCII, wie TocPdf der Integrationstests)
+  pdfa.pdf        Zwei Seiten mit allem, was die Umwandlung in PDF/A behandelt (Entscheidungen 189-192): nicht eingebettete
+                  Schriften (auch mit eigener Kodierung), Transparenz, CMYK mit Ueberdrucken, Formularfeld, Notiz, Linie ohne
+                  Aussehen, Links, Programmstart, JavaScript, angehaengte Datei, Lesezeichen
+  pdfa-blocked.pdf  Nicht eingebettete Schrift, die es nirgends gibt: laesst sich nur als Bild in PDF/A speichern
   watermark-scan.pdf  Gescannte Seite mit unsichtbarer OCR-Textebene wie aus einer Scannersoftware: Bild (JPEG, mit
                   System.Drawing gezeichnet) mit diagonalem, halbtransparentem Wasserzeichen ueber dem Fliesstext,
                   /Rotate 270, gedrehter Randvermerk, Beschriftungen in Kaesten; die Textebene hat eine Schriftgroesse
@@ -259,8 +263,8 @@ function Write-Pdf([string]$path, $pages) {
     Write-Host "$path ($($pages.Count) Seiten)"
 }
 
-# The objects 1, 2, ... with a classic cross-reference table; object 1 is the catalog.
-function Write-Objects([string]$path, $objects) {
+# The objects 1, 2, ... with a classic cross-reference table; object 1 is the catalog unless the trailer says otherwise.
+function Write-Objects([string]$path, $objects, [string]$trailer = "/Root 1 0 R") {
     $sb = [Text.StringBuilder]::new()
     [void]$sb.Append("%PDF-1.4`n")
     $offsets = [Collections.Generic.List[int]]::new()
@@ -271,7 +275,7 @@ function Write-Objects([string]$path, $objects) {
     $xref = $sb.Length
     [void]$sb.Append("xref`n0 $($objects.Count + 1)`n0000000000 65535 f `n")
     foreach ($o in $offsets) { [void]$sb.Append(('{0:D10} 00000 n ' -f $o) + "`n") }
-    [void]$sb.Append("trailer`n<< /Size $($objects.Count + 1) /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+    [void]$sb.Append("trailer`n<< /Size $($objects.Count + 1) $trailer >>`nstartxref`n$xref`n%%EOF`n")
     [IO.File]::WriteAllBytes($path, [Text.Encoding]::ASCII.GetBytes($sb.ToString()))
 }
 
@@ -972,6 +976,72 @@ function Write-TocPdf([string]$path) {
 }
 
 if (Test-Wanted 'toc.pdf') { Write-TocPdf (Join-Path $OutDir 'toc.pdf') }
+
+# ---------------------------------------------------------------- PDF/A (decisions 189-192)
+
+# Everything the conversion to PDF/A has to deal with, on two pages. Offsets are counted in characters: ASCII only.
+function Write-ArchivePdf([string]$path) {
+    $objects = [Collections.Generic.List[string]]::new()
+    $add = { param([string]$dict) $objects.Add($dict); return $objects.Count }
+    $stream = { param([string]$content, [string]$extra = '') return (& $add "<< /Length $($content.Length) $extra>>`nstream`n$content`nendstream") }
+
+    $helv = & $add '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
+    $times = & $add '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [ 1 /Euro /section ] >> >>'
+    $symbol = & $add '<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>'
+    $glass = & $add '<< /Type /ExtGState /ca 0.4 /BM /Multiply >>'
+    $print = & $add '<< /Type /ExtGState /OP true /op true /OPM 1 /TR /Identity >>'
+    $pages = & $add 'PAGES'
+    $first = & $add 'PAGE'
+    $second = & $add 'PAGE'
+    $text1 = "BT /F1 20 Tf 72 780 Td (PDF/A-Test: nicht eingebettete Schriften) Tj ET`n" +
+        "BT /F1 12 Tf 72 750 Td (Umlaute: \344\366\374 \337 und Zeichen: \200 \247) Tj ET`n" +
+        "BT /F2 14 Tf 72 720 Td (Kursiv mit eigener Kodierung: \001 \002) Tj ET`n" +
+        "BT /F3 14 Tf 72 690 Td (abc) Tj ET`n" +
+        "1 0 0 rg 72 500 150 100 re f`nq /Glas gs 0 0 1 rg 150 450 150 100 re f Q`n" +
+        "q /Druck gs 0.8 0.1 0 0.2 k 350 500 100 60 re f 0 0.5 1 0 K 4 w 350 440 100 40 re S Q"
+    $text2 = "BT /F1 12 Tf 72 780 Td (Seite 2 mit Formularfeld, Notiz und Links) Tj ET"
+    $c1 = & $stream $text1
+    $c2 = & $stream $text2
+    $fieldAp = & $stream "1 1 0.9 rg 0 0 200 20 re f 0 G 0.5 0.5 199 19 re S BT /Helv 12 Tf 0 g 4 6 Td (Ausgefuellt) Tj ET" "/Type /XObject /Subtype /Form /BBox [0 0 200 20] /Resources << /Font << /Helv $helv 0 R >> >> "
+    $field = & $add "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Ausgefuellt) /DA (/Helv 12 Tf 0 g) /Rect [72 700 272 720] /F 4 /P $second 0 R /AP << /N $fieldAp 0 R >> >>"
+    $note = & $add "<< /Type /Annot /Subtype /Text /Rect [400 700 420 720] /Contents (Nur am Bildschirm) /T (Beispiel) >>"
+    $line = & $add "<< /Type /Annot /Subtype /Line /L [300 600 400 650] /Rect [295 595 405 655] /Contents (Linie ohne Aussehen) /F 4 >>"
+    $web = & $add "<< /Type /Annot /Subtype /Link /Rect [72 600 200 620] /Border [0 0 0] /A << /S /URI /URI (https://example.com/) >> >>"
+    $start = & $add "<< /Type /Annot /Subtype /Link /Rect [72 560 200 580] /Border [0 0 0] /A << /S /Launch /F (beispiel.exe) >> >>"
+    $back = & $add "<< /Type /Annot /Subtype /Link /Rect [72 520 200 540] /Border [0 0 0] /F 4 /Dest [$first 0 R /XYZ 72 600 0] >>"
+    $fonts = "/Font << /F1 $helv 0 R /F2 $times 0 R /F3 $symbol 0 R >>"
+    $objects[$first - 1] = "<< /Type /Page /Parent $pages 0 R /MediaBox [0 0 595 842] /Resources << $fonts /ExtGState << /Glas $glass 0 R /Druck $print 0 R >> >> /Contents $c1 0 R >>"
+    $objects[$second - 1] = "<< /Type /Page /Parent $pages 0 R /MediaBox [0 0 595 842] /Resources << $fonts >> /Contents $c2 0 R /Annots [$(Refs @($field, $note, $line, $web, $start, $back))] >>"
+    $objects[$pages - 1] = "<< /Type /Pages /Kids [$first 0 R $second 0 R] /Count 2 >>"
+    $file = & $stream 'Beilage' '/Type /EmbeddedFile '
+    $spec = & $add "<< /Type /Filespec /F (beilage.txt) /UF (beilage.txt) /EF << /F $file 0 R >> >>"
+    $outline = & $add 'OUTLINE'
+    $entry = & $add "<< /Title (Seite 2) /Parent $outline 0 R /Dest [$second 0 R /Fit] >>"
+    $objects[$outline - 1] = "<< /Type /Outlines /First $entry 0 R /Last $entry 0 R /Count 1 >>"
+    $catalog = & $add ("<< /Type /Catalog /Pages $pages 0 R /Outlines $outline 0 R /OpenAction << /S /JavaScript /JS (app.alert\(1\)) >> " +
+        "/Names << /EmbeddedFiles << /Names [(beilage.txt) $spec 0 R] >> >> /AcroForm << /Fields [$field 0 R] /DR << /Font << /Helv $helv 0 R >> >> /DA (/Helv 12 Tf 0 g) >> >>")
+    $info = & $add '<< /Title (PDF/A-Beispiel) /Author (Beispiel) /CreationDate (D:20260102030405Z) >>'
+    Write-Objects $path $objects "/Root $catalog 0 R /Info $info 0 R"
+    Write-Host $path
+}
+
+# A font no computer has, with widths no other font has: cannot be converted faithfully.
+function Write-ArchiveBlockedPdf([string]$path) {
+    $objects = [Collections.Generic.List[string]]::new()
+    $text = 'BT /F1 24 Tf 72 780 Td (Unbekannte Schrift) Tj ET 0 0.4 0.2 rg 72 600 200 100 re f'
+    $objects.Add('<< /Type /Font /Subtype /TrueType /BaseFont /Beispielschrift-Regular /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [' + ((32..126 | ForEach-Object { 300 + (($_ * 37) % 500) }) -join ' ') + '] /FontDescriptor 2 0 R >>')
+    $objects.Add('<< /Type /FontDescriptor /FontName /Beispielschrift-Regular /Flags 32 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>')
+    $objects.Add('<< /Type /Pages /Kids [4 0 R] /Count 1 >>')
+    $objects.Add('<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R >> >> /Contents 5 0 R >>')
+    $objects.Add("<< /Length $($text.Length) >>`nstream`n$text`nendstream")
+    $objects.Add('<< /Type /Catalog /Pages 3 0 R >>')
+    $objects.Add('<< /Title (Nicht umwandelbar) >>')
+    Write-Objects $path $objects "/Root 6 0 R /Info 7 0 R"
+    Write-Host $path
+}
+
+if (Test-Wanted 'pdfa.pdf') { Write-ArchivePdf (Join-Path $OutDir 'pdfa.pdf') }
+if (Test-Wanted 'pdfa-blocked.pdf') { Write-ArchiveBlockedPdf (Join-Path $OutDir 'pdfa-blocked.pdf') }
 
 # ---------------------------------------------------------------- text columns (decision 102)
 # A table like in a textbook: heading and intro over the whole width, five narrow columns of running text (Courier 8 pt,

@@ -48,20 +48,27 @@ internal sealed class PageAssembly
 {
     private readonly IReadOnlyDictionary<int, IAssemblySource> _sources;
 
-    private PageAssembly(IReadOnlyDictionary<int, IAssemblySource> sources) => _sources = sources;
+    private readonly bool _completeAppearances;
+
+    private PageAssembly(IReadOnlyDictionary<int, IAssemblySource> sources, bool completeAppearances)
+    {
+        _sources = sources;
+        _completeAppearances = completeAppearances;
+    }
 
     /// <param name="sources">The sources by <see cref="PageRef.SourceId"/>.</param>
     /// <param name="pages">Pages of the result, at least one, all of them pages of <paramref name="sources"/>.</param>
     /// <param name="annotations">Per page of the result: what changes about the annotations of the source (decision 183), or null for nothing.</param>
     /// <param name="baseSource">The source whose working copy is the base, or null for a new document.</param>
     /// <param name="flattenForms">Burn the form fields into the pages (only without <paramref name="baseSource"/>).</param>
+    /// <param name="completeAppearances">Gives every annotation and form field the look PDFium draws for it, also those of other programs without one (PDF/A).</param>
     /// <exception cref="PdfAssemblyException">PDFium could not do it.</exception>
     public static void Run(
         IReadOnlyDictionary<int, IAssemblySource> sources, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? annotations, int? baseSource, bool flattenForms,
-        Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
+        Stream target, IProgress<double>? progress, CancellationToken cancellationToken, bool completeAppearances = false)
     {
         PdfiumLibrary.EnsureInitialized();
-        var assembly = new PageAssembly(sources);
+        var assembly = new PageAssembly(sources, completeAppearances);
         if (baseSource is { } id)
         {
             assembly.AssembleFromWorkingCopy(pages, annotations, id, target, progress, cancellationToken);
@@ -116,7 +123,7 @@ internal sealed class PageAssembly
                 }
             }
 
-            FinishAndSave(destination, pages, annotations, target, progress, removeSecurity: false, cancellationToken);
+            FinishAndSave(destination, null, pages, annotations, target, progress, removeSecurity: false, cancellationToken);
         }
         finally
         {
@@ -218,7 +225,7 @@ internal sealed class PageAssembly
                 }
             }
 
-            FinishAndSave(destination, pages, annotations, target, progress, removeSecurity: true, cancellationToken);
+            FinishAndSave(destination, form, pages, annotations, target, progress, removeSecurity: true, cancellationToken);
         }
         finally
         {
@@ -283,7 +290,7 @@ internal sealed class PageAssembly
     }
 
     /// <summary>Rotation, annotations, writing (shared by both paths).</summary>
-    private static void FinishAndSave(FpdfDocumentT destination, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? annotations, Stream target, IProgress<double>? progress, bool removeSecurity, CancellationToken cancellationToken)
+    private void FinishAndSave(FpdfDocumentT destination, FpdfFormHandleT? form, IReadOnlyList<PageRef> pages, IReadOnlyList<IReadOnlyList<AnnotationEdit>?>? annotations, Stream target, IProgress<double>? progress, bool removeSecurity, CancellationToken cancellationToken)
     {
         // 3. User rotation on top of the page's own /Rotate.
         for (var i = 0; i < pages.Count; i++)
@@ -299,6 +306,15 @@ internal sealed class PageAssembly
 
         // 3b. Annotations (same pass, before writing).
         var links = annotations is null ? new Dictionary<int, IReadOnlyList<AnnotationLink>>() : WriteAnnotations(destination, pages, annotations, cancellationToken);
+
+        if (_completeAppearances)
+        {
+            for (var i = 0; i < pages.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CompleteAppearances(destination, i, form);
+            }
+        }
 
         progress?.Report(0.8);
 
@@ -445,6 +461,48 @@ internal sealed class PageAssembly
         }
 
         return links;
+    }
+
+    /// <summary>Drawing a page once is enough: PDFium keeps the looks it makes for it in the document.</summary>
+    private static void CompleteAppearances(FpdfDocumentT destination, int pageIndex, FpdfFormHandleT? form)
+    {
+        lock (PdfiumLibrary.Sync)
+        {
+            var page = fpdfview.FPDF_LoadPage(destination, pageIndex);
+            if (page is null || page.__Instance == IntPtr.Zero)
+            {
+                throw new PdfAssemblyException(WorkerError.PagesNotCopied, $"Seite {pageIndex + 1} konnte nicht geladen werden.");
+            }
+
+            var hasForm = form is not null && form.__Instance != IntPtr.Zero;
+            try
+            {
+                if (hasForm)
+                {
+                    fpdf_formfill.FORM_OnAfterLoadPage(page, form);
+                }
+
+                if (fpdf_annot.FPDFPageGetAnnotCount(page) > 0)
+                {
+                    PdfiumArchiveHelper.Draw(page, 1, 1, (bitmap, p) =>
+                    {
+                        if (hasForm)
+                        {
+                            fpdf_formfill.FPDF_FFLDraw(form, bitmap, p, 0, 0, 1, 1, 0, 0);
+                        }
+                    });
+                }
+            }
+            finally
+            {
+                if (hasForm)
+                {
+                    fpdf_formfill.FORM_OnBeforeClosePage(page, form);
+                }
+
+                fpdfview.FPDF_ClosePage(page);
+            }
+        }
     }
 
     private static void Rotate(FpdfDocumentT destination, int pageIndex, int quarterTurns)
