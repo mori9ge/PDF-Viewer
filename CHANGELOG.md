@@ -10,6 +10,9 @@ die nächste Version und den Text des Release (README, „Release veröffentlich
 
 ### Hinzugefügt
 
+- **Als PDF/A speichern:** Menü → „Als PDF/A speichern …“ schreibt das Dokument mit allen, auch ungespeicherten Änderungen als neue Datei im Format PDF/A-2b, etwa für Behörden
+  oder das Archiv. Fehlende Schriften werden eingebettet. Was wegfällt oder sich ändert (Formularfelder, Anhänge, JavaScript …), steht vorher in einer Liste, und Sie können abbrechen.
+  Geht es nicht verlustfrei, nennt das Programm den Grund und bietet an, die Seiten als Bilder zu speichern. Jede Datei wird geprüft, bevor sie entsteht; das geöffnete Dokument bleibt unverändert.
 - **Kommentare:** Text markieren oder in Scans und Abbildungen einen Bereich aufziehen und mit Strg+M, Rechtsklick oder dem neuen Symbol in der
   Werkzeugleiste einen Kommentar schreiben. Der Text kann fett, kursiv und unterstrichen sein. Ein Symbol am rechten Seitenrand zeigt, wo Kommentare stehen; ein Klick darauf oder
   auf die Stelle öffnet ihn in einer Leiste rechts neben der Seite, mit Name und Zeit, dort lässt er sich ändern und löschen. Ihr Name steht nur dabei, wenn Sie ihn unter Einstellungen → Allgemein eintragen.
