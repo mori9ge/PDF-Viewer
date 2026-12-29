@@ -9,7 +9,7 @@ namespace PdfViewer.Core.Sandbox;
 public static class WireLimits
 {
     /// <summary>Both sides must have the same version; another one is an incomplete installation.</summary>
-    public const int ProtocolVersion = 6;
+    public const int ProtocolVersion = 7;
 
     public const int MaxPayload = 256 * 1024 * 1024;
 
@@ -58,7 +58,7 @@ public static class WireLimits
     /// <summary>What a worker accepts from the app; -1: never.</summary>
     public static int FromApp(WorkerMessage kind) => kind switch
     {
-        >= WorkerMessage.Open and <= WorkerMessage.PrintBand => MaxPayload,
+        >= WorkerMessage.Open and <= WorkerMessage.CheckArchive => MaxPayload,
         >= WorkerMessage.ReleasePages and <= WorkerMessage.AddAnnotations => MaxPayload,
         _ => -1,
     };

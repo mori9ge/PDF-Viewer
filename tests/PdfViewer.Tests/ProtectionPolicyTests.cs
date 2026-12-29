@@ -67,6 +67,7 @@ public class ProtectionPolicyTests
     [InlineData(true, false, true, ProtectionOperation.Extract, OutputProtection.Unprotected, Blocked)]
     [InlineData(true, false, true, ProtectionOperation.Drag, OutputProtection.Unprotected, Blocked)]
     [InlineData(true, false, true, ProtectionOperation.TextExport, OutputProtection.Unprotected, Blocked)]
+    [InlineData(true, false, true, ProtectionOperation.Archive, OutputProtection.Unprotected, Blocked)]
     [InlineData(true, false, false, ProtectionOperation.Save, OutputProtection.Protected, AskRightsLost)]
     [InlineData(true, false, false, ProtectionOperation.Save, OutputProtection.Unprotected, Blocked)]
     [InlineData(true, false, false, ProtectionOperation.Drag, OutputProtection.Protected, Blocked)]
@@ -116,7 +117,7 @@ public class ProtectionPolicyTests
         {
             Assert.False(ProtectionPolicy.IsQuestion(verdict));
             Assert.NotEqual(Blocked, verdict);
-            Assert.Equal(requested == OutputProtection.Protected && operation != ProtectionOperation.TextExport ? SaveProtected : NotProtected, verdict);
+            Assert.Equal(requested == OutputProtection.Protected && !ProtectionPolicy.IsNeverEncrypted(operation) ? SaveProtected : NotProtected, verdict);
             Assert.False(ProtectionPolicy.OffersChoice(state, operation));
         }
     }
@@ -157,7 +158,7 @@ public class ProtectionPolicyTests
     {
         var canUnlock = ProtectionPolicy.CanUnlockWithOwnerPassword(state, operation, requested);
         var expected = state.IsProtected && !state.HasOwnerRights && requested == OutputProtection.Unprotected
-            && operation is ProtectionOperation.Save or ProtectionOperation.SaveAs or ProtectionOperation.Extract or ProtectionOperation.TextExport;
+            && operation is ProtectionOperation.Save or ProtectionOperation.SaveAs or ProtectionOperation.Extract or ProtectionOperation.TextExport or ProtectionOperation.Archive;
         Assert.Equal(expected, canUnlock);
         if (canUnlock)
         {

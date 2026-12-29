@@ -205,6 +205,8 @@ internal sealed partial class UiTest
         await CaptureDialogAsync(progress, dir, "44-druckfortschritt");
         progress.Finish();
         await CaptureDialogAsync(new ProtectionDialog(new ProtectionPrompt("besitzer.pdf", Core.Security.ProtectionOperation.Save, new Core.Security.ProtectionState(true, false, true), OverwritesOriginal: true)), dir, "45-schutz");
+        await CaptureDialogAsync(new ArchiveDialog(LossesForScreenshot), dir, "45a-pdfa-verluste");
+        await CaptureDialogAsync(new ArchiveDialog(BlockedForScreenshot), dir, "45b-pdfa-bilder");
 
         var form = Path.Combine(Path.GetDirectoryName(_firstPdf!)!, "form.pdf");
         await _window.OpenFileForTestAsync(form);

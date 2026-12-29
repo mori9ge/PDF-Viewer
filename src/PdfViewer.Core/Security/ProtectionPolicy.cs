@@ -17,6 +17,9 @@ public enum ProtectionOperation
 
     /// <summary>Page text written as a file (character table, diagnosis): never encrypted.</summary>
     TextExport,
+
+    /// <summary>"Als PDF/A speichern": PDF/A allows no encryption (decision 190).</summary>
+    Archive,
 }
 
 /// <summary>What the user asks for: the file protected with a password, or without protection.</summary>
@@ -113,12 +116,15 @@ public static class ProtectionPolicy
     public static OutputProtection DefaultOutput(ProtectionState state) =>
         state.IsProtected ? OutputProtection.Protected : OutputProtection.Unprotected;
 
+    /// <summary>The output cannot be protected, whatever is asked for: always the question, and only with owner rights.</summary>
+    public static bool IsNeverEncrypted(ProtectionOperation operation) => operation is ProtectionOperation.TextExport or ProtectionOperation.Archive;
+
     /// <summary>The verdict for <paramref name="requested"/> output of <paramref name="operation"/>.</summary>
     public static ProtectionVerdict Decide(ProtectionState state, ProtectionOperation operation, OutputProtection requested)
     {
-        if (operation == ProtectionOperation.TextExport)
+        if (IsNeverEncrypted(operation))
         {
-            requested = OutputProtection.Unprotected; // a text file has no encryption
+            requested = OutputProtection.Unprotected; // a text file has no encryption, a PDF/A must not have one
         }
 
         if (!state.IsProtected)

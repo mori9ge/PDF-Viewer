@@ -101,7 +101,7 @@ public sealed class SandboxAssemblyTests
         Assert.Equal((-1, -1), (WireLimits.FromApp(WorkerMessage.Output), WireLimits.FromApp(WorkerMessage.Progress)));
         Assert.Equal((-1, -1), (WireLimits.FromWorker(WorkerMessage.Assemble), WireLimits.FromWorker(WorkerMessage.AddSource)));
         Assert.True(WireLimits.FromApp(WorkerMessage.Assemble) > 0 && WireLimits.FromApp(WorkerMessage.AddAnnotations) > 0);
-        Assert.Equal(-1, WireLimits.FromApp((WorkerMessage)15));
+        Assert.Equal(-1, WireLimits.FromApp((WorkerMessage)17));
     }
 
     // ---------------------------------------------------------------- the file that comes back

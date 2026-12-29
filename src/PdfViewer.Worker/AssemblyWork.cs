@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
 using PdfViewer.Core.Annotations;
+using PdfViewer.Core.Archive;
 using PdfViewer.Core.Documents;
 using PdfViewer.Core.Forms;
 using PdfViewer.Core.Sandbox;
@@ -15,6 +18,11 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
 {
     private readonly Dictionary<int, IAssemblySource> _sources = new();
     private readonly List<IReadOnlyList<AnnotationEdit>> _annotations = new();
+
+    /// <summary>Putting the pages together is this part of writing a PDF/A.</summary>
+    private const double ArchiveStart = 0.3;
+
+    private static readonly TimeSpan SignOfLife = TimeSpan.FromSeconds(5);
 
     public void Add(AddSourceRequest request)
     {
@@ -46,13 +54,13 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
     }
 
     /// <summary>Writes the file into <paramref name="output"/>. Afterwards the sources are closed, their passwords overwritten.</summary>
-    public void Run(AssembleRequest request, int requestId, Stream output, CancellationToken cancellationToken)
+    public void Run(AssembleRequest request, int requestId, Stream output, CancellationToken cancellationToken, bool forArchive = false)
     {
         try
         {
             var pages = request.Pages.Select(p => new PageRef(p.Source, p.Page, p.Rotation)).ToArray();
             var annotations = request.Pages.Select(p => p.Annotations < 0 ? null : _annotations[p.Annotations]).ToArray();
-            PageAssembly.Run(_sources, pages, annotations, request.BaseSource < 0 ? null : request.BaseSource, request.FlattenForms, output, new ProgressPipe(requestId, send), cancellationToken);
+            PageAssembly.Run(_sources, pages, annotations, request.BaseSource < 0 ? null : request.BaseSource, request.FlattenForms, output, new ProgressPipe(requestId, send, to: forArchive ? ArchiveStart : 1), cancellationToken, completeAppearances: forArchive);
         }
         finally
         {
@@ -65,9 +73,48 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
         }
     }
 
+    /// <summary>Writes the file as PDF/A-2b (decision 190) and sends it in parts, unless it cannot be done faithfully. Says what was done.</summary>
+    public IReadOnlyList<ArchiveFinding> Archive(ArchiveRequest request, int requestId, CancellationToken cancellationToken)
+    {
+        using var assembled = new MemoryStream();
+        Run(request.Pages, requestId, assembled, cancellationToken, forArchive: true);
+        if (assembled.Length > ArchiveConverter.MaxInput)
+        {
+            return new[] { new ArchiveFinding(ArchiveIssue.TooLarge, 1) };
+        }
+
+        using var output = new OutputPipe(requestId, send);
+        var progress = new ProgressPipe(requestId, send, from: ArchiveStart);
+        IReadOnlyList<ArchiveFinding> findings = Array.Empty<ArchiveFinding>();
+        if (request.AsPictures)
+        {
+            PdfiumPagePictures.Write(assembled.ToArray(), output, progress, cancellationToken);
+        }
+        else
+        {
+            findings = ArchiveConverter.Convert(assembled.ToArray(), output, new PdfiumArchiveHelper(), DateTimeOffset.UtcNow, RandomNumberGenerator.GetBytes(16), progress, cancellationToken);
+        }
+
+        output.Flush();
+        return findings;
+    }
+
+    /// <summary>The violations of PDF/A-2b in the only source (decision 192). PDFium has no part in it.</summary>
+    public IReadOnlyList<ArchiveFinding> CheckArchive(int requestId, CancellationToken cancellationToken)
+    {
+        var source = (MappedSource)_sources.Values.Single();
+        return source.Length > Array.MaxLength
+            ? new[] { new ArchiveFinding(ArchiveIssue.TooLarge, 1) }
+            : ArchiveChecker.CheckFile(source.ToArray(), new ProgressPipe(requestId, send), cancellationToken);
+    }
+
     /// <summary>A file of the user, opened when it is needed.</summary>
     private sealed class MappedSource(IntPtr data, long length, IReadOnlyList<byte[]> passwords, FormModel? model, FormFieldValueStore values) : IAssemblySource
     {
+        public long Length => length;
+
+        public unsafe byte[] ToArray() => new ReadOnlySpan<byte>((void*)data, checked((int)length)).ToArray();
+
         public void Close()
         {
             PdfiumPasswords.Clear(passwords);
@@ -99,19 +146,22 @@ internal sealed class AssemblyWork(Action<WireWriter> send)
         }
     }
 
-    /// <summary>At most a hundred messages, however many steps there are.</summary>
-    private sealed class ProgressPipe(int requestId, Action<WireWriter> send) : IProgress<double>
+    /// <summary>A hundred messages, however many steps there are; more only when they take long, as a sign that the worker is alive.</summary>
+    private sealed class ProgressPipe(int requestId, Action<WireWriter> send, double from = 0, double to = 1) : IProgress<double>
     {
+        private readonly Stopwatch _quiet = Stopwatch.StartNew();
         private double _last = -1;
 
         public void Report(double value)
         {
-            if (value - _last < 0.01)
+            value = from + ((to - from) * value);
+            if (value - _last < 0.01 && _quiet.Elapsed < SignOfLife)
             {
                 return;
             }
 
             _last = value;
+            _quiet.Restart();
             using var writer = new WireWriter(WorkerMessage.Progress, requestId);
             WorkerResponse.WriteProgress(writer, value);
             send(writer);

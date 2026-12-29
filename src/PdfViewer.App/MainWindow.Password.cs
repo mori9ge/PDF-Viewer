@@ -125,7 +125,7 @@ public partial class MainWindow
     {
         var state = session.Protection;
         var name = Path.GetFileName(session.FilePath);
-        var wanted = requested ?? ProtectionPolicy.DefaultOutput(state);
+        var wanted = requested ?? (operation == ProtectionOperation.Archive ? OutputProtection.Unprotected : ProtectionPolicy.DefaultOutput(state));
         var answered = requested is not null; // the command or the choice below already carried the warning
         if (requested is null && ProtectionPolicy.OffersChoice(state, operation))
         {
@@ -160,6 +160,14 @@ public partial class MainWindow
                 return null;
             case ProtectionVerdict.NotProtected:
                 return OutputSecurity.NotProtected;
+            case ProtectionVerdict.AskUnprotected when operation == ProtectionOperation.Archive:
+                if (!Confirm("PDF/A ohne Passwortschutz", $"„{name}“ ist passwortgeschützt. PDF/A erlaubt keinen Passwortschutz: Die neue Datei kann jeder ohne Passwort öffnen und lesen. Das Original bleibt geschützt.\n\nOhne Passwortschutz als PDF/A speichern?"))
+                {
+                    SetStatus(CanceledText(operation));
+                    return null;
+                }
+
+                break;
             case ProtectionVerdict.AskUnprotected when !answered:
                 if (!Confirm("Ohne Passwortschutz speichern?", $"„{name}“ ist passwortgeschützt. {(operation == ProtectionOperation.TextExport ? "Der Text der Seite wird" : "Die Datei wird")} ohne Passwortschutz gespeichert: Jeder kann sie danach lesen.\n\nOhne Passwortschutz speichern?"))
                 {
@@ -208,6 +216,7 @@ public partial class MainWindow
     {
         ProtectionOperation.Extract => "Extrahieren abgebrochen",
         ProtectionOperation.TextExport => "Abgebrochen",
+        ProtectionOperation.Archive => ArchiveCanceled,
         _ => "Speichern abgebrochen – die Datei ist unverändert",
     };
 
@@ -215,6 +224,7 @@ public partial class MainWindow
     {
         ProtectionOperation.Extract => "Seiten extrahieren",
         ProtectionOperation.TextExport => "Zeichentabelle exportieren",
+        ProtectionOperation.Archive => ArchiveTitle,
         _ => "Speichern",
     };
 

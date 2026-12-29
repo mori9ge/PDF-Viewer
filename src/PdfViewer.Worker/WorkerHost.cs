@@ -234,6 +234,12 @@ internal sealed class WorkerHost(Stream requests, Stream answers)
             case AssembleRequest assemble:
                 Assembly.Run(assemble, item.RequestId, item.Token);
                 break;
+            case ArchiveRequest archive:
+                ArchiveResponse.WriteFindings(answer, Assembly.Archive(archive, item.RequestId, item.Token));
+                break;
+            case CheckArchiveRequest:
+                ArchiveResponse.WriteFindings(answer, Assembly.CheckArchive(item.RequestId, item.Token));
+                break;
             case PreparePrintRequest prepare:
                 var file = new MemoryFile();
                 Assembly.Run(prepare.Pages, item.RequestId, file, item.Token);

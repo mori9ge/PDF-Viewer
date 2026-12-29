@@ -1,5 +1,6 @@
 using System.IO;
 using PdfViewer.Core.Annotations;
+using PdfViewer.Core.Archive;
 using PdfViewer.Core.Documents;
 using PdfViewer.Core.Forms;
 using PdfViewer.Core.Sandbox;
@@ -22,14 +23,32 @@ internal static class SandboxedAssembly
     internal static Action<WorkerConnection>? StartedForTests { get; set; }
 
     /// <exception cref="WritingFailedException">The file could not be written.</exception>
-    public static void Run(AssemblyInput input, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
+    public static void Run(AssemblyInput input, Stream target, IProgress<double>? progress, CancellationToken cancellationToken) =>
+        Run(input, target, OutputGuard.LimitFor, pages => pages, ReadNothing, _ => true, progress, cancellationToken);
+
+    /// <summary>The same as PDF/A-2b (decision 190), or as pictures of the pages. Nothing arrives in <paramref name="target"/> if a finding is blocked.</summary>
+    /// <exception cref="WritingFailedException">The file could not be written.</exception>
+    public static IReadOnlyList<ArchiveFinding> RunArchive(AssemblyInput input, Stream target, bool asPictures, IProgress<double>? progress, CancellationToken cancellationToken) =>
+        Run(
+            input, target, size => asPictures ? OutputGuard.LimitForPictures(size, input.Pages.Count) : OutputGuard.LimitFor(size), pages => new ArchiveRequest(pages, asPictures), ArchiveResponse.ReadFindings,
+            findings => ArchivePolicy.Decide(findings) < ArchiveVerdict.OnlyAsPictures, progress, cancellationToken);
+
+    /// <summary>Checks a file against PDF/A-2b (decision 192), in a worker that had no part in writing it.</summary>
+    /// <exception cref="WritingFailedException">The check did not come to an end.</exception>
+    public static IReadOnlyList<ArchiveFinding> CheckArchive(PdfSource file, IProgress<double>? progress, CancellationToken cancellationToken) =>
+        Run(new AssemblyInput(new[] { file }, new[] { new PageRef(file.Id, 0, 0) }, null, null, false, _ => false, FormFieldValueStore.Empty), Stream.Null, OutputGuard.LimitFor, _ => new CheckArchiveRequest(), ArchiveResponse.ReadFindings, _ => false, progress, cancellationToken);
+
+    /// <param name="limitFor">Most bytes of the result for sources of this size.</param>
+    /// <param name="hasFile">Whether this answer comes with a file.</param>
+    private static T Run<T>(
+        AssemblyInput input, Stream target, Func<long, long> limitFor, Func<AssembleRequest, WorkerRequest> wrap, AnswerReader<T> read, Func<T, bool> hasFile, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var files = SharedFiles.Of(input);
         try
         {
             var size = files.Size;
-            var output = new Output(target, new OutputGuard(OutputGuard.LimitFor(size)), progress);
+            var output = new Output(target, new OutputGuard(limitFor(size)), progress);
             using var connection = WorkerConnection.Start(WorkerMemory.LimitForWriting(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, size));
             connection.OutputReceived = output.Take;
             StartedForTests?.Invoke(connection);
@@ -37,8 +56,9 @@ internal static class SandboxedAssembly
             {
                 // Ends it at once, wherever it is: also while a message to it is still on its way.
                 using var ending = cancellationToken.Register(connection.Dispose);
-                Send(connection, input, files, pages => pages, ReadNothing, cancellationToken);
-                output.Complete();
+                var answer = Send(connection, input, files, wrap, read, cancellationToken);
+                output.Complete(hasFile(answer));
+                return answer;
             }
             catch (Exception ex) when (ex is WorkerLostException or ObjectDisposedException && cancellationToken.IsCancellationRequested)
             {
@@ -251,10 +271,16 @@ internal static class SandboxedAssembly
             }
         }
 
-        public void Complete()
+        public void Complete(bool hasFile)
         {
             lock (_gate)
             {
+                if (!hasFile)
+                {
+                    guard.FinishEmpty();
+                    return;
+                }
+
                 guard.Finish();
             }
         }
