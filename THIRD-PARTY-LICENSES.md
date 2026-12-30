@@ -270,6 +270,15 @@ Referenzwerte für die Verschlüsselungstests (Entscheidung 132). Übernommen si
 | NIST FIPS 180-2 (SHA-256/384/512), FIPS 197 (AES), SP 800-38A (AES-CBC) | Beispielwerte in `EncryptionReferenceTests` | Werke der US-Regierung, in den USA nicht urheberrechtlich geschützt | https://csrc.nist.gov/publications |
 | pdf.js, `test/unit/crypto_spec.js` (Stand Dezember 2026, Branch `master`) | Werte von `PDF20Algorithm` und den AES-256-Wörterbüchern von `CipherTransformFactory` (/U, /O, /UE, /OE, /Perms, Dateischlüssel) in `EncryptionReferenceTests` | Apache-2.0, Copyright 2017 Mozilla Foundation (Hinweis im Test) | https://github.com/mozilla/pdf.js |
 | qpdf | optionales Prüfwerkzeug für `samples/Verify-Encryption.ps1`; wird weder mitgeliefert noch ins Repository kopiert, die App braucht es nicht | Apache-2.0 | https://github.com/qpdf/qpdf |
+| veraPDF | optionales Prüfwerkzeug für `samples/Verify-PdfA.ps1`; wird weder mitgeliefert noch ins Repository kopiert, die App braucht es nicht | GPL-3.0 oder MPL-2.0 (nur als eigenständiges Programm aufgerufen) | https://github.com/veraPDF |
+
+## PDF/A (Entscheidungen 189–192)
+
+Keine neue Abhängigkeit und kein neuer Lizenztext:
+
+- **Farbprofile** (sRGB, CMYK) berechnet `IccProfile` selbst aus Zahlen der Norm und aus den Farben, die PDFium zeigt; eigener Code, MIT.
+- **Schriften** werden nicht mitgeliefert. In die Datei des Benutzers kommt die Schrift, mit der PDFium den Text auf seinem Rechner zeichnet, nur mit den benutzten Zeichen und nur, wenn ihr
+  Einbettungsrecht (`fsType`) es erlaubt.
 
 ## Prüfung der PDFium-Bibliothek
 

@@ -127,6 +127,7 @@ internal sealed partial class UiTest
                 "toolbar" => ToolbarScenarioAsync(),
                 "display" => DisplayScenarioAsync(),
                 "comments" => CommentScenarioAsync(),
+                "archive" => ArchiveScenarioAsync(),
                 _ => Task.CompletedTask,
             });
         }

@@ -29,6 +29,12 @@ public enum WorkerMessage : byte
     /// <summary>Renders some rows of one of them.</summary>
     PrintBand = 14,
 
+    /// <summary>Like <see cref="Assemble"/>, as PDF/A (decision 190).</summary>
+    Archive = 15,
+
+    /// <summary>Checks a file against PDF/A (decision 192).</summary>
+    CheckArchive = 16,
+
     // App to worker, without an answer.
     ReleasePages = 20,
     SetFormModel = 21,

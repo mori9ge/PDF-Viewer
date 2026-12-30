@@ -21,6 +21,10 @@ public sealed class OutputGuard(long limit)
     public static long LimitFor(long sourceBytes) =>
         Math.Min(2 * ResourceLimits.MaxFileBytes, (512L << 20) + (20 * Math.Clamp(sourceBytes, 0, ResourceLimits.MaxFileBytes)));
 
+    /// <summary>Most bytes of a file whose pages are pictures (decision 191): stored without loss, a page can be larger than all sources.</summary>
+    public static long LimitForPictures(long sourceBytes, int pages) =>
+        Math.Min(2 * ResourceLimits.MaxFileBytes, LimitFor(sourceBytes) + (pages * ((3 * Archive.PageImageArchive.MaxPixels) + (1L << 20))));
+
     /// <summary>Bytes so far.</summary>
     public long Length { get; private set; }
 
@@ -44,6 +48,16 @@ public sealed class OutputGuard(long limit)
         }
 
         _tail = part.Length >= TailLength ? part[^TailLength..].ToArray() : _tail.Concat(part.ToArray()).TakeLast(TailLength).ToArray();
+    }
+
+    /// <summary>The worker says there is no file.</summary>
+    /// <exception cref="WireFormatException">It sent a part of one.</exception>
+    public void FinishEmpty()
+    {
+        if (Length > 0)
+        {
+            throw new WireFormatException("unexpected output");
+        }
     }
 
     /// <summary>The worker says the file is complete.</summary>

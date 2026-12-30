@@ -375,6 +375,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry("_Speichern", ApplicationCommands.Save, "Strg+S", "\uE74E"));
         menu.Items.Add(MenuEntry("Speichern _unter …", ApplicationCommands.SaveAs, "Strg+Umschalt+S", null));
+        menu.Items.Add(MenuEntry("Als PDF/_A speichern …", SaveAsArchiveCommand, string.Empty, null));
         menu.Items.Add(MenuEntry("Mit _Passwort schützen …", ProtectCommand, string.Empty, "\uE72E"));
         menu.Items.Add(MenuEntry("Passwortschutz _entfernen …", RemoveProtectionCommand, string.Empty, "\uE785"));
         menu.Items.Add(new Separator());

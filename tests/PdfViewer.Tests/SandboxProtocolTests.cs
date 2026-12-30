@@ -1,5 +1,6 @@
 using PdfViewer.Core;
 using PdfViewer.Core.Annotations;
+using PdfViewer.Core.Archive;
 using PdfViewer.Core.Forms;
 using PdfViewer.Core.Links;
 using PdfViewer.Core.Sandbox;
@@ -187,6 +188,24 @@ public sealed class SandboxProtocolTests
 
     // ---------------------------------------------------------------- manipulated messages
 
+    private static ArchiveFinding[] SampleFindings() => new[] { new ArchiveFinding(ArchiveIssue.FontsEmbedded, 2, "Arial, Schräg"), new ArchiveFinding(ArchiveIssue.Attachments, 3) };
+
+    [Fact]
+    public void Archive_messages_arrive_as_sent()
+    {
+        Assert.Equal(SampleFindings(), ArchiveResponse.ReadFindings(Payload(w => ArchiveResponse.WriteFindings(w, SampleFindings()))));
+        Assert.Empty(ArchiveResponse.ReadFindings(Payload(w => ArchiveResponse.WriteFindings(w, Array.Empty<ArchiveFinding>()))));
+        Assert.Equal("ab", Assert.Single(ArchiveResponse.ReadFindings(Payload(w => w.Number(1).Small((byte)ArchiveIssue.FontDamaged).Number(1).Text("a\u202E\nb")))).Detail);
+        Assert.Throws<WireFormatException>(() => ArchiveResponse.ReadFindings(Payload(w => ArchiveResponse.WriteFindings(w, new[] { new ArchiveFinding((ArchiveIssue)99, 1) }))));
+        Assert.Throws<WireFormatException>(() => ArchiveResponse.ReadFindings(Payload(w => ArchiveResponse.WriteFindings(w, SampleFindings().Concat(SampleFindings()).ToList()))));
+
+        var request = new ArchiveRequest(new AssembleRequest(new[] { new AssemblyPage(0, 3, 90, -1) }, 0, false), AsPictures: true);
+        using var writer = request.Write(1);
+        var read = Assert.IsType<ArchiveRequest>(WorkerRequest.Read(WorkerMessage.Archive, writer.Finish()[WireFrame.HeaderSize..]));
+        Assert.True(read.AsPictures);
+        Assert.Equal(request.Pages.Pages, read.Pages.Pages);
+    }
+
     /// <summary>Every kind of answer with its reader, as a worker would send it for a document of five pages.</summary>
     private static List<(string Name, byte[] Payload, Reader Read)> Answers() => new()
     {
@@ -204,6 +223,7 @@ public sealed class SandboxProtocolTests
         ("outline", Payload(w => WorkerResponse.WriteOutline(w, SampleOutline())), p => WorkerResponse.ReadOutline(p, 1, 5)),
         ("widgets", Payload(w => WorkerResponse.WriteWidgets(w, new[] { Widget("feld", FormFieldType.ComboBox, 4) with { Options = new[] { "a" } } })), p => WorkerResponse.ReadWidgets(p, 4)),
         ("annotations", Payload(w => WorkerResponse.WriteAnnotations(w, 2, SampleAnnotations())), p => WorkerResponse.ReadAnnotations(p, 5)),
+        ("archive findings", Payload(w => ArchiveResponse.WriteFindings(w, SampleFindings())), p => ArchiveResponse.ReadFindings(p)),
     };
 
     [Fact]

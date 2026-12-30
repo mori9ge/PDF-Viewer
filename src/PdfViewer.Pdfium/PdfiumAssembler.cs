@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using PdfViewer.Core.Annotations;
+using PdfViewer.Core.Archive;
 using PdfViewer.Core.Diagnostics;
 using PdfViewer.Core.Documents;
 using PdfViewer.Core.Forms;
@@ -67,6 +68,42 @@ public sealed class PdfiumAssembler : IPdfAssembler
         AppLog.Info(LogCategory.General, $"print: {pages.Count} pages put together (worker), forms {plan.Mode}, {sw.ElapsedMilliseconds} ms");
         return print;
     }
+
+    /// <summary>
+    /// Writes the pages as PDF/A-2b (decision 190), always in a worker. The conversion burns in the form fields itself, so a whole document
+    /// keeps bookmarks and targets of links.
+    /// </summary>
+    /// <param name="asPictures">Every page becomes a picture (decision 191).</param>
+    /// <returns>What was changed; with a blocked finding (<see cref="ArchivePolicy.Decide"/>) <paramref name="target"/> stays empty.</returns>
+    /// <exception cref="WritingFailedException">The worker could not write the file.</exception>
+    public IReadOnlyList<ArchiveFinding> AssembleArchive(IReadOnlyList<PageRef> pages, AssembleOptions options, bool asPictures, Stream target, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        var sw = Stopwatch.StartNew();
+        var (plan, input) = Decide(pages, options with { FlattenForms = asPictures }, AnnotationEdit.ForSaving);
+        var findings = SandboxedAssembly.RunArchive(input, target, asPictures, progress, cancellationToken).ToList();
+        if (!asPictures)
+        {
+            // What putting the pages together already took away, before the conversion saw them.
+            if (input.Sources.Any(s => s.Document is SandboxedDocument && s.Id != input.BaseSource))
+            {
+                findings.Add(new ArchiveFinding(ArchiveIssue.Rearranged, 1));
+            }
+
+            var fields = plan.Mode == FormSaveMode.Flatten ? input.Sources.Sum(s => options.FormModelOf?.Invoke(s.Id)?.Fields.Count ?? 0) : 0;
+            if (fields > 0 && !findings.Exists(f => f.Issue == ArchiveIssue.FormFields))
+            {
+                findings.Add(new ArchiveFinding(ArchiveIssue.FormFields, fields));
+            }
+        }
+
+        AppLog.Info(LogCategory.General, $"archive: {pages.Count} pages (worker){(asPictures ? " as pictures" : string.Empty)}, {string.Join(", ", findings.Select(f => f.Issue))}, {sw.ElapsedMilliseconds} ms");
+        return findings;
+    }
+
+    /// <summary>The violations of PDF/A-2b in a file this app has written (decision 192), found by a worker of its own.</summary>
+    /// <exception cref="WritingFailedException">The check did not come to an end.</exception>
+    public static IReadOnlyList<ArchiveFinding> CheckArchive(ISourceDocument file, IProgress<double>? progress, CancellationToken cancellationToken) =>
+        SandboxedAssembly.CheckArchive(new PdfSource(0, file, string.Empty, null), progress, cancellationToken);
 
     /// <summary>What the app decides itself.</summary>
     /// <param name="editsOf">What has to be changed about the annotations a page has in its file (decision 183).</param>

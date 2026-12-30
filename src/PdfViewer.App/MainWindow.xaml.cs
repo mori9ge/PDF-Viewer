@@ -55,6 +55,7 @@ public partial class MainWindow : Window
         InitializeWindowDock();
         InitializeToolbarFields();
         InitializePassword();
+        InitializeArchive();
         InitializeLimits();
         InitializeOutline();
         InitializeUpdates();

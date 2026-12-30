@@ -60,6 +60,8 @@ Voraussetzung ist Windows 11 (x64) mit der .NET 10 Desktop Runtime; das Setup in
   sonst werden die Werte eingebrannt.
 - Text-Boxen (FreeText) aufziehen, schreiben, verschieben, in Größe, Farbe, Schnitt und Ausrichtung ändern; sichtbar in
   Edge, Chrome und Acrobat und nach dem Neuladen weiter bearbeitbar.
+- „Als PDF/A speichern“ (PDF/A-2b) zum Einreichen und Archivieren: zeigt vorher, was entfernt oder geändert wird, prüft das Ergebnis und bietet
+  notfalls Seiten als Bilder an (Abschnitt „PDF/A“).
 - Einstellbare Mausrad-Geschwindigkeit für Hauptansicht und Leiste, weiches Scrollen, Präzisions-Touchpads.
 - Drucken (Strg+P) des aktuellen, auch ungespeicherten Bearbeitungsstands mit Vorschau: Bereiche, ungerade/gerade,
   umgekehrt, Kopien, Sortieren, Papier, Ausrichtung pro Seite, Duplex, Graustufen, Skalierung, mehrere Seiten pro Blatt,
@@ -1009,6 +1011,60 @@ Referenzwerte aus Normen und pdf.js, `samples/Verify-Encryption.ps1` mit qpdf un
 (Entscheidung 132, [„Manuelle Prüfung: Verschlüsselung, Passwörter und
 Hintergrundfehler“](#manuelle-prüfung-verschlüsselung-passwörter-und-hintergrundfehler)).
 
+## PDF/A
+
+**Menü → „Als PDF/A speichern …“** (Entscheidungen 189–192) schreibt den aktuellen Stand, auch ungespeicherte Änderungen, als neue Datei
+`Name_PDF-A.pdf` im Format PDF/A-2b (ISO 19005-2). Das geöffnete Dokument bleibt, wie es ist: Datei, Änderungen und Rückgängig-Verlauf.
+
+1. **Geschütztes Dokument:** PDF/A erlaubt keine Verschlüsselung. Die App sagt das vorher und fragt; ohne Besitzer-Rechte verlangt sie
+   zuerst das Besitzer-Passwort, wie bei jeder ungeschützten Ausgabe.
+2. **Umwandeln** im Arbeitsspeicher, in einem eigenen Worker. Bis zur Zustimmung liegt nichts auf der Platte.
+3. **Verluste:** Wird etwas entfernt oder geändert, listet ein Dialog es auf. Ist nichts betroffen, fragt niemand.
+4. **Keine verlustfreie Umwandlung:** Der Dialog nennt den Grund und bietet als Ausweg jede Seite als Bild an (300 dpi, verlustfrei gepackt). Er sagt, dass
+   Textauswahl, Suche und Links dabei verloren gehen; die Eingabetaste bricht ab, Bilder gibt es nur auf ausdrücklichen Klick.
+5. **Prüfen:** Ein weiterer Worker prüft die geschriebene Datei, bevor sie ihr Ziel ersetzt. Findet er etwas, gibt es keine Datei.
+
+### Was mit welchem Inhalt geschieht
+
+| Inhalt | Wird umgewandelt, ohne Verlust | Wird entfernt oder geändert, mit Hinweis | Verhindert die verlustfreie Umwandlung |
+|---|---|---|---|
+| Schriften | nicht eingebettete: die Schrift, mit der dieses Programm sie anzeigt, nur die benutzten Zeichen; widersprüchliche Angaben zu TrueType-Schriften (Breiten, Kodierung) | – | keine passende Schrift auf dem Rechner oder Einbetten vom Hersteller verboten; nicht eingebettete ostasiatische Schriften; fehlende Zeichen, falsche Breiten in anderen Schriftarten; beschädigte oder nicht prüfbare Schriften |
+| Farben | RGB und Grau über das sRGB-Ausgabeprofil; CMYK über ein Profil, das der Anzeige in diesem Programm entspricht | beschädigte Farbprofile (Standardfarben), überdruckendes CMYK, Raster und Druckkennlinien | ungültige Farbräume; dieselbe Sonderfarbe mit verschiedener Bedeutung |
+| Metadaten | Titel, Verfasser, Thema, Stichwörter, Programme, Daten, neu als XMP geschrieben | alle übrigen XMP-Angaben | – |
+| Kommentare, Text-Boxen, Markierungen | bleiben mit Text, Autor, Antworten und Aussehen | nur am Bildschirm sichtbare werden mitgedruckt; ausgeblendete bleiben unsichtbar; solche ohne gespeichertes Aussehen (z. B. fremde Linien) behalten nur ihren Text; Video, Ton, 3D: es bleibt das Standbild | – |
+| Links, Lesezeichen | bleiben | Aktionen, die Programme starten, Ebenen umschalten usw. | – |
+| Formulare | – | werden zu festem Inhalt der Seite; Signaturen gehen verloren, ihr Bild bleibt | dynamische XFA-Formulare (auch als Bild nicht möglich) |
+| Transparenz | bleibt | Mischen in CMYK (wird RGB, wie in der Anzeige) | unbekannte Mischarten |
+| Anhänge, JavaScript | – | werden entfernt | – |
+| Bilder | bleiben Byte für Byte; LZW wird umgepackt | alternative Fassungen, Glättung beim Vergrößern | unzulässige JPEG-2000-Formen |
+| Ebenen | bleiben | schalten nicht mehr von selbst um | – |
+| Seiteninhalt | bleibt Byte für Byte (außer eingebrannten Feldern) | – | unbekannte Befehle, fehlende Ressourcen, mehr als 28 Ebenen `q`/`Q`, Seiten unter 1 mm oder über 5 m |
+| Aus mehreren Dateien oder Teilen zusammengestellt | Seiten | Lesezeichen, Anhänge und Angaben der Ursprungsdateien, wie bei jedem Speichern | – |
+
+**Was die vorhandenen Speicherwege dafür mitbringen** (geprüft, bevor etwas gebaut wurde): Kein Speicherweg liefert von sich aus PDF/A. Die geprüften Beispiele scheiterten in
+veraPDF an Ausgabeprofil, XMP und Datei-ID, je nach Datei auch an nicht eingebetteten Schriften, fehlendem Aussehen oder falschen Merkmalen von Annotationen. Ein ganzes Dokument
+aus der Arbeitskopie (Entscheidung 81) behält Schriften, Annotationen, Formular, Lesezeichen, Metadaten, Anhänge und JavaScript unverändert, also auch das Verbotene. Der
+Seitenimport (Entscheidung 29) verliert alles, was zum Dokument statt zur Seite gehört.
+
+### Was die Prüfung abdeckt
+
+`ArchiveChecker` (Core) prüft die fertige Datei nach ISO 19005-2, Abschnitt für Abschnitt. Was er nicht beurteilen kann, gilt als Verstoß.
+
+| Geprüft | Nicht geprüft |
+|---|---|
+| Kopf, Ende, Datei-ID, Querverweise, keine Verschlüsselung (6.1.2–6.1.4) | ob komprimierte Bilddaten (JPEG, JPEG 2000, JBIG2, CCITT) in sich fehlerfrei sind |
+| Filter, Längen, keine externen Daten, Grenzwerte (6.1.6–6.1.13) | der Inhalt eines Farbprofils über Kopf, Art, Version und Anzahl der Farben hinaus |
+| nur bekannte Befehle, eigene Ressourcen je Inhalt (6.2.2) | ob die Umrisse einer Schrift das richtige Zeichen zeigen |
+| Ausgabeprofil, Farbräume, Sonderfarben, Überdrucken (6.2.3, 6.2.4) | die Zuordnung von Zeichen zu Unicode (verlangt erst Stufe u) und die Dokumentstruktur (Stufe a) |
+| Grafikzustand, Bilder, JPEG-2000-Kopf, Transparenz (6.2.5–6.2.10) | Barrierefreiheit (PDF/UA) |
+| je benutztem Zeichen: Schrift eingebettet, Zeichen vorhanden, Breite passt (6.2.11) | wie andere Programme die Datei darstellen |
+| Annotationen, Aktionen, Ebenen, keine Formulare, Skripte und Anhänge (6.3–6.5, 6.8–6.11) | |
+| XMP mit Kennzeichnung, nur bekannte Eigenschaften (6.6) | |
+
+Die Prüfung ist strenger als die Norm: Formularfelder, Anhänge und ein anderes Ausgabeprofil als sRGB wären unter Bedingungen erlaubt, die App schreibt sie nie. Einen unabhängigen
+Beleg gibt nur ein fremdes Werkzeug: `samples/Verify-PdfA.ps1` wandelt die Beispiele mit dem echten Worker um und lässt sie von veraPDF prüfen (optional, nicht Teil des
+Projekts). Stand 2026-12-29 mit veraPDF 1.30.4: alle Ausgaben gültig (Entscheidung 192).
+
 ## Große und präparierte Dateien
 
 Keine Datei darf das Programm beenden und damit alle Tabs und ungespeicherten Änderungen mitnehmen. PDFs liest deshalb ein
@@ -1389,7 +1445,8 @@ von Dependabot. Dann:
      Quelltext von PDFium (`core/fxge/win32`) nach neuen GDI-Aufrufen sehen (Positivliste, Entscheidung 174).
    - **OCR:** `watermark-scan.pdf`: Text unter dem Wasserzeichen ist vollständig markierbar. `section-scan.pdf`: „§“ ist lesbar.
    - **Verschlüsselung:** mit Passwort schützen, neu öffnen, falsches Passwort, Schutz entfernen;
-     `samples/Verify-Encryption.ps1`, möglichst mit qpdf.
+     `samples/Verify-Encryption.ps1`, möglichst mit qpdf. Ebenso `samples/Verify-PdfA.ps1`, möglichst mit veraPDF: Schriften
+     und CMYK-Farben für PDF/A kommen von PDFium (Entscheidung 189).
 5. CI grün, dann mergen.
 
 ### CI ist rot
@@ -1474,7 +1531,7 @@ Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nicht
 
 | Aktion | Eingabe |
 |---|---|
-| Menü | Button „Menü“ links in der Kopfzeile oder F10: Datei öffnen, Drucken, Speichern, Speichern unter, Mit Passwort schützen, Passwortschutz entfernen, Anzeige, Einstellungen, Über PDF-Viewer |
+| Menü | Button „Menü“ links in der Kopfzeile oder F10: Datei öffnen, Drucken, Speichern, Speichern unter, Als PDF/A speichern, Mit Passwort schützen, Passwortschutz entfernen, Anzeige, Einstellungen, Über PDF-Viewer |
 | Version, Lizenzen | Menü → „Über PDF-Viewer“: Name, Version, Copyright, Pflichthinweise (FreeType, IJG, vbAccelerator, Windows SDK), Link auf die MIT-Lizenz (öffnet im Editor) und „Lizenzen von Drittanbietern“ (Fenster mit allen Originaltexten, Liste links, Text rechts, „Lizenzordner öffnen“); Esc oder Enter schließt |
 | Lizenzbedingungen | beim ersten Start (und nach geänderten Bedingungen): Text lesen, Häkchen setzen, „Zustimmen und starten“; „Ablehnen und beenden“ oder Esc beendet das Programm (Entscheidung 156) |
 | Öffnen | Strg+O, Menü → „Datei öffnen …“ (Mehrfachauswahl), Button im Leerzustand, Drag & Drop auf Ansicht oder Tab-Leiste, Kommandozeile |
@@ -1499,6 +1556,7 @@ Bricht der Lauf ab, steht der Grund in der Fehlermeldung; bis zum Push ist nicht
 | Einfügen | Dateien aus dem Explorer auf die Leiste ziehen (auch auf ihren Kopf und das Inhaltsverzeichnis, Abschnitt „Oberfläche“), Strg+I (Datei), Strg+V (Zwischenablage) |
 | Rückgängig / Wiederherstellen | Strg+Z / Strg+Y oder die Pfeil-Symbole in der Werkzeugleiste (Tooltip nennt die Aktion, z. B. „Rückgängig: Seite 4 nach rechts gedreht“); in Textfeldern gilt Strg+Z für das Feld, die Symbole immer für das Dokument |
 | Speichern / Speichern unter | Strg+S / Strg+Umschalt+S |
+| Als PDF/A speichern | Menü → „Als PDF/A speichern …“, speichert als neue Datei `Name_PDF-A.pdf`; Abschnitt „PDF/A“ |
 | Seiten extrahieren | Strg+Umschalt+E oder Kontextmenü; oder markierte Seiten auf Desktop/Explorer ziehen |
 | Miniaturgröße | Kontextmenü der Leiste → Miniaturgröße (klein, mittel, groß); in einer schmalen Leiste entsprechend kleiner |
 | Textmarker | Auswahl, dann Strg+H, Rechtsklick → Farbfeld oder Toolbar „Textmarker“; ohne Auswahl schaltet der Button den Textmarker-Modus ein (Esc beendet); Pfeil: Farbe |
@@ -2266,6 +2324,24 @@ Unter Windows zu prüfen (Phase AA, ab Entscheidung 181). `samples/comments.pdf`
 8. Antworten, eine Antwort über „…“ ändern und löschen, als gelöst markieren, speichern: Adobe Reader zeigt Antworten und Status am Kommentar.
 9. Umgekehrt: in Adobe Reader antworten und einen Status setzen, hier öffnen.
 10. Kommentarleiste mit F8 öffnen: Liste vollständig, auch bei vielen Seiten; mit Pfeiltasten und Enter bedienen; schließen, Zoom wie vorher.
+
+## Manuelle Prüfung: PDF/A
+
+Unter Windows zu prüfen (Phase AB, ab Entscheidung 189). `samples/pdfa.pdf` und `samples/pdfa-blocked.pdf` erzeugt `New-SamplePdfs.ps1`. veraPDF (https://verapdf.org, braucht Java) prüft eine
+gespeicherte Datei so:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File samples/Verify-PdfA.ps1 -Files "C:\temp\bericht_PDF-A.pdf" -VeraPdf "C:\Tools\verapdf\verapdf.bat"
+```
+
+1. Normales Textdokument (z. B. aus Word) als PDF/A speichern und mit veraPDF prüfen.
+2. Die Datei in Adobe Reader öffnen: Hinweis auf PDF/A, Darstellung wie im Original.
+3. Dokument mit Kommentar, Text-Box und ausgefülltem Formular speichern: Der Dialog nennt die Felder; in der Datei stehen die Werte fest auf der Seite, der Kommentar ist lesbar.
+4. Geschütztes Dokument: Der Hinweis erscheint, dass PDF/A keinen Passwortschutz erlaubt. „Nein“ schreibt nichts.
+5. Problemfall `samples/pdfa-blocked.pdf`: Der Grund wird genannt; Abbrechen und Eingabetaste erzeugen keine Datei, auch keine `.tmp` daneben. „Als Bilder speichern …“ schreibt eine gültige Datei.
+6. Das Original ist unverändert (Änderungsdatum und Größe), der Tab zeigt weiter das Original samt ungespeicherten Änderungen.
+7. Während „In PDF/A umwandeln …“ in der Statusleiste „Abbrechen“ wählen (großes Dokument): keine Datei.
+8. Beide Dialoge in Dunkel und in einem Kontrastdesign.
 
 ## Manuelle Prüfung: Abschottung (PDF-Worker)
 
@@ -7314,6 +7390,49 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Datei:** Lesen ändert nichts. `CommentSaveTests` vergleicht eine so gelesene und dann gespeicherte Datei mit dem Original.
      - **F8** passt zu F9 für die linke Leiste; Strg+Umschalt+K gehört schon den Textfeldern. Bis Entscheidung 187 gab es keine Übersicht aller Kommentare.
 
+189. **PDF/A-2b ist ohne neue Komponente machbar (Phase AB1).** Vor dem Bau geprüft, mit welchen Mitteln das Ziel zu erreichen ist.
+     - **PDFium** kann kein PDF/A schreiben. Es liefert aber eine Datei in einfacher Form (eine Querverweistabelle, jedes Objekt einzeln), die `PdfEncryptor` schon vollständig liest. Derselbe
+       Leser (`PdfObjects`) trägt jetzt auch die Umwandlung.
+     - **Schriften werden nicht mitgeliefert.** PDFium gibt die Schrift heraus, mit der es einen nicht eingebetteten Text zeichnet (`FPDFFont_GetFontData`): unter Windows Arial, Times New Roman und
+       Courier New, für Symbol und ZapfDingbats die eigenen in der `pdfium.dll`. Genau diese wird eingebettet, damit das Aussehen dieser App bleibt. Eine mitgelieferte
+       Ersatzschrift sähe anders aus und wäre eine Abhängigkeit mehr. Beachtet wird das Einbettungsrecht der Schriftdatei (`fsType`): Ist es verweigert, gibt es keine Umwandlung.
+     - **Farbprofile werden berechnet** (`IccProfile`), nicht mitgeliefert: sRGB aus den Zahlen der Norm, CMYK aus den Farben, die PDFium für 6.561 Mischungen zeigt. Damit sieht CMYK mit Profil in
+       dieser App genauso aus wie ohne. Das CMYK-Profil gibt es nur in Dateien, die CMYK enthalten.
+     - **Neue Lizenztexte** sind deshalb nicht nötig.
+     - **Verworfen:** Ghostscript und iText (AGPL).
+
+190. **Die Umwandlung ändert Objekte, nicht Seiteninhalte (Phase AB2).** `ArchiveConverter` (Core, reiner verwalteter Code) läuft im Schreib-Worker hinter `PageAssembly`; PDFium hilft über
+     `IArchiveHelper` nur mit Schriften und Farben.
+     - **Reihenfolge:** Seiten zusammensetzen wie beim Speichern, fehlendes Aussehen von PDFium ergänzen lassen, Verbotenes entfernen, alles Gezeichnete einmal durchgehen (`ContentScanner`: welche Schrift zeigt
+       welche Zeichen, welche Farbräume und Bilder), Schriften und Farben ergänzen, Kennzeichnung schreiben, prüfen.
+     - **Formularfelder** brennt die Umwandlung selbst ein, nicht `PdfiumFlattener`: Der braucht den Seitenimport und verlöre Lesezeichen, Linkziele und Dokumentangaben. Ausfüllbar bleiben sie
+       nicht: Schon ein geänderter Wert bräche die Konformität.
+     - **Ausgeblendete Kommentare** (Antworten und Status nach Entscheidung 187): PDF/A verbietet das Merkmal „versteckt“. Sie bekommen ein leeres Aussehen und bleiben mit ihrem Text erhalten.
+     - **TrueType-Schriften** mit widersprüchlichen Angaben bekommen eine neue Zeichentabelle, die jeden Code auf das Zeichen führt, das PDFium heute zeigt, und die Breiten des Dokuments. Die Umrisse
+       bleiben unverändert.
+     - **Metadaten** werden immer neu geschrieben: Eigene XMP-Angaben fremder Programme bräuchten eine Beschreibung in der Datei.
+     - **Schutz:** `ProtectionOperation.Archive` ist wie der Textexport nie verschlüsselt. Es entscheidet dieselbe `ProtectionPolicy`.
+     - **Erst umwandeln, dann fragen:** Das Ergebnis liegt im Speicher des Programms, bis der Benutzer zustimmt und ein Ziel wählt. So zeigt der Dialog, was wirklich geschehen ist, und geschrieben
+       wird genau das. Grenze: 1 GB je Dokument. Protokollversion 7.
+     - **Zeit:** 500 Seiten in rund einer Sekunde. `sample-500.pdf` wächst von 815 auf 857 KB, weil Arial dazukommt.
+
+191. **Was der Benutzer erfährt, entscheidet `ArchivePolicy` (Phase AB3).** Jeder Befund (`ArchiveIssue`) ist umgewandelt, geändert, entfernt oder blockiert und hat genau einen Satz.
+     - **Nur echte Verluste fragen.** Eingebettete Schriften und Farbprofile ändern nichts, was jemand vermisst; eine Rückfrage dafür würde nur weggeklickt.
+     - **Im Zweifel blockiert.** Passt etwas nicht sicher, wird nicht geraten: Eine Schrift mit anderen Breiten ist eine andere Schrift.
+     - **Bilder als Ausweg** (`PageImageArchive`): 300 dpi, höchstens 40 Millionen Pixel je Seite, verlustfrei, Graustufen, wo die Seite keine Farbe hat. JPEG wäre kleiner, aber der Worker hat keinen
+       Kodierer, und Schrift bekäme Schatten. Titel und Verfasser bleiben. Ein dynamisches XFA-Formular wird auch als Bild nicht angeboten: Zu sehen wäre nur der Hinweis „Bitte warten“.
+     - **Zusammengestellte Dokumente:** Was schon der Seitenimport verliert, nennt der Dialog mit. Der Worker kann es nicht wissen, das Programm ergänzt es.
+
+192. **Eine Datei heißt nur PDF/A, wenn sie die Prüfung besteht (Phase AB4).** Geprüft wird zweimal mit denselben Regeln (`ArchiveChecker`): im umwandelnden Worker, damit der Benutzer den Grund erfährt, und
+     nach dem Schreiben in einem frischen Worker, der die Datei nur liest. Erst danach ersetzt `AtomicFileWriter` das Ziel.
+     - **Nicht im Programm:** Die Datei kommt aus einem Worker, der als übernommen gilt. Ihre Schriften und Farbprofile zu zerlegen ist Arbeit an unvertrauten Bytes.
+     - **Grenze des Selbsttests:** Umwandler und Prüfer teilen sich den Leser für Schriften und Inhalte. Ein Irrtum darin fiele beiden nicht auf. Deshalb zählt das Urteil von veraPDF.
+     - **Mit veraPDF 1.30.4 geprüft** (2026-12-29): die neun Ausgaben von `Verify-PdfA.ps1`, die drei Dateien des UI-Szenarios, `sample-500.pdf` und das Lehrbuch mit 450 Seiten, dazu 23 PDFs aus installierten
+       Programmen (nur lokal). Alle gültig. Zwei weitere lehnte die App wegen fehlender Zeichen ab; veraPDF beanstandet dort dasselbe.
+     - **Tests:** `ArchiveConverterTests` und `ArchiveCheckerTests` (jede Regel mit einer verletzten Datei, 3.000 verfälschte Dateien), `ArchiveSaveTests` (Worker, Aussehen und Text wie beim normalen
+       Speichern, Abbruch, Absturz, präparierte Dateien), UI-Szenario „archive“.
+     - **Offen:** Anzeige in Adobe Reader und Prüfportale von Behörden; sie stehen in der manuellen Liste.
+
 ## Bekannte Einschränkungen
 
 - Windows 10 wird nicht mehr unterstützt (Entscheidung 170): Das Programm startet dort weiterhin, wird aber weder getestet
@@ -7403,6 +7522,9 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
   `PDFVIEWER_MULTI_INSTANCE=1`) sieht Einstellungsänderungen der ersten erst beim nächsten Start. Jeder offene Tab hält
   seine PDF-Datei im Speicher und PDFiums Dokumentstrukturen (Schriften, Bilder); gemessen ca. 7–27 MB je Tab zusätzlich
   zu den gemeinsamen Caches (Entscheidung 65).
+- PDF/A (Entscheidungen 189–192): nur 2b, keine Stufen a und u, kein PDF/A-1 oder -3, kein PDF/UA, keine Stapelumwandlung, keine Texterkennung für Seiten als Bilder. Normales
+  Speichern erhält die Konformität einer PDF/A-Datei nicht. Nicht eingebettete Schriften, die es auf dem Rechner nicht gibt, und nicht eingebettete ostasiatische Schriften gehen nur als Bild.
+  Digitale Signaturen gehen immer verloren.
 - Links (Entscheidung 81): Interne Links (Inhaltsverzeichnis, Querverweise) bleiben beim Speichern eines vollständigen
   Dokuments erhalten. Werden Seiten extrahiert, gelöscht, dupliziert oder andere Dateien eingefügt, bleiben nur
   Verweise auf spätere Seiten derselben Quelle erhalten; Verweise auf frühere Seiten und benannte Ziele gehen dabei
