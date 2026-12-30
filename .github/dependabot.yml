@@ -27,7 +27,9 @@ updates:
           - Velopack
           - vpk
 
-  # PDFium: immer ein eigener PR, weil jedes Update die manuelle Prüfung aus README „Wartung“ braucht.
+  # PDFium: immer ein eigener PR, weil jedes Update die manuelle Prüfung aus README „Wartung“ braucht. Die pdfium.dll kommt aus
+  # bblanchon.PDFium.Win32, das direkt eingebunden ist: Dependabot meldet so jeden neuen Build, auch wenn der Wrapper PDFiumCore auf
+  # NuGet stehen bleibt (Entscheidung 193). GitHub-Releases kann Dependabot für NuGet nicht beobachten.
   - package-ecosystem: nuget
     directory: /src/PdfViewer.Pdfium
     schedule:

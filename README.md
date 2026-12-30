@@ -1410,26 +1410,31 @@ Dependabot öffnet montags Update-PRs, der Lauf „PDFium-Version“ zeigt, wie 
 |---|---|
 | Gruppe „xunit-testing“ | in der Regel nach grüner CI. Bei einem Sprung der Hauptversion vorher die Release Notes lesen |
 | `github-actions` | nach grüner CI und einem Blick in die Release Notes (bei einer neuen Hauptversion auf geänderte Eingaben achten) |
-| PDFiumCore (Label „pdfium“) | erst nach der Prüfung unten |
+| PDFium (`bblanchon.PDFium.Win32`, Label „pdfium“) | nach der Prüfung unten, bei Sicherheitskorrekturen innerhalb weniger Tage |
+| PDFiumCore (Label „pdfium“) | ebenso nach der Prüfung unten; eilt nicht, es ist nur der Wrapper |
 | Sicherheitsupdate | zeitnah, sobald CI grün ist |
 
 ### PDFium aktualisieren
 
-PDFium liest fremde Dateien im selben Prozess, ohne Sandbox. Solange das so ist, sollen Updates mit Sicherheitskorrekturen
-innerhalb weniger Tage auf `main` sein. Den Abstand zeigt jederzeit:
+PDFium liest fremde Dateien nur im abgeschotteten Leseprozess (Entscheidungen 164–177). Eine Lücke in PDFium erreicht damit nicht das ganze
+Benutzerkonto, aber weiterhin das geöffnete Dokument. Updates mit Sicherheitskorrekturen sollen deshalb trotzdem innerhalb weniger Tage auf `main`
+sein. Den Abstand zeigt jederzeit:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File samples/Check-PdfiumVersion.ps1
 ```
 
-Steht dort „veraltet“, ohne dass es auf NuGet ein neueres PDFiumCore gibt, ist nichts zu tun als zu warten; der PR kommt
-von Dependabot. Dann:
+Die `pdfium.dll` kommt aus dem direkt eingebundenen Paket `bblanchon.PDFium.Win32`, der Wrapper PDFiumCore darf älter sein (Entscheidung 193). Für beide
+öffnet Dependabot PRs; eilt es, die Version in `PdfViewer.Pdfium.csproj` von Hand ändern. Dann:
 
 1. **Release Notes** lesen: [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries/releases) (alle Builds zwischen alt
-   und neu) und [PDFiumCore](https://github.com/Dtronix/PDFiumCore/releases) (geänderte Signaturen).
+   und neu) und, solange der Wrapper älter ist, die Header im Ordner `include/` beider Release-Archive vergleichen: Neue Funktionen stören nicht, eine geänderte
+   Signatur oder Struktur verlangt ein passendes [PDFiumCore](https://github.com/Dtronix/PDFiumCore/releases).
 2. **PR auschecken und Lizenztexte erneuern** (Entscheidung 106): Texte aus dem Release-Archiv desselben Builds nach
    `licenses/`, Index `licenses/README.md`, Liste `ThirdPartyLicenses` (Core), Jahr im FreeType-Hinweis,
-   THIRD-PARTY-LICENSES.md. **CI prüft nicht, ob die Texte zur neuen Version gehören**, ein grüner Lauf sagt darüber nichts.
+   THIRD-PARTY-LICENSES.md. CI ist rot, bis die genannte Version stimmt (`LicenseFileTests`), **prüft aber nicht, ob die Texte zur neuen Version gehören**.
+   Neue Bibliotheken auf ihre Lizenz prüfen und nachsehen, ob inzwischen Rust-Code in der DLL steckt (Entscheidung 193). Hat sich die Texterkennung von
+   PDFium geändert, `SearchIndexStore.TextVersion` erhöhen.
 3. **Lokal unter Windows:** `dotnet test` in Debug und Release und der UI-Test:
 
    ```bash
@@ -2183,8 +2188,8 @@ Entscheidungen 136–142, Einrichtung im Abschnitt „Wartung“:
 3. **Branch-Schutz für `main`:** Pull Request und Status-Check „CI“ erforderlich; ein direkter Push auf `main` wird
    abgelehnt.
 4. **Dependabot-Konfiguration** (nach dem Merge): Insights → Dependency graph → „Dependabot“ zeigt drei Einträge ohne Fehler.
-   Die ersten PRs erscheinen gruppiert („xunit-testing“), PDFiumCore einzeln mit Label „pdfium“ und nie mit einer Version
-   ab 4000.
+   Die ersten PRs erscheinen gruppiert („xunit-testing“), `bblanchon.PDFium.Win32` und PDFiumCore einzeln mit Label „pdfium“, PDFiumCore nie mit
+   einer Version ab 4000.
 5. **PDFium-Version:** Actions → „PDFium-Version“ → „Run workflow“: grün, das Ergebnis steht in der Zusammenfassung.
 6. **Lokal unter Windows:** `dotnet test` komplett, übersprungene Tests nur mit Grund (üblich sind die zwei „Nur auf
    Anforderung“ und ohne Entwicklermodus der Test mit symbolischen Links); `samples/Run-UiTest.ps1` wie bisher.
@@ -2371,8 +2376,7 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
     klappt danach. Noch einmal speichern und in der Statusleiste „Abbrechen“ wählen: ebenso.
 13. **Ziehen:** Seiten aus der Seitenleiste in den Explorer und in ein E-Mail-Fenster ziehen, auch aus einer geschützten PDF.
 14. **Kaputte Dateien:** `New-SamplePdfs.ps1 -Hostile` ausführen, jede Datei aus `samples/hostile` öffnen, drehen und speichern: Datei oder
-    verständliche Meldung, das Programm läuft weiter, im Task-Manager bleibt kein Leseprozess zurück. `cyclic-form.pdf` füllt dabei die
-    Speichergrenze (bis 4 GB) und braucht rund eine halbe Minute. Dieselben Dateien auf „Microsoft Print to PDF“ drucken: Ausdruck oder Meldung.
+    verständliche Meldung, das Programm läuft weiter, im Task-Manager bleibt kein Leseprozess zurück. Dieselben Dateien auf „Microsoft Print to PDF“ drucken: Ausdruck oder Meldung.
 15. **Drucken:** die Liste im Abschnitt „Drucken“, vor allem Punkt 7 und 8, auf einem echten Drucker.
 
 ## Entscheidungen
@@ -7136,8 +7140,8 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Ausfälle:** Worker vorher, mitten im Schreiben beendet, angehalten, mit falschen Bytes und falschem Fortschritt, nicht startbar,
        Ziel nicht beschreibbar, Abbruch: Original unverändert, nichts bleibt liegen, Wiederholen klappt. 50 Speichervorgänge ohne
        übrige Prozesse, Handles oder Speicher.
-     - **Präparierte Dateien** erzeugt `New-SamplePdfs.ps1 -Hostile` (acht Stück, nicht eingecheckt). Eine, deren Inhalt sich selbst zeichnet, füllt
-       beim Speichern jede Speichergrenze; vorher hätte das das Programm getroffen.
+     - **Präparierte Dateien** erzeugt `New-SamplePdfs.ps1 -Hostile` (acht Stück, nicht eingecheckt). Eine, deren Inhalt sich selbst zeichnet, füllte
+       beim Speichern jede Speichergrenze; vorher hätte das das Programm getroffen. Seit Build 8244 erkennt PDFium das selbst (Entscheidung 193).
      - **Gemessen** wie in Entscheidung 169 (`--sandboxbench`, Debug-Build; Speichern samt Prüfung und Wiederöffnen):
 
        | | vorher | nachher |
@@ -7432,6 +7436,23 @@ automatischen Tests laufen nur auf dem Entwicklungsrechner und auf Windows Serve
      - **Tests:** `ArchiveConverterTests` und `ArchiveCheckerTests` (jede Regel mit einer verletzten Datei, 3.000 verfälschte Dateien), `ArchiveSaveTests` (Worker, Aussehen und Text wie beim normalen
        Speichern, Abbruch, Absturz, präparierte Dateien), UI-Szenario „archive“.
      - **Offen:** Anzeige in Adobe Reader und Prüfportale von Behörden; sie stehen in der manuellen Liste.
+193. **PDFium direkt eingebunden, unabhängig von PDFiumCore (2026-12-30, ersetzt Teile von Entscheidung 139).**
+     - **Anlass:** Mitgeliefert war Build 8100 vom Oktober. Chrome 159 hat im Dezember mehrere Lücken in PDFium geschlossen, die sich mit einer präparierten PDF ausnutzen lassen
+       (CVE-2026-147868, -147964, -147995, -148027). Dependabot meldete nichts: PDFiumCore gibt es auf GitHub bis 161.0.8206, auf NuGet aber nur bis 157.0.8100, weil dort der
+       API-Schlüssel des Projekts abgelaufen ist. Neue Pakete von `bblanchon.PDFium.Win32` erscheinen dagegen etwa wöchentlich.
+     - **Lösung:** `PdfViewer.Pdfium` nennt `bblanchon.PDFium.Win32` selbst (jetzt 162.0.8244). PDFiumCore verlangt nur eine Mindestversion, NuGet nimmt die höhere; eine niedrigere wäre
+       ein Fehler (NU1605). Der Wrapper ruft nur C-Funktionen auf, und deren Schnittstelle ändert PDFium kaum.
+     - **Dependabot** beobachtet nur Paketquellen, keine GitHub-Releases. Mit der direkten Referenz sieht der vorhandene Eintrag für `src/PdfViewer.Pdfium` jeden Build von PDFium.
+       `Check-PdfiumVersion.ps1` und der Lauf „PDFium-Version“ lesen dieselbe Referenz.
+     - **Verworfen:** das Paket von PDFiumCore aus dessen GitHub-Release (eigene Paketquelle im Repository, von Dependabot nicht beobachtet) und ein eigener Workflow, der PRs öffnet (Schreibrechte).
+     - **Verglichen (8100 und 8244):** In den Headern kamen nur `FPDF_SetEntropySource` und C++-Helfer dazu, keine Signatur hat sich geändert. Der Druckertreiber
+       (`core/fxge/win32`) ruft keine neuen GDI-Funktionen auf, die Positivliste (Entscheidung 174) bleibt.
+     - **Lizenzen:** neu Brotli, Highway und libyuv, entfallen libpng. PDFium braucht zum Bauen jetzt Rust, in dieser DLL steckt aber keiner: XFA, Skia, Fontations und die Rust-Decoder
+       für BMP und JPEG sind abgeschaltet, und in keiner der drei DLLs stehen Spuren davon. `rust-library.html` aus dem Release-Archiv liegt deshalb nicht bei.
+       Sobald sich das ändert, gehören die Texte der Rust-Bibliotheken dazu.
+     - **Suchindex:** PDFium liest einige Texte jetzt anders (ToUnicode, `/ActualText`), daher `SearchIndexStore.TextVersion` 4.
+     - **Inhalt, der sich selbst zeichnet** (`cyclic-form.pdf`): PDFium erkennt den Kreis jetzt, die Datei wird normal gespeichert statt die Speichergrenze zu füllen. Dass ein
+       Schreib-Worker ohne Speicher nichts anrichtet, prüft seitdem `A_worker_out_of_memory_writes_nothing` mit 200.000 Seiten und 48 MB.
 
 ## Bekannte Einschränkungen
 

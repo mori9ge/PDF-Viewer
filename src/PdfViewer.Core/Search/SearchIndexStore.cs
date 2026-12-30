@@ -26,8 +26,8 @@ public sealed class SearchIndexStore
     /// <summary>Layout of the file.</summary>
     public const int FormatVersion = 1;
 
-    /// <summary>Changes whenever the search text of a page could change (normalization, layout); old files are ignored.</summary>
-    public const int TextVersion = 3;
+    /// <summary>Changes whenever the search text of a page could change (normalization, layout, a PDFium build that reads text differently); old files are ignored.</summary>
+    public const int TextVersion = 4;
 
     public const int MaxFiles = 50;
 

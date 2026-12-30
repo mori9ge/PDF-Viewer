@@ -27,7 +27,7 @@ public static class ThirdPartyLicenses
 
     /// <summary>
     /// The credit the FreeType License asks for in the documentation, with the year of the FreeType version in
-    /// pdfium.dll (2.14.3, 2026), wording of the license's "Introduction".
+    /// pdfium.dll (2.15.0, 2026), wording of the license's "Introduction".
     /// </summary>
     public const string FreeTypeNotice = "Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved.";
 
@@ -57,24 +57,26 @@ public static class ThirdPartyLicenses
     /// <summary>Every license file in display order; the viewer lists them, tests check that exactly these exist.</summary>
     public static IReadOnlyList<LicenseFile> Files { get; } = new LicenseFile[]
     {
-        new("PDFium", "157.0.8100.0 (chromium/8100)", "BSD-3-Clause, dazu Apache-2.0", "pdfium/pdfium.txt", PdfiumGroup),
-        new("FreeType", "2.14.3", "FreeType License (FTL)", "pdfium/freetype.txt", PdfiumGroup),
+        new("PDFium", "162.0.8244.0 (chromium/8244)", "BSD-3-Clause, dazu Apache-2.0", "pdfium/pdfium.txt", PdfiumGroup),
+        new("FreeType", "2.15.0", "FreeType License (FTL)", "pdfium/freetype.txt", PdfiumGroup),
         new("libjpeg-turbo (Lizenzen)", "Revision 640f254ad0fa", "IJG, BSD-3-Clause, zlib", "pdfium/libjpeg_turbo.md", PdfiumGroup),
         new("libjpeg-turbo (IJG README)", "Revision 640f254ad0fa", "IJG License", "pdfium/libjpeg_turbo.ijg", PdfiumGroup),
-        new("libpng", "Revision 0179a807421c", "PNG Reference Library License v2", "pdfium/libpng.txt", PdfiumGroup),
-        new("zlib", "Revision 456ae730017b", "zlib License", "pdfium/zlib.txt", PdfiumGroup),
-        new("Little-CMS", "2.19", "MIT", "pdfium/lcms.txt", PdfiumGroup),
+        new("zlib", "Revision 02826dbec8ef", "zlib License", "pdfium/zlib.txt", PdfiumGroup),
+        new("Little-CMS", "2.19.1", "MIT", "pdfium/lcms.txt", PdfiumGroup),
         new("OpenJPEG", "2.5.4", "BSD-2-Clause", "pdfium/libopenjpeg.txt", PdfiumGroup),
-        new("Abseil", "Revision a00d74bb55b3", "Apache-2.0", "pdfium/abseil.txt", PdfiumGroup),
+        new("Abseil", "Revision 2ff965e713ee", "Apache-2.0", "pdfium/abseil.txt", PdfiumGroup),
         new("Anti-Grain Geometry", "2.3", "AGG-Lizenz", "pdfium/agg23.txt", PdfiumGroup),
+        new("Brotli", "Revision c4af64aa2d6d", "MIT", "pdfium/brotli.txt", PdfiumGroup),
         new("Dragonbox (Apache-2.0)", "Revision beeeef91cf6f", "Apache-2.0 mit LLVM-Ausnahme", "pdfium/dragonbox-Apache2-LLVM.txt", PdfiumGroup),
         new("Dragonbox (Boost)", "Revision beeeef91cf6f", "Boost Software License 1.0", "pdfium/dragonbox-Boost.txt", PdfiumGroup),
-        new("fast_float", "Revision b0ab987b3dfd", "MIT", "pdfium/fast_float.txt", PdfiumGroup),
-        new("HarfBuzz", "Revision ff36703b9501", "Old MIT", "pdfium/harfbuzz.txt", PdfiumGroup),
-        new("ICU", "Revision 5aa526207171", "Unicode License v3", "pdfium/icu.txt", PdfiumGroup),
-        new("LLVM libc", "Revision 14e51fd2cd7e", "Apache-2.0 mit LLVM-Ausnahme", "pdfium/llvm-libc.txt", PdfiumGroup),
+        new("fast_float", "Revision dd25733fc731", "MIT", "pdfium/fast_float.txt", PdfiumGroup),
+        new("HarfBuzz", "Revision c8f3caa93552", "Old MIT", "pdfium/harfbuzz.txt", PdfiumGroup),
+        new("Highway", "Revision 2607d3b5b011", "Apache-2.0", "pdfium/highway.txt", PdfiumGroup),
+        new("ICU", "Revision d3c612f44146", "Unicode License v3", "pdfium/icu.txt", PdfiumGroup),
+        new("libyuv", "Version 1993", "BSD-3-Clause", "pdfium/libyuv.txt", PdfiumGroup),
+        new("LLVM libc", "Revision a2c6266803b7", "Apache-2.0 mit LLVM-Ausnahme", "pdfium/llvm-libc.txt", PdfiumGroup),
         new("simdutf", "Revision f7356eed293f", "MIT", "pdfium/simdutf.txt", PdfiumGroup),
-        new("pdfium-binaries (Build der pdfium.dll)", "157.0.8100", "MIT", "pdfium-binaries/LICENSE.txt", LibrariesGroup),
+        new("pdfium-binaries (Build der pdfium.dll)", "162.0.8244", "MIT", "pdfium-binaries/LICENSE.txt", LibrariesGroup),
         new("PDFiumCore", "157.0.8100", "Apache-2.0", "pdfiumcore/LICENSE.txt", LibrariesGroup),
         new("CppSharp (Teile in PDFiumCore.dll)", "Revision 87dd4352d11c", "MIT", "cppsharp/LICENSE.txt", LibrariesGroup),
         new("C#/WinRT (WinRT.Runtime.dll)", "2.2.0", "MIT", "cswinrt/LICENSE.txt", LibrariesGroup),

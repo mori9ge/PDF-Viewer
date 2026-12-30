@@ -5,8 +5,8 @@ using System.Text;
 namespace PdfViewer.IntegrationTests;
 
 /// <summary>
-/// <c>samples/Check-PdfiumVersion.ps1</c> (decision 139) without network: the build comes from the real PDFiumCore
-/// reference, the released builds from the test; a service that does not answer is a result, not a failure.
+/// <c>samples/Check-PdfiumVersion.ps1</c> (decision 139) without network: the build comes from the real reference to
+/// bblanchon.PDFium.Win32 (decision 193), the released builds from the test; a service that does not answer is a result, not a failure.
 /// </summary>
 public sealed class PdfiumVersionScriptTests : IDisposable
 {
@@ -20,7 +20,7 @@ public sealed class PdfiumVersionScriptTests : IDisposable
     public void Compares_the_referenced_build_with_the_released_ones(string builds, string expected)
     {
         var project = Path.Combine(_dir, "test.csproj");
-        File.WriteAllText(project, """<Project><ItemGroup><PackageReference Include="PDFiumCore" Version="157.0.8100" /></ItemGroup></Project>""");
+        File.WriteAllText(project, """<Project><ItemGroup><PackageReference Include="PDFiumCore" Version="150.0.7000" /><PackageReference Include="bblanchon.PDFium.Win32" Version="157.0.8100" /></ItemGroup></Project>""");
 
         Assert.Contains(expected, Run("-Project", project, "-KnownBuilds", builds), StringComparison.Ordinal);
     }
@@ -29,7 +29,7 @@ public sealed class PdfiumVersionScriptTests : IDisposable
     public void Reads_the_reference_of_the_project()
     {
         var output = Run("-KnownBuilds", "1");
-        Assert.Contains("Mitgeliefert: PDFiumCore ", output, StringComparison.Ordinal);
+        Assert.Contains("Mitgeliefert: PDFium ", output, StringComparison.Ordinal);
         Assert.Contains("Ergebnis: aktuell", output, StringComparison.Ordinal);
     }
 
