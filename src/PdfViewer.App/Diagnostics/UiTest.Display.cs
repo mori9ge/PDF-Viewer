@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PdfViewer.App.Theme;
@@ -58,6 +59,14 @@ internal sealed partial class UiTest
         Canvas.SetZoom(1.0);
         Canvas.CommitTextBoxEdit();
         Canvas.Tools.Set(ToolMode.Select);
+
+        // The new box is selected, and the grips on its frame cover the text at the edges ("jedem" begins left of its line): without them, as after Esc.
+        Canvas.HandleAnnotationKey(Key.Escape);
+        if (Canvas.SelectedAnnotation is not null)
+        {
+            problems.Add("text box still selected");
+        }
+
         await MeasureTextBoxAsync(dir, "stored", rect, problems);
         Log($"display: text box has {BoxOn(0)?.Layout.Lines.Count} lines");
         Canvas.SetZoom(1.0);

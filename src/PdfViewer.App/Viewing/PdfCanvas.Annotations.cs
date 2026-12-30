@@ -575,7 +575,7 @@ public sealed partial class PdfCanvas
     // ---------------------------------------------------------------- keyboard
 
     /// <summary>Del removes the selected annotation, Esc leaves a tool mode or drops the annotation selection.</summary>
-    private bool HandleAnnotationKey(Key key)
+    internal bool HandleAnnotationKey(Key key)
     {
         switch (key)
         {
