@@ -275,7 +275,7 @@ public sealed partial class PrintJobTests
     {
         var caps = PdfPrinterCapabilities()!;
         var (workers, printed) = (SandboxedDocument.WorkerCount, 0);
-        WorkerLauncher.AdjustForTests = info => info with { MemoryLimit = 384L << 20 }; // cyclic-form.pdf fills whatever it gets
+        WorkerLauncher.AdjustForTests = info => info with { MemoryLimit = 384L << 20 }; // cyclic-form.pdf filled whatever it got before PDFium 8244 (decision 193)
         try
         {
             foreach (var file in SampleScript.Hostile())

@@ -130,15 +130,22 @@ Hinweise ergänzt.** Geprüft wurde jede Datei im ZIP, im Vollpaket und im Setup
   2.3.1 (seit `global.json` baut das SDK 10.0). Lizenz gleich. Die Version ist jetzt festgelegt (`WindowsSdkPackageVersion`
   in `Directory.Build.props`), und `LicenseFileTests` vergleicht die genannten mit den ausgelieferten Versionen.
 
+Nachprüfung 2026-12-30 (PDFium 157.0.8100 → 162.0.8244, README Entscheidung 193): **drei neue Bibliotheken in `pdfium.dll`, alle permissiv.**
+- `bblanchon.PDFium.Win32` ist jetzt direkt eingebunden (vorher nur über PDFiumCore), Lizenz unverändert Apache-2.0. PDFiumCore bleibt bei 157.0.8100.
+- **Neu:** Brotli (MIT), Highway (Apache-2.0, kein NOTICE) und libyuv (BSD-3-Clause). **Entfallen:** libpng.
+- **Kein Rust-Code:** PDFium braucht Rust jetzt zum Bauen, und das Release-Archiv enthält dafür `rust-library.html`. In diesem Build sind die Teile in Rust
+  (PNG für XFA, Skia, Fontations, BMP, JPEG) abgeschaltet, und in den DLLs für x64, x86 und arm64 findet sich keine Spur davon. Die Datei wird
+  deshalb nicht mitgeliefert. Sie nennt auch Pakete unter LGPL und MPL, die zu Werkzeugen der Rust-Standardbibliothek gehören und nicht in `pdfium.dll` stehen. Nach jedem Update erneut prüfen.
+
 ## Laufzeit-Abhängigkeiten (PdfViewer.App)
 
 | Paket | Version | Lizenz | Link | Art |
 |---|---|---|---|---|
 | PDFiumCore | 157.0.8100 | Apache-2.0 | https://github.com/Dtronix/PDFiumCore | direkt, .NET-P/Invoke-Wrapper |
-| bblanchon.PDFium.Win32 | 157.0.8100 | Apache-2.0 (Paket) | https://github.com/bblanchon/pdfium-binaries | transitiv, native `pdfium.dll` (win-x86/x64/arm64) |
+| bblanchon.PDFium.Win32 | 162.0.8244 | Apache-2.0 (Paket) | https://github.com/bblanchon/pdfium-binaries | direkt (Entscheidung 193), native `pdfium.dll` (win-x86/x64/arm64) |
 | bblanchon.PDFium.Linux | 157.0.8100 | Apache-2.0 | https://github.com/bblanchon/pdfium-binaries | transitiv über PDFiumCore; Dateien werden nicht mitgeliefert (`Directory.Build.targets`, Entscheidung 106) |
 | bblanchon.PDFium.macOS | 157.0.8100 | Apache-2.0 | https://github.com/bblanchon/pdfium-binaries | transitiv über PDFiumCore; Dateien werden nicht mitgeliefert (`Directory.Build.targets`, Entscheidung 106) |
-| PDFium (in `pdfium.dll`) | 157.0.8100.0 (`chromium/8100`) | BSD-3-Clause (Teile Apache-2.0) | https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8100/LICENSE | nativ |
+| PDFium (in `pdfium.dll`) | 162.0.8244.0 (`chromium/8244`) | BSD-3-Clause (Teile Apache-2.0) | https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8244/LICENSE | nativ |
 | Velopack | 1.2.161 | MIT | https://github.com/velopack/velopack | direkt, nur App-Projekt (`Velopack.dll`, Installer und Updates); für `net10.0` ohne weitere Pakete; enthält Code von vbAccelerator und aus den Reactive Extensions (Apache-2.0) |
 | .NET-Startprogramm (apphost in `PdfViewer.exe` und `PdfViewer.Worker.exe`) | 10.0 | MIT | https://github.com/dotnet/runtime | kommt mit dem .NET SDK; die Laufzeit selbst wird nicht mitgeliefert |
 | CppSharp-Laufzeit (Teile in `PDFiumCore.dll`) | Commit `87dd4352d11c` | MIT | https://github.com/mono/CppSharp | einkompiliert |
@@ -204,21 +211,23 @@ Nicht betroffen: Die Lizenz regelt Fonts, Utilities, Bing Maps usw., die die App
 NuGet-Pakete enthalten den Build **ohne V8 und ohne XFA**. Maßgeblich ist der Ordner `licenses/` des Release-Archivs
 zum selben Build (Abschnitt oben); alle enthaltenen Bibliotheken sind permissiv lizenziert:
 
-| Bibliothek | Version / Revision (PDFium `chromium/8100`) | Lizenz |
+| Bibliothek | Version / Revision (PDFium `chromium/8244`) | Lizenz |
 |---|---|---|
-| FreeType | 2.14.3 | FreeType License (FTL, BSD-artig; FreeType ist dual lizenziert FTL/GPLv2, genutzt wird FTL) |
+| FreeType | 2.15.0 | FreeType License (FTL, BSD-artig; FreeType ist dual lizenziert FTL/GPLv2, genutzt wird FTL) |
 | libjpeg-turbo | `640f254ad0fa` | IJG License, BSD-3-Clause, zlib |
-| libpng | `0179a807421c` | libpng License (PNG Reference Library License v2) |
-| zlib | `456ae730017b` | zlib License |
-| Little-CMS (lcms2) | 2.19 | MIT |
+| zlib | `02826dbec8ef` | zlib License |
+| Little-CMS (lcms2) | 2.19.1 | MIT |
 | OpenJPEG | 2.5.4 | BSD-2-Clause |
-| Abseil | `a00d74bb55b3` | Apache-2.0 (kein NOTICE) |
+| Abseil | `2ff965e713ee` | Apache-2.0 (kein NOTICE) |
 | Anti-Grain Geometry | 2.3 | AGG-Lizenz (permissiv, Hinweis behalten) |
+| Brotli (Entpacken) | `c4af64aa2d6d` | MIT |
 | Dragonbox | `beeeef91cf6f` | Apache-2.0 mit LLVM-Ausnahme oder Boost 1.0 |
-| fast_float | `b0ab987b3dfd` | MIT |
-| HarfBuzz | `ff36703b9501` | „Old MIT“ |
-| ICU | `5aa526207171` | Unicode License v3 |
-| LLVM libc | `14e51fd2cd7e` | Apache-2.0 mit LLVM-Ausnahme |
+| fast_float | `dd25733fc731` | MIT |
+| HarfBuzz | `c8f3caa93552` | „Old MIT“ |
+| Highway | `2607d3b5b011` | Apache-2.0 (kein NOTICE) |
+| ICU | `d3c612f44146` | Unicode License v3 |
+| libyuv | 1993 (`8fde69a19036`) | BSD-3-Clause |
+| LLVM libc | `a2c6266803b7` | Apache-2.0 mit LLVM-Ausnahme |
 | simdutf | `f7356eed293f` | MIT (oder Apache-2.0) |
 
 Bei Weitergabe der Anwendung müssen die Lizenztexte von PDFium und dieser Bibliotheken mitgeliefert werden: Sie liegen

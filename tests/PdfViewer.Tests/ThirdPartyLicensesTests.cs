@@ -28,7 +28,7 @@ public sealed class ThirdPartyLicensesTests
     public void All_required_components_have_a_text()
     {
         var components = string.Join("\n", ThirdPartyLicenses.Files.Select(f => f.Component));
-        foreach (var name in new[] { "PDFium", "FreeType", "libjpeg-turbo", "libpng", "zlib", "Little-CMS", "OpenJPEG", "Abseil", "PDFiumCore", "pdfium-binaries", "CppSharp", "C#/WinRT", ".NET", "Velopack", "Rust", "WebView2", "vbAccelerator", "Reactive Extensions", "Windows SDK" })
+        foreach (var name in new[] { "PDFium", "FreeType", "libjpeg-turbo", "zlib", "Brotli", "Highway", "libyuv", "Little-CMS", "OpenJPEG", "Abseil", "PDFiumCore", "pdfium-binaries", "CppSharp", "C#/WinRT", ".NET", "Velopack", "Rust", "WebView2", "vbAccelerator", "Reactive Extensions", "Windows SDK" })
         {
             Assert.Contains(name, components, StringComparison.Ordinal);
         }

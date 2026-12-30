@@ -116,6 +116,9 @@ public sealed partial class LicenseFileTests
         };
         Assert.Equal(expected, shipped);
 
+        // PDFium itself is the same build; its libraries follow from it (licenses/README.md).
+        Assert.StartsWith(Version("pdfium-binaries/LICENSE.txt") + ".", Version("pdfium/pdfium.txt"), StringComparison.Ordinal);
+
         var winRt = FileVersionInfo.GetVersionInfo(Path.Combine(AppContext.BaseDirectory, "WinRT.Runtime.dll")).FileVersion;
         Assert.StartsWith(Version("cswinrt/LICENSE.txt") + ".", winRt, StringComparison.Ordinal);
 

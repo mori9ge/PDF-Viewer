@@ -303,6 +303,26 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
         public override void Write(byte[] buffer, int offset, int count) => throw new IOException("voll");
     }
 
+    /// <summary>The memory limit also holds while writing: an error with its own reason, the file and the changes stay.</summary>
+    [RequiresFact(TestRequirement.Sandbox)]
+    public async Task A_worker_out_of_memory_writes_nothing()
+    {
+        // Like The_memory_limit_ends_what_needs_too_much: 200.000 pages do not fit into 48 MB. Reading happened before the limit.
+        var path = Path.Combine(_folder, "viele-seiten.pdf");
+        OversizedFiles.WritePdfWithPages(path, 200_000);
+        var original = File.ReadAllBytes(path);
+        using var session = SessionFactory.Create(path, null, TestConsent.Recording(new List<string>(), answer: true)).Session!;
+        await session.WhenFormModelsLoadedAsync();
+        session.Model.Rotate(First, 90);
+        var workers = SandboxedDocument.WorkerCount;
+        WorkerLauncher.AdjustForTests = info => info with { MemoryLimit = 48L << 20 };
+        var error = await Assert.ThrowsAsync<WritingFailedException>(() => DocumentSaver.SaveAsync(session, path, false, null, CancellationToken.None));
+        Assert.Equal(WorkerFailure.OutOfMemory, error.Failure);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.True(session.IsDirty);
+        await WaitAsync(() => SandboxedDocument.WorkerCount == workers);
+    }
+
     [RequiresFact(TestRequirement.Sandbox)]
     public async Task A_worker_that_does_not_start_writes_nothing_and_nothing_else_does()
     {
@@ -357,7 +377,7 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
         var (workers, loads) = (SandboxedDocument.WorkerCount, 0);
         var good = Write("gut.pdf", PdfiumSourcesTests.CreateTextPdf("Gut", pages: 2));
         var opened = 0;
-        WorkerLauncher.AdjustForTests = info => info with { MemoryLimit = 384L << 20 }; // cyclic-form.pdf fills whatever it gets
+        WorkerLauncher.AdjustForTests = info => info with { MemoryLimit = 384L << 20 }; // cyclic-form.pdf filled whatever it got before PDFium 8244 (decision 193)
         foreach (var file in SampleScript.Hostile())
         {
             loads = PdfiumPasswords.LoadCount;
@@ -385,7 +405,7 @@ public sealed partial class SandboxWritingTests(ITestOutputHelper report) : IDis
                 report.WriteLine($"{name}: {session.PageCount} pages, read after {sw.ElapsedMilliseconds} ms, worker {session.Unavailable?.ToString() ?? "fine"}, failures {((SandboxedDocument)session.FileDocument!).FailureCount}");
                 var error = await Record.ExceptionAsync(() => DocumentSaver.SaveAsync(session, target, false, null, CancellationToken.None));
                 report.WriteLine($"  saved after {sw.ElapsedMilliseconds} ms: {error?.Message ?? "ok"}");
-                Assert.Equal(name == "cyclic-form.pdf" ? WorkerFailure.OutOfMemory : null, (error as WritingFailedException)?.Failure);
+                Assert.Null((error as WritingFailedException)?.Failure); // refused at most, the worker survives every one of them
                 Assert.True(error is null ? File.Exists(target) : error is IOException or InvalidOperationException && !File.Exists(target), $"{name}: {error}");
 
                 using var host = Open(good);

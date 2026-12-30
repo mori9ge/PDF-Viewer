@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Hinweise für die Arbeit an diesem Repository. Ausführlich: [README.md](README.md) (Architektur, Bedienung,
-Entscheidungen 1–192), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
+Entscheidungen 1–193), Lizenzen: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) und Originaltexte in
 [licenses/](licenses/README.md), eigener Code MIT ([LICENSE](LICENSE)),
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -447,8 +447,8 @@ die nächste Patch-Version mit Delta) nach `%TEMP%\PdfViewer-package` und instal
   deutsche OCR, Fenster über `WpfHost.Run`, Git, symbolische Links, PDF-Worker `Sandbox`), `[SampleFact("datei.pdf")]`/`[SampleData(…)]` (Beispiele),
   `[OnRequestFact(…)]` (Umgebungsvariable); neue Voraussetzungen in `TestRequirement` mit Grund und Unit-Test. Nie mit
   `return` aussteigen, das zählt als bestanden. Keine knappen Zeitgrenzen in Tests (Entscheidung 137). NU1901–NU1904 nie
-  pauschal abschalten. PDFiumCore-Updates immer als eigener PR mit neuen Lizenztexten und der Handprüfung aus README
-  „Wartung“; Dependabot-PRs nie automatisch mergen.
+  pauschal abschalten. Die `pdfium.dll` kommt aus der direkten Referenz auf `bblanchon.PDFium.Win32` (Entscheidung 193), der Wrapper PDFiumCore darf älter sein, nie
+  neuer. Updates von beiden immer als eigener PR mit neuen Lizenztexten, Vergleich der Header und der Handprüfung aus README „Wartung“; Dependabot-PRs nie automatisch mergen.
 - **Dokumentation:** Annahmen und Entscheidungen in README.md unter „Entscheidungen“ nummeriert ergänzen.
 - **Changelog:** Jede Änderung, die für den Benutzer relevant ist (neue oder geänderte Funktion, Bedienung, Meldung,
   behobener Fehler, Dateiformat, Voraussetzung), kommt im selben Commit oder PR unter „Unreleased“ in `CHANGELOG.md`
